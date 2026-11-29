@@ -14,6 +14,7 @@ import '../blocs/library/library.dart';
 import '../blocs/player/player.dart';
 import '../theme/prism_theme.dart';
 import '../widgets/common/bouncing_tap_widget.dart';
+import '../widgets/common/shell_insets.dart';
 import '../widgets/prism/prism_artwork.dart';
 import '../widgets/prism/prism_chart_chip.dart';
 import '../widgets/prism/prism_media_card.dart';
@@ -260,7 +261,11 @@ class _HomeTabState extends State<HomeTab>
                           child: PrismListSkeleton(count: 4),
                         ),
                       ),
-                      const SliverPadding(padding: EdgeInsets.only(bottom: 140)),
+                      SliverPadding(
+                        padding: EdgeInsets.only(
+                          bottom: ShellInsets.mainShellBottomPadding(context),
+                        ),
+                      ),
                     ],
                   );
                 }
@@ -312,7 +317,11 @@ class _HomeTabState extends State<HomeTab>
                 return SliverMainAxisGroup(
                   slivers: [
                     ...sectionSlivers,
-                    const SliverPadding(padding: EdgeInsets.only(bottom: 140)),
+                    SliverPadding(
+                      padding: EdgeInsets.only(
+                        bottom: ShellInsets.mainShellBottomPadding(context),
+                      ),
+                    ),
                   ],
                 );
               },
@@ -486,8 +495,15 @@ class _HomeTabState extends State<HomeTab>
                   url: song.thumbnailUrl,
                   title: song.title,
                   subtitle: song.artist,
-                  onTap: () => _play(song,
-                      index: index + 1, queue: library.recentlyPlayed),
+                  onTap: () {
+                    final qIdx = library.recentlyPlayed
+                        .indexWhere((s) => s.id == song.id);
+                    _play(
+                      song,
+                      index: qIdx >= 0 ? qIdx : 0,
+                      queue: library.recentlyPlayed,
+                    );
+                  },
                 );
               },
             ),

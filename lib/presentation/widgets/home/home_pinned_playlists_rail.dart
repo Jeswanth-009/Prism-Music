@@ -24,6 +24,7 @@ class HomePinnedPlaylistsRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<LibraryBloc, LibraryState>(
+      buildWhen: (prev, curr) => prev.playlists != curr.playlists,
       builder: (context, libraryState) {
         final pinned = libraryState.playlists.where((p) {
           return pinnedIds.contains(p.id);

@@ -124,7 +124,9 @@ class LivingTimeService {
         return LivingSoundscape(
           phase: phase,
           uppercaseTagline: isWeekend
-              ? 'SATURDAY NIGHT ENERGY IS RISING.'
+              ? (dt.weekday == DateTime.sunday
+                  ? 'SUNDAY EVENING ENERGY IS RISING.'
+                  : 'SATURDAY NIGHT ENERGY IS RISING.')
               : 'UNWIND FROM WORK OR GEAR UP FOR THE GYM.',
           title: isWeekend
               ? 'Weekend Hype & Party Rhythms'
