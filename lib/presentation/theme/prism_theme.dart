@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/services/settings_service.dart';
 
 /// Prism's visual primitives.
@@ -106,6 +107,9 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
     required this.skeletonHighlight,
     required this.hairline,
     required this.scrim,
+    this.glassFill = const Color(0xB8141826),
+    this.glassHighlight = const Color(0x26FFFFFF),
+    this.blurSigma = 20.0,
   });
 
   /// The single app accent.
@@ -133,6 +137,15 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
   /// Scrim over imagery.
   final Color scrim;
 
+  /// Frosted translucent fill for floating docks, pills, and mini-player.
+  final Color glassFill;
+
+  /// Specular top-edge highlight on liquid-glass surfaces.
+  final Color glassHighlight;
+
+  /// Backdrop blur sigma (0.0 when reduced transparency is desired).
+  final double blurSigma;
+
   static PrismSpec of(BuildContext context) {
     final theme = Theme.of(context);
     final spec = theme.extension<PrismSpec>();
@@ -140,16 +153,20 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
     // Bare MaterialApps (widget-test harnesses, embedders) mount without
     // the app theme; derive a quiet default instead of crashing.
     final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     return PrismSpec(
       accent: scheme.primary,
       accentSoft: scheme.primary.withValues(alpha: 0.12),
       onAccent: PrismColors.onColor(scheme.primary),
-      success: PrismColors.successDark,
-      warning: PrismColors.warningDark,
+      success: isDark ? PrismColors.successDark : PrismColors.successLight,
+      warning: isDark ? PrismColors.warningDark : PrismColors.warningLight,
       skeletonBase: scheme.surfaceContainerHigh,
       skeletonHighlight: scheme.surfaceContainerHighest,
       hairline: scheme.outlineVariant,
       scrim: PrismColors.scrim,
+      glassFill: scheme.surfaceContainerHigh.withValues(alpha: isDark ? 0.72 : 0.82),
+      glassHighlight: Colors.white.withValues(alpha: isDark ? 0.14 : 0.72),
+      blurSigma: 20.0,
     );
   }
 
@@ -164,6 +181,9 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
     Color? skeletonHighlight,
     Color? hairline,
     Color? scrim,
+    Color? glassFill,
+    Color? glassHighlight,
+    double? blurSigma,
   }) =>
       PrismSpec(
         accent: accent ?? this.accent,
@@ -175,6 +195,9 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
         skeletonHighlight: skeletonHighlight ?? this.skeletonHighlight,
         hairline: hairline ?? this.hairline,
         scrim: scrim ?? this.scrim,
+        glassFill: glassFill ?? this.glassFill,
+        glassHighlight: glassHighlight ?? this.glassHighlight,
+        blurSigma: blurSigma ?? this.blurSigma,
       );
 
   @override
@@ -194,8 +217,13 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
       )!,
       hairline: Color.lerp(hairline, other.hairline, t)!,
       scrim: Color.lerp(scrim, other.scrim, t)!,
+      glassFill: Color.lerp(glassFill, other.glassFill, t)!,
+      glassHighlight: Color.lerp(glassHighlight, other.glassHighlight, t)!,
+      blurSigma: lerpDouble(blurSigma, other.blurSigma, t),
     );
   }
+
+  static double lerpDouble(double a, double b, double t) => a + (b - a) * t;
 
   /// Value equality. ThemeData compares its extensions, so without this a
   /// rebuilt theme never equals the last one and AnimatedTheme re-runs.
@@ -210,7 +238,10 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
       other.skeletonBase == skeletonBase &&
       other.skeletonHighlight == skeletonHighlight &&
       other.hairline == hairline &&
-      other.scrim == scrim;
+      other.scrim == scrim &&
+      other.glassFill == glassFill &&
+      other.glassHighlight == glassHighlight &&
+      other.blurSigma == blurSigma;
 
   @override
   int get hashCode => Object.hash(
@@ -223,6 +254,9 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
         skeletonHighlight,
         hairline,
         scrim,
+        glassFill,
+        glassHighlight,
+        blurSigma,
       );
 }
 
@@ -340,4 +374,11 @@ abstract final class PrismMotion {
   static Duration fastOf(BuildContext context) => duration(context, fast);
   static Duration baseOf(BuildContext context) => duration(context, base);
   static Duration slowOf(BuildContext context) => duration(context, slow);
+}
+
+/// Tactile feedback vocabulary for spatial interactions.
+abstract final class PrismHaptics {
+  static void selection() => HapticFeedback.selectionClick();
+  static void light() => HapticFeedback.lightImpact();
+  static void medium() => HapticFeedback.mediumImpact();
 }

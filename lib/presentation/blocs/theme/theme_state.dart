@@ -299,6 +299,10 @@ class ThemeState extends Equatable {
           : PrismColors.paperHighest,
       hairline: scheme.outlineVariant,
       scrim: PrismColors.scrim,
+      glassFill: (isDark ? PrismColors.inkRaised : PrismColors.paperRaised)
+          .withValues(alpha: isDark ? 0.72 : 0.84),
+      glassHighlight: Colors.white.withValues(alpha: isDark ? 0.14 : 0.75),
+      blurSigma: 20.0,
     );
 
     return ThemeData(
