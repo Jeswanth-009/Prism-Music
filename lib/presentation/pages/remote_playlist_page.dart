@@ -186,16 +186,27 @@ class _RemotePlaylistPageState extends State<RemotePlaylistPage> {
                   icon: Icon(isSaved
                       ? Icons.bookmark_added_rounded
                       : Icons.bookmark_add_outlined),
-                  onPressed: isSaved
-                      ? null
-                      : () {
-                          final toSave = widget.playlist.copyWith(
-                            isUserCreated: true,
-                            songs: _songs,
-                          );
-                          context.read<LibraryBloc>().add(SavePlaylistEvent(toSave));
-                          showPrismToast(context, 'Saved "${widget.playlist.name}" to library');
-                        },
+                  onPressed: () {
+                    if (isSaved) {
+                      context
+                          .read<LibraryBloc>()
+                          .add(DeletePlaylistEvent(widget.playlist.id));
+                      showPrismToast(
+                        context,
+                        'Removed "${widget.playlist.name}" from library',
+                      );
+                    } else {
+                      final toSave = widget.playlist.copyWith(
+                        isUserCreated: true,
+                        songs: _songs,
+                      );
+                      context.read<LibraryBloc>().add(SavePlaylistEvent(toSave));
+                      showPrismToast(
+                        context,
+                        'Saved "${widget.playlist.name}" to library',
+                      );
+                    }
+                  },
                 );
               },
             ),

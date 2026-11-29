@@ -73,7 +73,7 @@ class DailyMixPage extends StatelessWidget {
                             borderRadius: BorderRadius.circular(PrismRadius.md),
                             child: PrismDailyMixCard(
                               mix: mix,
-                              onTap: () {},
+                              onTap: () => _play(context, 0),
                             ),
                           ),
                         ),
@@ -162,7 +162,7 @@ class DailyMixPage extends StatelessWidget {
                     return PrismSongTile(
                       song: song,
                       numbered: true,
-                      index: index + 1,
+                      index: index,
                       showOverflowAction: true,
                       isPlaying: playerState.currentSong?.id == song.id,
                       isPlayingPaused: !playerState.isPlaying,

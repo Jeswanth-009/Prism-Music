@@ -294,7 +294,9 @@ class _AlbumPageState extends State<AlbumPage> {
 
                         // Format & Year
                         Text(
-                          '$_formatType • ${_album.year ?? 2026}',
+                          _album.year != null
+                              ? '$_formatType • ${_album.year}'
+                              : _formatType,
                           style: PrismText.tabular(
                             theme.textTheme.bodySmall?.copyWith(
                               color: PrismColors.onScrim.withValues(alpha: 0.7),
@@ -484,7 +486,7 @@ class _AlbumPageState extends State<AlbumPage> {
                             curr.currentSong?.id == song.id),
                     builder: (context, playerState) => PrismSongTile(
                       song: song,
-                      index: index + 1,
+                      index: index,
                       numbered: true,
                       showOverflowAction: true,
                       isPlaying: playerState.currentSong?.id == song.id,
@@ -501,7 +503,7 @@ class _AlbumPageState extends State<AlbumPage> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
                 child: Text(
-                  '${_album.year ?? 2026} • ${songs.length} song${songs.length > 1 ? 's' : ''}'
+                  '${_album.year != null ? '${_album.year} • ' : ''}${songs.length} song${songs.length > 1 ? 's' : ''}'
                   '${_formatTotalDuration(songs).isNotEmpty ? ', ${_formatTotalDuration(songs)}' : ''}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
@@ -571,12 +573,13 @@ class _AlbumPageState extends State<AlbumPage> {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              Text(
-                                '${item.year ?? 2026}',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
+                              if (item.year != null)
+                                Text(
+                                  '${item.year}',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
-                              ),
                             ],
                           ),
                         ),
