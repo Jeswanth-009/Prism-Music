@@ -117,8 +117,7 @@ class LibraryPlaylistsSection extends StatelessWidget {
               compact: true,
             ),
           )
-        else if (SettingsService.instance.layoutMode == 'list' ||
-            SettingsService.instance.layoutMode == 'minimalist')
+        else if (SettingsService.instance.layoutMode == 'minimalist')
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
             sliver: SliverList.separated(
