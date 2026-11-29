@@ -91,6 +91,7 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
     final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
+      bottomNavigationBar: const PrismPersistentMiniPlayer(),
       appBar: AppBar(
         title: Text(widget.podcast.title),
         elevation: 0,

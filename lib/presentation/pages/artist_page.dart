@@ -312,32 +312,6 @@ class _ArtistPageState extends State<ArtistPage> {
                             CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primary,
-                              borderRadius: BorderRadius.circular(PrismRadius.xs),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.verified_rounded,
-                                  size: PrismIconSize.xs - 4,
-                                  color: context.prismSpec.onAccent,
-                                ),
-                                const SizedBox(width: PrismSpacing.xxs + 1),
-                                Text(
-                                  'VERIFIED ARTIST',
-                                  style: PrismText.overline(context)?.copyWith(
-                                    fontSize: 9,
-                                    color: context.prismSpec.onAccent,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 4),
                           Text(
                             artist.name,
                             style: theme.textTheme.headlineSmall?.copyWith(

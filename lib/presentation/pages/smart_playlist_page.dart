@@ -9,6 +9,7 @@ import '../blocs/library/library_event.dart';
 import '../blocs/player/player_bloc.dart';
 import '../blocs/player/player_event.dart';
 import '../theme/prism_theme.dart';
+import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_sheet.dart';
 import '../widgets/prism/prism_song_tile.dart';
 import '../widgets/prism/prism_states.dart';
@@ -35,6 +36,7 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
     final playlist = widget.smartPlaylist;
 
     return Scaffold(
+      bottomNavigationBar: const PrismPersistentMiniPlayer(),
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(),
         slivers: [

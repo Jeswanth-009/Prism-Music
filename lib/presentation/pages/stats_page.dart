@@ -13,6 +13,7 @@ import '../theme/prism_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_states.dart';
+import '../widgets/stats/replay_story_sheet.dart';
 import '../widgets/stats/stats_export_sheet.dart';
 
 /// Full listening overview: headline numbers, weekly recap feed, and annual
@@ -54,6 +55,19 @@ class _StatsPageState extends State<StatsPage> {
       appBar: AppBar(
         title: const Text('Listening stats'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.play_circle_rounded),
+            tooltip: 'Watch Prism Replay',
+            onPressed: () {
+              final stats = context.read<LibraryBloc>().state.stats;
+              if (stats == null || stats.isEmpty) return;
+              ReplayStorySheet.show(
+                context,
+                stats: stats,
+                entries: _entries,
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.share_rounded),
             tooltip: 'Export or share stats',
@@ -165,22 +179,18 @@ class _OverviewTab extends StatelessWidget {
         const SizedBox(height: 24),
         if (!loadingHistory) ...[
           Text(
-            'LAST 14 DAYS',
-            style: PrismText.overline(context)?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            'Last 14 days',
+            style: theme.textTheme.titleMedium,
           ),
-          const SizedBox(height: PrismSpacing.sm + 2),
+          const SizedBox(height: 14),
           _PlaysChart(entries: entries),
           const SizedBox(height: 24),
         ],
         Text(
-          'TOP OF YOUR ROTATION',
-          style: PrismText.overline(context)?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+          'Top of your rotation',
+          style: theme.textTheme.titleMedium,
         ),
-        const SizedBox(height: PrismSpacing.sm + 2),
+        const SizedBox(height: 10),
         _TopRow(
           icon: Icons.person_rounded,
           label: 'Top artist',
@@ -301,7 +311,6 @@ class _WeeklyRecapTab extends StatelessWidget {
                         color: recap.trendPercentage >= 0
                             ? Colors.greenAccent.shade700
                             : theme.colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -310,9 +319,7 @@ class _WeeklyRecapTab extends StatelessWidget {
               const SizedBox(height: 12),
               Text(
                 '${recap.totalPlays} plays · $timeStr',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: theme.textTheme.headlineSmall,
               ),
               const SizedBox(height: 4),
               Text(
@@ -327,9 +334,7 @@ class _WeeklyRecapTab extends StatelessWidget {
         const SizedBox(height: 24),
         Text(
           'Top Songs This Week',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
+          style: theme.textTheme.titleMedium,
         ),
         const SizedBox(height: 10),
         for (var i = 0; i < recap.topSongs.length; i++)
@@ -341,9 +346,7 @@ class _WeeklyRecapTab extends StatelessWidget {
         const SizedBox(height: 20),
         Text(
           'Top Artists This Week',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
+          style: theme.textTheme.titleMedium,
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -356,10 +359,8 @@ class _WeeklyRecapTab extends StatelessWidget {
                   backgroundColor: theme.colorScheme.primary,
                   child: Text(
                     '${artist.value}',
-                    style: TextStyle(
-                      fontSize: 11,
+                    style: theme.textTheme.labelSmall?.copyWith(
                       color: theme.colorScheme.onPrimary,
-                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -428,16 +429,17 @@ class _YearInReviewTab extends StatelessWidget {
                 children: [
                   Text(
                     'YOUR YEAR IN MUSIC',
-                    style: PrismText.overline(context)?.copyWith(
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      letterSpacing: 1.4,
+                      fontWeight: FontWeight.w800,
                       color: theme.colorScheme.primary,
                     ),
                   ),
                   Text(
                     '${review.year}',
-                    style: PrismText.tabular(
-                      theme.textTheme.titleMedium?.copyWith(
-                        color: theme.colorScheme.primary,
-                      ),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: theme.colorScheme.primary,
                     ),
                   ),
                 ],
@@ -456,7 +458,9 @@ class _YearInReviewTab extends StatelessWidget {
                     const SizedBox(width: 8),
                     Text(
                       review.personalityBadge,
-                      style: theme.textTheme.titleSmall,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ],
                 ),
@@ -788,14 +792,15 @@ class _StatTile extends StatelessWidget {
               fit: BoxFit.scaleDown,
               child: Text(
                 value,
-                style: PrismText.tabular(theme.textTheme.headlineMedium),
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
-            const SizedBox(height: PrismSpacing.xs + 2),
+            const SizedBox(height: 4),
             Text(
               label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -860,18 +865,13 @@ class _PlaysChart extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             if (counts[i] > 0)
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  '${counts[i]}',
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
+                              Text(
+                                '${counts[i]}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                             const SizedBox(height: 4),
@@ -959,8 +959,6 @@ class _TopRow extends StatelessWidget {
                 children: [
                   Text(
                     label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -977,17 +975,15 @@ class _TopRow extends StatelessWidget {
               ),
             ),
             if (meta != null)
-              Flexible(
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Text(
-                    meta!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Text(
+                  meta!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
