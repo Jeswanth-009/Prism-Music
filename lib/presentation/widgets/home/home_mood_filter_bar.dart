@@ -33,7 +33,7 @@ class HomeMoodFilterBar extends StatelessWidget {
     final theme = Theme.of(context);
 
     return SizedBox(
-      height: 44,
+      height: 52,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
@@ -76,6 +76,7 @@ class HomeMoodFilterBar extends StatelessWidget {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(PrismRadius.pill),
               ),
+              materialTapTargetSize: MaterialTapTargetSize.padded,
               onSelected: (_) => onSelect(mood),
             ),
           );

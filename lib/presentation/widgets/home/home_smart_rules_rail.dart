@@ -17,6 +17,7 @@ class HomeLikedThisMonthRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<LibraryBloc, LibraryState>(
+      buildWhen: (prev, curr) => prev.likedSongs != curr.likedSongs,
       builder: (context, libraryState) {
         final liked = libraryState.likedSongs;
         if (liked.isEmpty) return const SizedBox.shrink();
@@ -73,6 +74,9 @@ class HomeUnplayedDownloadsRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<LibraryBloc, LibraryState>(
+      buildWhen: (prev, curr) =>
+          prev.downloads != curr.downloads ||
+          prev.recentlyPlayed != curr.recentlyPlayed,
       builder: (context, libraryState) {
         if (!getIt.isRegistered<DownloadService>()) return const SizedBox.shrink();
 

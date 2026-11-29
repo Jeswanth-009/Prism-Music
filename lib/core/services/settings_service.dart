@@ -825,12 +825,6 @@ class SettingsService {
 
   /// Whether a specific home section is enabled.
   bool isHomeSectionEnabled(HomeSectionId section) {
-    if (section == HomeSectionId.dailyMixes || section == HomeSectionId.livingPhase) {
-      final raw = _settingsBox?.get(_homeSectionsConfigKey);
-      if (raw is List && !raw.cast<String>().contains(section.name)) {
-        return true;
-      }
-    }
     return enabledHomeSections.contains(section.name);
   }
 
