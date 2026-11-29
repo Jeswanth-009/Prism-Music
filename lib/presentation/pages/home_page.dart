@@ -4,9 +4,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../blocs/player/player_bloc.dart';
 import '../blocs/player/player_state.dart';
+import '../blocs/search/search.dart';
 import '../blocs/theme/theme.dart';
 import '../theme/prism_theme.dart';
+import '../widgets/desktop/desktop_sidebar.dart';
+import '../widgets/desktop/keyboard_shortcut_layer.dart';
 import '../widgets/player/mini_player.dart';
+import '../widgets/prism/prism_glass_surface.dart';
 import '../widgets/common/adaptive_layout.dart';
 import '../widgets/common/offline_banner.dart';
 import '../widgets/dialogs/prism_update_dialog.dart';
@@ -123,6 +127,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             context,
             'Opening shared playlist${parsed.title != null ? ': ${parsed.title}' : ''}',
           );
+        } else if (parsed.type == DeepLinkType.search &&
+            parsed.query != null &&
+            parsed.query!.isNotEmpty) {
+          _onTabSelect(1);
+          context.read<SearchBloc>().add(SearchQueryEvent(query: parsed.query!));
         }
       });
     }
@@ -221,75 +230,62 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
 
     if (isTablet) {
-      return Scaffold(
-        extendBody: false,
-        body: BlocListener<PlayerBloc, PlayerState>(
-          listenWhen: (prev, next) =>
-              prev.currentSong?.id != next.currentSong?.id ||
-              (next.playbackNotification != null &&
-                  next.playbackNotification != prev.playbackNotification),
-          listener: (context, state) {
-            if (state.playbackNotification != null) {
-              showPrismToast(context, state.playbackNotification!);
-            }
-            final song = state.currentSong;
-            if (song != null && song.thumbnailUrl.isNotEmpty) {
-              context.read<ThemeBloc>().add(
-                UpdateDynamicColorEvent(imageUrl: song.thumbnailUrl),
-              );
-            }
-          },
-          child: Row(
-            children: [
-              NavigationRail(
-                selectedIndex: _currentIndex,
-                onDestinationSelected: _onTabSelect,
-                backgroundColor: scheme.surfaceContainer,
-                labelType: NavigationRailLabelType.all,
-                destinations: const [
-                  NavigationRailDestination(
-                    icon: Icon(Icons.home_rounded),
-                    selectedIcon: Icon(Icons.home_rounded),
-                    label: Text('Home'),
-                  ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.search_rounded),
-                    selectedIcon: Icon(Icons.search_rounded),
-                    label: Text('Search'),
-                  ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.bar_chart_rounded),
-                    selectedIcon: Icon(Icons.bar_chart_rounded),
-                    label: Text('Charts'),
-                  ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.library_music_rounded),
-                    selectedIcon: Icon(Icons.library_music_rounded),
-                    label: Text('Library'),
-                  ),
-                ],
-              ),
-              const VerticalDivider(thickness: 1, width: 1),
-              Expanded(
-                child: Column(
-                  children: [
-                    OfflineBanner(
-                      onTap: () => _onTabSelect(3),
-                    ),
-                    Expanded(child: contentStack),
-                    BlocBuilder<PlayerBloc, PlayerState>(
-                      builder: (context, state) {
-                        if (state.currentSong == null) return const SizedBox.shrink();
-                        return const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                          child: MiniPlayer(),
-                        );
-                      },
-                    ),
-                  ],
+      return KeyboardShortcutLayer(
+        onFocusSearch: () => _onTabSelect(1),
+        child: Scaffold(
+          extendBody: false,
+          body: BlocListener<PlayerBloc, PlayerState>(
+            listenWhen: (prev, next) =>
+                prev.currentSong?.id != next.currentSong?.id ||
+                (next.playbackNotification != null &&
+                    next.playbackNotification != prev.playbackNotification),
+            listener: (context, state) {
+              if (state.playbackNotification != null) {
+                showPrismToast(context, state.playbackNotification!);
+              }
+              final song = state.currentSong;
+              if (song != null && song.thumbnailUrl.isNotEmpty) {
+                context.read<ThemeBloc>().add(
+                  UpdateDynamicColorEvent(imageUrl: song.thumbnailUrl),
+                );
+              }
+            },
+            child: Row(
+              children: [
+                DesktopSidebar(
+                  currentIndex: _currentIndex,
+                  onSelect: _onTabSelect,
                 ),
-              ),
-            ],
+                const VerticalDivider(thickness: 1, width: 1),
+                Expanded(
+                  child: Column(
+                    children: [
+                      OfflineBanner(
+                        onTap: () => _onTabSelect(3),
+                      ),
+                      Expanded(child: contentStack),
+                      BlocBuilder<PlayerBloc, PlayerState>(
+                        buildWhen: (prev, curr) =>
+                            (prev.currentSong == null) !=
+                            (curr.currentSong == null),
+                        builder: (context, state) {
+                          if (state.currentSong == null) {
+                            return const SizedBox.shrink();
+                          }
+                          return const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 8,
+                            ),
+                            child: MiniPlayer(),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -370,33 +366,22 @@ class _PrismNavBar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final spec = context.prismSpec;
 
-    // Floating capsule: detached from the screen edge, one consistent
-    // treatment for every tab. It sits on the scaffold surface and reads
-    // as a control, not a chrome strip.
-    return Container(
-      margin: const EdgeInsets.fromLTRB(
+    // Spatial Liquid-Glass floating dock: detached from the screen edge,
+    // with frosted blur and top specular edge.
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
         PrismSpacing.lg,
         PrismSpacing.xs,
         PrismSpacing.lg,
         PrismSpacing.sm,
       ),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainer,
+      child: PrismGlassSurface(
         borderRadius: BorderRadius.circular(PrismRadius.pill),
-        border: Border.all(color: spec.hairline),
-        boxShadow: [
-          BoxShadow(
-            color: PrismColors.scrim.withValues(alpha: 0.18),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.symmetric(
-        horizontal: PrismSpacing.sm,
-        vertical: PrismSpacing.xs + 2,
-      ),
-      child: Row(
+        padding: const EdgeInsets.symmetric(
+          horizontal: PrismSpacing.sm,
+          vertical: PrismSpacing.xs + 2,
+        ),
+        child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: List.generate(_items.length, (i) {
           final item = _items[i];
@@ -415,7 +400,10 @@ class _PrismNavBar extends StatelessWidget {
                     ),
                   },
                   child: InkWell(
-                    onTap: () => onSelect(i),
+                    onTap: () {
+                      PrismHaptics.selection();
+                      onSelect(i);
+                    },
                     borderRadius: BorderRadius.circular(PrismRadius.pill),
                     child: AnimatedContainer(
                       duration: PrismMotion.baseOf(context),
@@ -457,6 +445,7 @@ class _PrismNavBar extends StatelessWidget {
           );
         }),
       ),
+    ),
     );
   }
 }

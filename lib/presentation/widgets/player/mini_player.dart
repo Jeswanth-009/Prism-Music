@@ -6,6 +6,7 @@ import '../../blocs/player/player.dart';
 import '../../pages/player_page.dart';
 import '../../theme/prism_theme.dart';
 import '../prism/prism_artwork.dart';
+import '../prism/prism_glass_surface.dart';
 import 'crossfade_visualizer_badge.dart';
 
 /// Persistent compact player above the navigation pill. Tap opens the
@@ -35,49 +36,68 @@ class MiniPlayer extends StatelessWidget {
     final scheme = theme.colorScheme;
 
     return BlocBuilder<PlayerBloc, PlayerState>(
+      buildWhen: (prev, curr) =>
+          prev.currentSong?.id != curr.currentSong?.id ||
+          prev.status != curr.status ||
+          prev.isPlaying != curr.isPlaying ||
+          prev.isBuffering != curr.isBuffering ||
+          prev.isCrossfading != curr.isCrossfading ||
+          prev.repeatMode != curr.repeatMode ||
+          prev.isShuffleEnabled != curr.isShuffleEnabled ||
+          prev.loadingStage != curr.loadingStage ||
+          prev.currentStreamInfo?.streamProvenance !=
+              curr.currentStreamInfo?.streamProvenance ||
+          prev.errorMessage != curr.errorMessage ||
+          prev.canSkipNext != curr.canSkipNext ||
+          prev.canSkipPrevious != curr.canSkipPrevious,
       builder: (context, state) {
         final song = state.currentSong;
         if (song == null) return const SizedBox.shrink();
-
-        final progress = state.duration.inMilliseconds > 0
-            ? (state.position.inMilliseconds / state.duration.inMilliseconds)
-                  .clamp(0.0, 1.0)
-            : 0.0;
 
         return Semantics(
           button: true,
           label: 'Open player for ${song.title}',
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 68),
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerLow.withValues(alpha: 0.97),
-                borderRadius: BorderRadius.circular(PrismRadius.lg),
-                border: Border.all(color: context.prismSpec.hairline),
-                boxShadow: [
-                  BoxShadow(
-                    color: PrismColors.scrim.withValues(alpha: 0.16),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: InkWell(
-                onTap: () => _openPlayer(context),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    LinearProgressIndicator(
-                      minHeight: 2,
-                      value: progress,
-                      color: scheme.primary,
-                      backgroundColor: Colors.transparent,
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
-                      child: Row(
+            child: PrismGlassSurface(
+              borderRadius: BorderRadius.circular(PrismRadius.lg),
+              child: GestureDetector(
+                onHorizontalDragEnd: (details) {
+                  final vx = details.primaryVelocity ?? 0;
+                  if (vx < -320 && state.canSkipNext) {
+                    PrismHaptics.light();
+                    context.read<PlayerBloc>().add(const NextEvent());
+                  } else if (vx > 320 && state.canSkipPrevious) {
+                    PrismHaptics.light();
+                    context.read<PlayerBloc>().add(const PreviousEvent());
+                  }
+                },
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 68),
+                  child: InkWell(
+                    onTap: () => _openPlayer(context),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        RepaintBoundary(
+                          child: BlocSelector<PlayerBloc, PlayerState, double>(
+                            selector: (s) => s.duration.inMilliseconds > 0
+                                ? (s.position.inMilliseconds /
+                                        s.duration.inMilliseconds)
+                                    .clamp(0.0, 1.0)
+                                : 0.0,
+                            builder: (context, progress) =>
+                                LinearProgressIndicator(
+                              minHeight: 2,
+                              value: progress,
+                              color: scheme.primary,
+                              backgroundColor: Colors.transparent,
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                          child: Row(
                           children: [
                             Hero(
                               tag:
@@ -268,28 +288,28 @@ class MiniPlayer extends StatelessWidget {
                                           ),
                                         );
                                   }
-                                } else {
-                                  context.read<PlayerBloc>().add(
-                                        state.isPlaying
-                                            ? const PauseEvent()
-                                            : const ResumeEvent(),
-                                      );
-                                }
-                              },
-                            ),
-                            _MiniAction(
-                              label: 'Next',
-                              icon: Icons.skip_next_rounded,
-                              onPressed: state.canSkipNext
-                                  ? () => context
-                                      .read<PlayerBloc>()
-                                      .add(const NextEvent())
-                                  : null,
-                            ),
-                          ],
+                                  } else {
+                                    context.read<PlayerBloc>().add(
+                                          const TogglePlayPauseEvent(),
+                                        );
+                                  }
+                                },
+                              ),
+                              _MiniAction(
+                                label: 'Next',
+                                icon: Icons.skip_next_rounded,
+                                onPressed: state.canSkipNext
+                                    ? () => context
+                                        .read<PlayerBloc>()
+                                        .add(const NextEvent())
+                                    : null,
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
