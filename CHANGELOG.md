@@ -8,6 +8,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.3] - 2026-11-29
+
+### Added
+
+- Profile snapshot card, independent Kids filters, chip scaling, and controller disposal
+- Fix detail page numbering/save/mini-player and add interactive Prism Replay
+- Layout modes, smart playlist refresh, swipe-to-queue, cover maker, and duplicates
+- Mesh backdrop, canvas & cassette layouts, speed/versions sheets, and lyrics/EQ fixes
+- Floating glass mini-player, desktop sidebar, keyboard shortcuts, and deep-link search
+- Design system v3 glass tokens, look presets, and bounded theme cache
+
+### Fixed
+
+- Settle mesh backdrop animation for widget tests and preserve grid default in library
+- Playlists filter pill, suggestion threshold, PrismArtwork, and hero buildWhen
+- Home rails buildWhen, mood chip scaling, jump-back-in index, and section toggles
+
 ## [1.1.2] - 2026-11-28
 
 ### Fixed
@@ -1529,3 +1546,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.0]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.0
 [1.1.1]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.1
 [1.1.2]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.2
+[1.1.3]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.3
