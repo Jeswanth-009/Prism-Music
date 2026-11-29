@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:prism_music/core/utils/palette_generator.dart';
@@ -72,8 +75,12 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
       emit(state.copyWith(isExtractingColor: true));
 
       try {
+        final ImageProvider provider =
+            (imageUrl.startsWith('http://') || imageUrl.startsWith('https://'))
+                ? CachedNetworkImageProvider(imageUrl)
+                : FileImage(File(imageUrl));
         final paletteGenerator = await PaletteGenerator.fromImageProvider(
-          NetworkImage(imageUrl),
+          provider,
           maximumColorCount: 20,
         );
 
@@ -90,6 +97,9 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
           if (hsl.saturation < 0.3) {
             // If color is too muted, increase saturation
             extractedColor = hsl.withSaturation(0.5).toColor();
+          }
+          if (_colorCache.length >= 64) {
+            _colorCache.remove(_colorCache.keys.first);
           }
           _colorCache[imageUrl] = extractedColor;
           emit(state.copyWith(
