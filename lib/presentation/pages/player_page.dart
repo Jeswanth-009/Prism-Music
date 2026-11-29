@@ -16,6 +16,8 @@ import '../widgets/common/adaptive_layout.dart';
 import '../widgets/common/prism_streaming_error_banner.dart';
 import '../widgets/dialogs/cast_device_picker_dialog.dart';
 import '../widgets/player/audio_visualizer_widget.dart';
+import '../widgets/player/layouts/canvas_player_layout.dart';
+import '../widgets/player/layouts/cassette_player_layout.dart';
 import '../widgets/player/layouts/classic_player_layout.dart';
 import '../widgets/player/layouts/full_bleed_player_layout.dart';
 import '../widgets/player/layouts/glass_player_layout.dart';
@@ -164,19 +166,42 @@ class _PlayerPageState extends State<PlayerPage> {
             prev.status != curr.status ||
             prev.loadingStage != curr.loadingStage ||
             prev.isVideoMode != curr.isVideoMode ||
+            prev.videoStreamInfo != curr.videoStreamInfo ||
+            prev.isVideoBuffering != curr.isVideoBuffering ||
+            prev.isCrossfading != curr.isCrossfading ||
+            prev.currentStreamInfo != curr.currentStreamInfo ||
             prev.errorMessage != curr.errorMessage ||
             prev.hasVideoAvailable != curr.hasVideoAvailable ||
             prev.audioQuality != curr.audioQuality ||
             prev.repeatMode != curr.repeatMode ||
-            prev.isShuffleEnabled != curr.isShuffleEnabled;
+            prev.isShuffleEnabled != curr.isShuffleEnabled ||
+            prev.playbackSpeed != curr.playbackSpeed;
       },
       builder: (context, state) {
         final song = state.currentSong;
         if (song == null) {
-          return const Scaffold(
-            body: PrismEmptyState(
-              icon: Icons.music_note_rounded,
-              message: 'No song playing',
+          return Scaffold(
+            body: SafeArea(
+              child: Stack(
+                children: [
+                  const PrismEmptyState(
+                    icon: Icons.music_note_rounded,
+                    message: 'No song playing',
+                  ),
+                  Positioned(
+                    top: PrismSpacing.xs,
+                    left: PrismSpacing.xs,
+                    child: IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      tooltip: 'Close',
+                      icon: const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: PrismIconSize.lg,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         }
@@ -190,7 +215,10 @@ class _PlayerPageState extends State<PlayerPage> {
           body: Stack(
             children: [
               RepaintBoundary(
-                child: PlayerAmbientBackground(dominantColor: _dominantColor),
+                child: PlayerAmbientBackground(
+                  dominantColor: _dominantColor,
+                  isPlaying: state.status == PlayerStatus.playing,
+                ),
               ),
               SafeArea(
                 child: Column(
@@ -306,8 +334,45 @@ class _PlayerPageState extends State<PlayerPage> {
                           state: state,
                           dominantColor: _dominantColor,
                           lyricsText: null,
-                          onExitKaraoke: () =>
-                              SettingsService.instance.setPlayerUiStyle(PlayerUiStyle.modern),
+                          onExitKaraoke: () async {
+                            await SettingsService.instance
+                                .setPlayerUiStyle(PlayerUiStyle.modern);
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      )
+                    else if (style == PlayerUiStyle.canvas)
+                      Expanded(
+                        child: CanvasPlayerLayout(
+                          song: song,
+                          state: state,
+                          dominantColor: _dominantColor,
+                          showLyrics: _showLyrics,
+                          onToggleLyrics: () =>
+                              setState(() => _showLyrics = !_showLyrics),
+                          onArtistTap: _openArtistPage,
+                          onProvenanceTap: () => showPlayerStreamDetailsSheet(
+                            context,
+                            song,
+                            state.currentStreamInfo,
+                          ),
+                        ),
+                      )
+                    else if (style == PlayerUiStyle.cassette)
+                      Expanded(
+                        child: CassettePlayerLayout(
+                          song: song,
+                          state: state,
+                          dominantColor: _dominantColor,
+                          showLyrics: _showLyrics,
+                          onToggleLyrics: () =>
+                              setState(() => _showLyrics = !_showLyrics),
+                          onArtistTap: _openArtistPage,
+                          onProvenanceTap: () => showPlayerStreamDetailsSheet(
+                            context,
+                            song,
+                            state.currentStreamInfo,
+                          ),
                         ),
                       )
                     else ...[

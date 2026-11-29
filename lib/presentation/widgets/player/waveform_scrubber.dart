@@ -29,12 +29,21 @@ class _WaveformScrubberState extends State<WaveformScrubber> {
   double? _dragProgress;
 
   // Stable pseudo-random amplitudes generated from song ID/scan data
-  late final List<double> _barHeights;
+  late List<double> _barHeights;
 
   @override
   void initState() {
     super.initState();
     _initBars();
+  }
+
+  @override
+  void didUpdateWidget(covariant WaveformScrubber oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scanData?.songId != widget.scanData?.songId) {
+      _initBars();
+      _dragProgress = null;
+    }
   }
 
   void _initBars() {
@@ -166,7 +175,12 @@ class _WaveformScrubberState extends State<WaveformScrubber> {
                   setState(() => _dragProgress = null);
                 }
               },
-              onTapDown: (details) {
+              onHorizontalDragCancel: () {
+                if (_dragProgress != null) {
+                  setState(() => _dragProgress = null);
+                }
+              },
+              onTapUp: (details) {
                 final box = context.findRenderObject() as RenderBox?;
                 if (box != null) {
                   final localX = box.globalToLocal(details.globalPosition).dx;

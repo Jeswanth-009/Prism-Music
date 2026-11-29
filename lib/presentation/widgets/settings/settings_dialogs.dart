@@ -173,6 +173,10 @@ class SettingsDialogs {
                       'Precision studio reference with 32-band visualizer and acoustic metrics',
                     PlayerUiStyle.karaoke =>
                       'Sing view featuring 85% word-synced lyrics with real-time syllable sweep',
+                    PlayerUiStyle.canvas =>
+                      'Edge-to-edge live artwork canvas with floating frosted transport',
+                    PlayerUiStyle.cassette =>
+                      'Tactile retro cassette deck with animated dual tape spools',
                   },
                 ),
               ),

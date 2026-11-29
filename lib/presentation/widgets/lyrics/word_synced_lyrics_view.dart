@@ -27,7 +27,7 @@ class WordSyncedLyricsView extends StatefulWidget {
 }
 
 class _WordSyncedLyricsViewState extends State<WordSyncedLyricsView> {
-  late final ParsedLyrics _parsed;
+  late ParsedLyrics _parsed;
   final ScrollController _scrollController = ScrollController();
   int _lastActiveIndex = -1;
 
@@ -35,6 +35,15 @@ class _WordSyncedLyricsViewState extends State<WordSyncedLyricsView> {
   void initState() {
     super.initState();
     _parsed = WordSyncedLyricParser.parse(widget.rawLyrics);
+  }
+
+  @override
+  void didUpdateWidget(covariant WordSyncedLyricsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.rawLyrics != widget.rawLyrics) {
+      _parsed = WordSyncedLyricParser.parse(widget.rawLyrics);
+      _lastActiveIndex = -1;
+    }
   }
 
   @override
