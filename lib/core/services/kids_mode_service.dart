@@ -18,16 +18,22 @@ class KidsModeService extends ChangeNotifier {
 
   static const String _boxName = 'kids_mode_box';
   static const String _kEnabledKey = 'kids_mode_enabled';
+  static const String _kBlockExplicitKey = 'kids_block_explicit';
+  static const String _kMaskLyricsKey = 'kids_mask_lyrics';
   static const String _kPinHashKey = 'kids_mode_pin_hash';
   static const String _kSaltKey = 'kids_mode_salt';
 
   Box? _box;
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
   bool _isEnabled = false;
+  bool _blockExplicitTracks = true;
+  bool _maskExplicitLyrics = true;
   String? _pinHash;
   String? _salt;
 
   bool get isEnabled => _isEnabled;
+  bool get blockExplicitTracks => _isEnabled ? _blockExplicitTracks : false;
+  bool get maskExplicitLyrics => _isEnabled ? _maskExplicitLyrics : false;
   bool get hasPin => _pinHash != null && _pinHash!.isNotEmpty;
 
   // Profanity wordlist for hard title and lyrics filtering
@@ -55,6 +61,10 @@ class KidsModeService extends ChangeNotifier {
     try {
       _box = await Hive.openBox(_boxName);
       _isEnabled = _box?.get(_kEnabledKey, defaultValue: false) as bool? ?? false;
+      _blockExplicitTracks =
+          _box?.get(_kBlockExplicitKey, defaultValue: true) as bool? ?? true;
+      _maskExplicitLyrics =
+          _box?.get(_kMaskLyricsKey, defaultValue: true) as bool? ?? true;
 
       try {
         _pinHash = await _secureStorage.read(key: _kPinHashKey);
@@ -83,6 +93,18 @@ class KidsModeService extends ChangeNotifier {
     } catch (e) {
       debugPrint('KidsModeService initialization error: $e');
     }
+  }
+
+  Future<void> setBlockExplicitTracks(bool enabled) async {
+    _blockExplicitTracks = enabled;
+    await _box?.put(_kBlockExplicitKey, enabled);
+    notifyListeners();
+  }
+
+  Future<void> setMaskExplicitLyrics(bool enabled) async {
+    _maskExplicitLyrics = enabled;
+    await _box?.put(_kMaskLyricsKey, enabled);
+    notifyListeners();
   }
 
   /// Sets a new 4-digit PIN and enables Kids Mode
