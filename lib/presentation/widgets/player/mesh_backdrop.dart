@@ -28,21 +28,22 @@ class _MeshBackdropState extends State<MeshBackdrop>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 18),
+      duration: const Duration(milliseconds: 1200),
     );
     if (widget.isPlaying) {
-      _controller.repeat();
+      _controller.forward();
     }
   }
 
   @override
   void didUpdateWidget(covariant MeshBackdrop oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isPlaying != oldWidget.isPlaying) {
+    if (widget.isPlaying != oldWidget.isPlaying ||
+        widget.dominantColor != oldWidget.dominantColor) {
       if (widget.isPlaying) {
-        _controller.repeat();
+        _controller.forward(from: 0);
       } else {
-        _controller.stop(canceled: false);
+        _controller.reverse();
       }
     }
   }
