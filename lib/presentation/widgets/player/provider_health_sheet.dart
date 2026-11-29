@@ -47,6 +47,12 @@ class _ProviderHealthSheetContentState
     return BlocConsumer<PlayerBloc, PlayerState>(
       listenWhen: (prev, next) =>
           prev.currentStreamInfo != next.currentStreamInfo ||
+          prev.errorMessage != next.errorMessage ||
+          (prev.status != next.status && next.status == PlayerStatus.error),
+      buildWhen: (prev, next) =>
+          prev.currentSong?.playableId != next.currentSong?.playableId ||
+          prev.currentStreamInfo != next.currentStreamInfo ||
+          prev.status != next.status ||
           prev.errorMessage != next.errorMessage,
       listener: (context, state) {
         if (_switchingResolver != null) {
@@ -487,5 +493,10 @@ class _ProviderHealthSheetContentState
     context.read<PlayerBloc>().add(
           SwitchStreamSourceEvent(targetResolverName: resolverName),
         );
+    Future.delayed(const Duration(seconds: 10), () {
+      if (mounted && _switchingResolver == resolverName) {
+        setState(() => _switchingResolver = null);
+      }
+    });
   }
 }

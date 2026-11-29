@@ -300,7 +300,7 @@ class _EqualizerBottomSheetState extends State<EqualizerBottomSheet>
           gridDelegate:
               const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 2,
-            childAspectRatio: 2.2,
+            childAspectRatio: 1.95,
             mainAxisSpacing: 12,
             crossAxisSpacing: 12,
           ),
@@ -461,9 +461,9 @@ class _EqualizerBottomSheetState extends State<EqualizerBottomSheet>
                                 data: SliderTheme.of(context).copyWith(
                                   trackHeight: 3,
                                   thumbShape: const RoundSliderThumbShape(
-                                      enabledThumbRadius: 6),
+                                      enabledThumbRadius: 7),
                                   overlayShape: const RoundSliderOverlayShape(
-                                      overlayRadius: 10),
+                                      overlayRadius: 20),
                                 ),
                                 child: Slider(
                                   value: gain,

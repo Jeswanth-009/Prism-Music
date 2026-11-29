@@ -73,6 +73,8 @@ enum PlayerUiStyle {
   fullBleed,
   studio,
   karaoke,
+  canvas,
+  cassette,
 }
 
 extension PlayerUiStyleX on PlayerUiStyle {
@@ -84,6 +86,8 @@ extension PlayerUiStyleX on PlayerUiStyle {
         PlayerUiStyle.fullBleed => 'Full Bleed',
         PlayerUiStyle.studio => 'Studio Reference',
         PlayerUiStyle.karaoke => 'Karaoke Sing',
+        PlayerUiStyle.canvas => 'Canvas Fullscreen',
+        PlayerUiStyle.cassette => 'Retro Cassette',
       };
 
   static PlayerUiStyle fromValue(String? value) {

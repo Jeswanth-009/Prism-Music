@@ -244,9 +244,11 @@ class LyricsSourceSheet extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
                       onPressed: () {
+                        final rootContext =
+                            Navigator.of(context, rootNavigator: true).context;
                         Navigator.pop(context);
                         LyricsCustomSearchDialog.show(
-                          context,
+                          rootContext,
                           initialTitle: song.title,
                           initialArtist: song.artist,
                           onSearch: onCustomSearch,

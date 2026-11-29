@@ -195,6 +195,7 @@ class _LyricsEditSheetState extends State<LyricsEditSheet> with SingleTickerProv
         plainLyrics: plainLyrics,
         syncedLyrics: syncedLines != null && syncedLines.isNotEmpty ? syncedLines : null,
         source: 'User Edited',
+        providerId: 'prism_custom',
       );
 
       widget.onLyricsUpdated?.call(updated);

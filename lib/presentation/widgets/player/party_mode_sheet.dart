@@ -28,13 +28,22 @@ class _PartyModeSheetState extends State<PartyModeSheet> {
 
   Future<void> _toggleServer(bool start) async {
     setState(() => _loading = true);
-    if (start) {
-      await _service.startServer();
-    } else {
-      await _service.stopServer();
-    }
-    if (mounted) {
-      setState(() => _loading = false);
+    try {
+      if (start) {
+        await _service.startServer();
+      } else {
+        await _service.stopServer();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Party Mode error: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
     }
   }
 
