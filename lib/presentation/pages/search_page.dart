@@ -183,11 +183,10 @@ class _SearchPageState extends State<SearchPage> {
                           context
                               .read<SearchBloc>()
                               .add(const ClearSearchEvent());
-                        } else if (trimmed.length < 2) {
+                        } else if (trimmed.length >= 2) {
                           context
                               .read<SearchBloc>()
                               .add(FetchSuggestionsEvent(trimmed));
-                        } else {
                           _onSearch(trimmed);
                         }
                       },
@@ -481,18 +480,12 @@ class _SearchPageState extends State<SearchPage> {
                     builder: (_) => RemotePlaylistPage(playlist: playlist),
                   ),
                 ),
-                leading: ClipRRect(
-                  borderRadius: BorderRadius.circular(PrismRadius.sm),
-                  child: SizedBox.square(
-                    dimension: 48,
-                    child: playlist.thumbnails?.medium != null
-                        ? Image.network(
-                            playlist.thumbnails!.medium!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
-                                const Icon(Icons.queue_music_rounded),
-                          )
-                        : const Icon(Icons.queue_music_rounded),
+                leading: SizedBox.square(
+                  dimension: 48,
+                  child: PrismArtwork(
+                    url: playlist.thumbnails?.medium ?? '',
+                    borderRadius: PrismRadius.sm,
+                    type: ArtworkType.playlist,
                   ),
                 ),
                 title: Text(
@@ -729,18 +722,12 @@ class _SearchPageState extends State<SearchPage> {
                   builder: (_) => RemotePlaylistPage(playlist: playlist),
                 ),
               ),
-              leading: ClipRRect(
-                borderRadius: BorderRadius.circular(PrismRadius.sm),
-                child: SizedBox.square(
-                  dimension: 48,
-                  child: playlist.thumbnails?.medium != null
-                      ? Image.network(
-                          playlist.thumbnails!.medium!,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) =>
-                              const Icon(Icons.queue_music_rounded),
-                        )
-                      : const Icon(Icons.queue_music_rounded),
+              leading: SizedBox.square(
+                dimension: 48,
+                child: PrismArtwork(
+                  url: playlist.thumbnails?.medium ?? '',
+                  borderRadius: PrismRadius.sm,
+                  type: ArtworkType.playlist,
                 ),
               ),
               title: Text(
@@ -818,16 +805,9 @@ class _SearchPageState extends State<SearchPage> {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          Image.network(
-                            video.thumbnailUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Container(
-                              color: theme.colorScheme.surfaceContainerHigh,
-                              child: const Icon(
-                                Icons.video_collection_rounded,
-                                size: 48,
-                              ),
-                            ),
+                          PrismArtwork(
+                            url: video.thumbnailUrl,
+                            borderRadius: 0,
                           ),
                           Center(
                             child: Container(
@@ -1036,16 +1016,9 @@ class _AlbumGridCard extends StatelessWidget {
                   ),
                 ],
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(PrismRadius.lg),
-                child: url.isNotEmpty
-                    ? Image.network(
-                        url,
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                        errorBuilder: (_, __, ___) => _fallback(theme),
-                      )
-                    : _fallback(theme),
+              child: PrismArtwork(
+                url: url,
+                borderRadius: PrismRadius.lg,
               ),
             ),
           ),
@@ -1068,13 +1041,4 @@ class _AlbumGridCard extends StatelessWidget {
       ),
     );
   }
-
-  Widget _fallback(ThemeData theme) => Container(
-        color: theme.colorScheme.surfaceContainerHigh,
-        child: Icon(
-          Icons.album_rounded,
-          size: 42,
-          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: .5),
-        ),
-      );
 }

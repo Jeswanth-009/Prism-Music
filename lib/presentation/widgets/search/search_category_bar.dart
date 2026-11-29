@@ -20,6 +20,7 @@ class SearchCategoryBar extends StatelessWidget {
     SearchFilter.songs,
     SearchFilter.albums,
     SearchFilter.artists,
+    SearchFilter.playlists,
     SearchFilter.videos,
     SearchFilter.downloads,
   ];
