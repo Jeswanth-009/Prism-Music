@@ -40,6 +40,7 @@ import '../widgets/equalizer/equalizer_bottom_sheet.dart';
 import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_artwork.dart';
 import '../widgets/prism/prism_dialog.dart';
+import '../widgets/prism/prism_glass_surface.dart';
 import '../widgets/prism/prism_sheet.dart';
 import '../widgets/prism/prism_states.dart';
 import '../widgets/settings/about_diagnostics_sheet.dart';
@@ -230,57 +231,61 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _importSettings() async {
     final textController = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Import App Settings'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Paste your settings backup JSON below to restore preferences across devices:'),
-              const SizedBox(height: 12),
-              TextField(
-                controller: textController,
-                maxLines: 6,
-                decoration: InputDecoration(
-                  hintText: 'Paste settings JSON here',
-                  border: const OutlineInputBorder(),
-                  filled: true,
-                  fillColor: Theme.of(ctx).colorScheme.surfaceContainerHighest,
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Import App Settings'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Paste your settings backup JSON below to restore preferences across devices:'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: textController,
+                  maxLines: 6,
+                  decoration: InputDecoration(
+                    hintText: 'Paste settings JSON here',
+                    border: const OutlineInputBorder(),
+                    filled: true,
+                    fillColor: Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                  ),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
                 ),
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final raw = textController.text.trim();
-              if (raw.isEmpty) return;
-              final result = await SettingsBackupService.instance.importSettingsFromJson(raw);
-              if (ctx.mounted && mounted) {
-                Navigator.of(ctx).pop();
-                if (result.isSuccess) {
-                  showPrismToast(context, 'Restored ${result.restoredCount} settings successfully!');
-                  setState(() {});
-                } else {
-                  showPrismToast(context, 'Import failed: ${result.error}');
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final raw = textController.text.trim();
+                if (raw.isEmpty) return;
+                final result = await SettingsBackupService.instance.importSettingsFromJson(raw);
+                if (ctx.mounted && mounted) {
+                  Navigator.of(ctx).pop();
+                  if (result.isSuccess) {
+                    showPrismToast(context, 'Restored ${result.restoredCount} settings successfully!');
+                    setState(() {});
+                  } else {
+                    showPrismToast(context, 'Import failed: ${result.error}');
+                  }
                 }
-              }
-            },
-            child: const Text('Restore Settings'),
-          ),
-        ],
-      ),
-    );
+              },
+              child: const Text('Restore Settings'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      textController.dispose();
+    }
   }
 
   void _confirmAndDeleteBackup() {
@@ -553,36 +558,41 @@ class _SettingsPageState extends State<SettingsPage> {
     } else {
       if (kids.hasPin) {
         final pinController = TextEditingController();
-        final success = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Enter Parent PIN'),
-            content: TextField(
-              controller: pinController,
-              keyboardType: TextInputType.number,
-              obscureText: true,
-              maxLength: 4,
-              autofocus: true,
-              decoration: const InputDecoration(
-                hintText: '4-digit PIN',
-                counterText: '',
+        bool? success;
+        try {
+          success = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Enter Parent PIN'),
+              content: TextField(
+                controller: pinController,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                maxLength: 4,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: '4-digit PIN',
+                  counterText: '',
+                ),
               ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    final ok = await kids.verifyPinAndDisable(pinController.text.trim());
+                    if (ctx.mounted) Navigator.pop(ctx, ok);
+                  },
+                  child: const Text('Unlock'),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final ok = await kids.verifyPinAndDisable(pinController.text.trim());
-                  if (ctx.mounted) Navigator.pop(ctx, ok);
-                },
-                child: const Text('Unlock'),
-              ),
-            ],
-          ),
-        );
+          );
+        } finally {
+          pinController.dispose();
+        }
         if (success == true) {
           setState(() {});
           if (mounted) showPrismToast(context, 'Kids Mode disabled');
@@ -602,69 +612,74 @@ class _SettingsPageState extends State<SettingsPage> {
     final pinController = TextEditingController();
     final confirmController = TextEditingController();
 
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(kids.hasPin ? 'Change Parent PIN' : 'Set 4-Digit Parent PIN'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: pinController,
-              keyboardType: TextInputType.number,
-              obscureText: true,
-              maxLength: 4,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'New 4-digit PIN',
-                counterText: '',
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(kids.hasPin ? 'Change Parent PIN' : 'Set 4-Digit Parent PIN'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: pinController,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                maxLength: 4,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'New 4-digit PIN',
+                  counterText: '',
+                ),
               ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: confirmController,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                maxLength: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Confirm 4-digit PIN',
+                  counterText: '',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: confirmController,
-              keyboardType: TextInputType.number,
-              obscureText: true,
-              maxLength: 4,
-              decoration: const InputDecoration(
-                labelText: 'Confirm 4-digit PIN',
-                counterText: '',
-              ),
+            FilledButton(
+              onPressed: () async {
+                final pin = pinController.text.trim();
+                final confirm = confirmController.text.trim();
+                if (pin.length != 4 || int.tryParse(pin) == null) {
+                  showPrismToast(ctx, 'PIN must be exactly 4 digits');
+                  return;
+                }
+                if (pin != confirm) {
+                  showPrismToast(ctx, 'PINs do not match');
+                  return;
+                }
+                final ok = await kids.setupPinAndEnable(pin);
+                if (ok) {
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  onSuccess?.call();
+                  if (mounted) {
+                    setState(() {});
+                    showPrismToast(context, 'Parent PIN set & Kids Mode active');
+                  }
+                }
+              },
+              child: const Text('Save PIN'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final pin = pinController.text.trim();
-              final confirm = confirmController.text.trim();
-              if (pin.length != 4 || int.tryParse(pin) == null) {
-                showPrismToast(ctx, 'PIN must be exactly 4 digits');
-                return;
-              }
-              if (pin != confirm) {
-                showPrismToast(ctx, 'PINs do not match');
-                return;
-              }
-              final ok = await kids.setupPinAndEnable(pin);
-              if (ok) {
-                if (ctx.mounted) Navigator.pop(ctx);
-                onSuccess?.call();
-                if (mounted) {
-                  setState(() {});
-                  showPrismToast(context, 'Parent PIN set & Kids Mode active');
-                }
-              }
-            },
-            child: const Text('Save PIN'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      pinController.dispose();
+      confirmController.dispose();
+    }
   }
 
   Widget _buildKidsSafetySection() {
@@ -699,8 +714,13 @@ class _SettingsPageState extends State<SettingsPage> {
           title: 'Explicit Content Filter',
           subtitle: 'Exclude tracks marked explicit or containing profanity',
           trailing: Switch.adaptive(
-            value: kids.isEnabled,
-            onChanged: (enabled) => _toggleKidsMode(enabled),
+            value: kids.blockExplicitTracks,
+            onChanged: kids.isEnabled
+                ? (enabled) async {
+                    await kids.setBlockExplicitTracks(enabled);
+                    if (mounted) setState(() {});
+                  }
+                : null,
           ),
         ),
         SettingRow(
@@ -708,8 +728,13 @@ class _SettingsPageState extends State<SettingsPage> {
           title: 'Clean Lyrics & Titles',
           subtitle: 'Automatically mask explicit words in lyrics and song titles',
           trailing: Switch.adaptive(
-            value: kids.isEnabled,
-            onChanged: (enabled) => _toggleKidsMode(enabled),
+            value: kids.maskExplicitLyrics,
+            onChanged: kids.isEnabled
+                ? (enabled) async {
+                    await kids.setMaskExplicitLyrics(enabled);
+                    if (mounted) setState(() {});
+                  }
+                : null,
           ),
         ),
       ],
@@ -748,6 +773,60 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Column(
                 children: [
                   Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      PrismSpacing.gutter,
+                      PrismSpacing.md,
+                      PrismSpacing.gutter,
+                      PrismSpacing.xs,
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(PrismRadius.lg),
+                      onTap: () => ProfileSwitcherSheet.show(context),
+                      child: PrismGlassSurface(
+                        borderRadius: BorderRadius.circular(PrismRadius.lg),
+                        padding: const EdgeInsets.all(PrismSpacing.md),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              backgroundColor: context.prismSpec.accentSoft,
+                              child: Icon(
+                                Icons.person_rounded,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
+                            const SizedBox(width: PrismSpacing.md),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    UserProfileService.instance
+                                        .getActiveProfile()
+                                        .name,
+                                    style: theme.textTheme.titleMedium,
+                                  ),
+                                  Text(
+                                    _cacheUsageSubtitle ??
+                                        'Preferences & storage studio',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                     child: TextField(
                       controller: _searchController,
@@ -774,7 +853,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                   SizedBox(
-                    height: 38,
+                    height: 48,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -786,7 +865,10 @@ class _SettingsPageState extends State<SettingsPage> {
                         return ChoiceChip(
                           label: Text(cat),
                           selected: isSelected,
-                          onSelected: (_) => setState(() => _selectedCategory = cat),
+                          onSelected: (_) {
+                            PrismHaptics.selection();
+                            setState(() => _selectedCategory = cat);
+                          },
                         );
                       },
                     ),
