@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/services/settings_service.dart';
 import '../../../domain/entities/playlist.dart';
 import '../../pages/playlist_detail_page.dart';
 import '../../theme/prism_theme.dart';
+import '../prism/prism_artwork.dart';
 import '../prism/prism_section_header.dart';
 import '../prism/prism_states.dart';
 import 'library_playlist_card.dart';
@@ -113,6 +115,63 @@ class LibraryPlaylistsSection extends StatelessWidget {
                 onSearchChanged('');
               },
               compact: true,
+            ),
+          )
+        else if (SettingsService.instance.layoutMode == 'list' ||
+            SettingsService.instance.layoutMode == 'minimalist')
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+            sliver: SliverList.separated(
+              itemCount: filtered.length,
+              separatorBuilder: (_, __) => const SizedBox(height: PrismSpacing.xs),
+              itemBuilder: (context, index) {
+                final playlist = filtered[index];
+                final isMinimal =
+                    SettingsService.instance.layoutMode == 'minimalist';
+                return ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(PrismRadius.md),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: PrismSpacing.sm,
+                    vertical: PrismSpacing.xxs,
+                  ),
+                  leading: isMinimal
+                      ? null
+                      : SizedBox.square(
+                          dimension: 48,
+                          child: PrismArtwork(
+                            url: playlist.customCoverUrl ??
+                                playlist.thumbnails?.medium ??
+                                (playlist.songs?.firstOrNull?.thumbnailUrl ?? ''),
+                            borderRadius: PrismRadius.sm,
+                            type: ArtworkType.playlist,
+                          ),
+                        ),
+                  title: Text(
+                    playlist.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  subtitle: Text(
+                    '${playlist.songs?.length ?? 0} songs',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    tooltip: 'Play playlist',
+                    onPressed: () => onPlayPlaylist(playlist),
+                  ),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => PlaylistDetailPage(playlist: playlist),
+                    ),
+                  ),
+                );
+              },
             ),
           )
         else

@@ -24,7 +24,7 @@ class LibraryQuickAccessGrid extends StatelessWidget {
       sliver: SliverGrid(
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 220,
-          mainAxisExtent: 96,
+          mainAxisExtent: 108,
           crossAxisSpacing: 12,
           mainAxisSpacing: 12,
         ),

@@ -12,6 +12,7 @@ import '../blocs/player/player_bloc.dart';
 import '../blocs/player/player_event.dart';
 import '../theme/prism_theme.dart';
 import '../widgets/common/prism_snackbar.dart';
+import '../widgets/common/shell_insets.dart';
 import '../widgets/library/import/import_progress_dialog.dart';
 import '../widgets/library/import/import_review_sheet.dart';
 import '../widgets/library/import/import_sheet.dart';
@@ -92,8 +93,18 @@ class _LibraryTabState extends State<LibraryTab>
     final theme = Theme.of(context);
     return SafeArea(
       bottom: false,
-      child: BlocBuilder<LibraryBloc, LibraryState>(
-        builder: (context, state) {
+      child: BlocListener<LibraryBloc, LibraryState>(
+        listenWhen: (prev, curr) =>
+            prev.recentlyPlayed.length != curr.recentlyPlayed.length ||
+            prev.likedSongs.length != curr.likedSongs.length ||
+            prev.playlists.length != curr.playlists.length,
+        listener: (context, _) {
+          if (mounted) {
+            setState(() => _refreshSmartPlaylists());
+          }
+        },
+        child: BlocBuilder<LibraryBloc, LibraryState>(
+          builder: (context, state) {
           if (state.status == LibraryStatus.error) {
             return Center(
               child: PrismErrorState(
@@ -355,9 +366,15 @@ class _LibraryTabState extends State<LibraryTab>
                 ),
               ),
             ),
+            SliverPadding(
+              padding: EdgeInsets.only(
+                bottom: ShellInsets.mainShellBottomPadding(context),
+              ),
+            ),
           ],
         );
       },
+    ),
     ),
     );
   }
