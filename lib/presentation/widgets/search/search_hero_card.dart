@@ -48,6 +48,9 @@ class SearchHeroCard extends StatelessWidget {
     final badge = song != null ? authenticBadgeText(song) : topResult.kindLabel;
 
     return BlocBuilder<PlayerBloc, PlayerState>(
+      buildWhen: (prev, curr) =>
+          prev.currentSong?.id != curr.currentSong?.id ||
+          prev.status != curr.status,
       builder: (context, playerState) {
         final isPlayingCurrent =
             song != null &&
