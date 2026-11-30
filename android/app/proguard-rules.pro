@@ -28,3 +28,4 @@
 -dontwarn javax.annotation.**
 -dontwarn org.codehaus.mojo.**
 -dontwarn com.google.errorprone.annotations.**
+-dontwarn com.google.android.play.core.**
