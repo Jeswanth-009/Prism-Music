@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_music/core/services/widget_service.dart';
@@ -24,16 +26,22 @@ void main() {
 
   group('WidgetService', () {
     test('updateWidget forwards metadata, state, and artworkPath to method channel', () async {
-      await WidgetService.instance.updateWidget(
-        title: 'Song Title',
-        artist: 'Song Artist',
-        isPlaying: true,
-        artworkPath: '/data/user/0/cache/art.jpg',
+      await expectLater(
+        WidgetService.instance.updateWidget(
+          title: 'Song Title',
+          artist: 'Song Artist',
+          isPlaying: true,
+          artworkPath: '/data/user/0/cache/art.jpg',
+        ),
+        completes,
       );
 
-      // On Android platform it calls the method channel. On non-Android test host, Platform.isAndroid is false,
-      // but let's verify updateWidget runs cleanly without throwing.
-      expect(true, isTrue);
+      if (Platform.isAndroid) {
+        expect(methodCalls, isNotEmpty);
+        expect(methodCalls.last.method, 'updateWidget');
+      } else {
+        expect(methodCalls, isEmpty);
+      }
     });
   });
 }
