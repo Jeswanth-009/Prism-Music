@@ -625,23 +625,31 @@ class _FeaturedChartCard extends StatelessWidget {
                       const Spacer(),
                       Text(
                         chartSourceLabel(chart.source).toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: PrismText.overline(context)
                             ?.copyWith(color: accent),
                       ),
                       const SizedBox(height: PrismSpacing.xs + 2),
-                      Text(
-                        chart.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium,
+                      Flexible(
+                        child: Text(
+                          chart.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium,
+                        ),
                       ),
                       const SizedBox(height: PrismSpacing.xs),
                       Row(
                         children: [
-                          Text(
-                            'View countdown',
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              color: accent,
+                          Flexible(
+                            child: Text(
+                              'View countdown',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: accent,
+                              ),
                             ),
                           ),
                           const SizedBox(width: PrismSpacing.xs),

@@ -927,7 +927,7 @@ class _SettingsPageState extends State<SettingsPage> {
         : theme.colorScheme.onSurfaceVariant;
 
     return SliverAppBar(
-      expandedHeight: 190.0,
+      expandedHeight: 205.0,
       floating: false,
       pinned: true,
       backgroundColor: theme.colorScheme.surface,
@@ -952,44 +952,50 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 60, 24, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                Text(
-                  'Settings',
-                  style: theme.textTheme.headlineLarge?.copyWith(
-                    color: titleColor,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Tune Prism to match your mood.',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: subtitleColor,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
+            padding: const EdgeInsets.fromLTRB(24, 56, 24, 16),
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: SingleChildScrollView(
+                physics: const NeverScrollableScrollPhysics(),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (_lastFmService.hasValidCredentials)
-                      _PillBadge(
-                        icon: connected
-                            ? Icons.check_circle_rounded
-                            : Icons.cloud_off_rounded,
-                        text: connected ? 'Last.fm linked' : 'Last.fm offline',
+                    Text(
+                      'Settings',
+                      style: theme.textTheme.headlineLarge?.copyWith(
+                        color: titleColor,
                       ),
-                    if (recoMode != null)
-                      _PillBadge(
-                        icon: Icons.auto_awesome_rounded,
-                        text: 'Mode: ${recoMode.name}',
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Tune Prism to match your mood.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: subtitleColor,
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        if (_lastFmService.hasValidCredentials)
+                          _PillBadge(
+                            icon: connected
+                                ? Icons.check_circle_rounded
+                                : Icons.cloud_off_rounded,
+                            text: connected ? 'Last.fm linked' : 'Last.fm offline',
+                          ),
+                        if (recoMode != null)
+                          _PillBadge(
+                            icon: Icons.auto_awesome_rounded,
+                            text: 'Mode: ${recoMode.name}',
+                          ),
+                      ],
+                    ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -1014,7 +1020,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
                 SizedBox(width: 12),
-                Text('Initializing...'),
+                Expanded(child: Text('Initializing...')),
               ],
             ),
           ),
