@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.prismmusic" "\0"
-            VALUE "FileDescription", "prism_music" "\0"
+            VALUE "FileDescription", "Prism Music" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "prism_music" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2025 com.prismmusic. All rights reserved." "\0"
+            VALUE "InternalName", "Prism Music" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 com.prismmusic. All rights reserved." "\0"
             VALUE "OriginalFilename", "prism_music.exe" "\0"
-            VALUE "ProductName", "prism_music" "\0"
+            VALUE "ProductName", "Prism Music" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

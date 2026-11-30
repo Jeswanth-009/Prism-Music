@@ -49,5 +49,29 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Prism Music accesses your media library to index and play local audio tracks.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Prism Music uses the microphone to identify songs playing around you.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Prism Music discovers local speakers and Party Mode devices on your Wi-Fi network.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_googlecast._tcp</string>
+		<string>_spotify-connect._tcp</string>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.prismmusic.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>prism</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
