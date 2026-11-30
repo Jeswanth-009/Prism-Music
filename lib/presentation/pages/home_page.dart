@@ -3,6 +3,7 @@ import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../blocs/player/player_bloc.dart';
+import '../blocs/player/player_event.dart';
 import '../blocs/player/player_state.dart';
 import '../blocs/search/search.dart';
 import '../blocs/theme/theme.dart';
@@ -21,6 +22,8 @@ import '../../core/services/stream_loader_service.dart';
 import '../../core/services/instance_health_service.dart';
 import '../../core/services/offline_mode_service.dart';
 import '../../core/services/deep_link_service.dart';
+import '../../core/services/desktop_media_controls_service.dart';
+import '../../core/services/desktop_window_service.dart';
 import '../widgets/prism/prism_sheet.dart';
 import 'charts_hub_page.dart';
 import 'home_tab.dart';
@@ -135,6 +138,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       });
     }
+
+    DesktopMediaControlsService.instance.initialize(
+      onPlay: () => context.read<PlayerBloc>().add(const ResumeEvent()),
+      onPause: () => context.read<PlayerBloc>().add(const PauseEvent()),
+      onNext: () => context.read<PlayerBloc>().add(const NextEvent()),
+      onPrevious: () => context.read<PlayerBloc>().add(const PreviousEvent()),
+    );
   }
 
   @override
@@ -244,6 +254,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 showPrismToast(context, state.playbackNotification!);
               }
               final song = state.currentSong;
+              DesktopWindowService.instance.updateWindowTitle(
+                song: song,
+                isPlaying: state.isPlaying,
+              );
+              if (song != null) {
+                DesktopMediaControlsService.instance.updateNowPlaying(
+                  song: song,
+                  isPlaying: state.isPlaying,
+                );
+              }
               if (song != null && song.thumbnailUrl.isNotEmpty) {
                 context.read<ThemeBloc>().add(
                   UpdateDynamicColorEvent(imageUrl: song.thumbnailUrl),

@@ -22,6 +22,7 @@ import 'core/services/settings_service.dart';
 import 'core/services/user_profile_service.dart';
 import 'core/services/wear_os_service.dart';
 import 'core/services/desktop_window_service.dart';
+import 'core/services/desktop_media_controls_service.dart';
 import 'core/services/desktop_shortcuts_service.dart';
 import 'domain/repositories/library_repository.dart';
 import 'presentation/blocs/player/player.dart';
@@ -33,6 +34,7 @@ import 'presentation/pages/onboarding_page.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  DesktopMediaControlsService.instance.ensureAudioBackendInitialized();
 
   // Global uncaught crash & error reporting (privacy-first on-device logs & optional Sentry)
   FlutterError.onError = (details) {
