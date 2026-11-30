@@ -8,6 +8,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.5] - 2026-11-30
+
+### Fixed
+
+- Use --autostash during auto-version git pull --rebase
+- Use osv-scanner_SHA256SUMS asset name and ignore optional play.core R8 refs
+
+### Changed
+
+- Add WCAG contrast, 360dp responsive overflow, and 8-layout player test suites
+- Replace dummy assertions and extend cleartext policy checks to Apple Info.plists
+- Enable android r8 shrinking, pin ci action shas, harden website csp, and prune dead code
+
 ## [1.1.4] - 2026-11-30
 
 ### Added
@@ -1554,3 +1567,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.2]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.2
 [1.1.3]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.3
 [1.1.4]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.4
+[1.1.5]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.5
