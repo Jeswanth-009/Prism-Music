@@ -542,7 +542,7 @@ jobs:
             if git log origin/main -n 5 --pretty=%B | grep -Fq "${{ steps.next_version.outputs.next_version_line }}"; then
               echo "Remote main already contains version bump commit for ${{ steps.next_version.outputs.next_version_line }}; skipping push."
             else
-              git pull --rebase origin main
+              git pull --rebase --autostash origin main
               PUSH_OK=false
               for i in 1 2 3; do
                 if git push origin main; then
@@ -552,7 +552,7 @@ jobs:
                 fi
                 echo "Attempt $i to push version bump failed. Retrying in 4s..."
                 sleep 4
-                git pull --rebase origin main
+                git pull --rebase --autostash origin main
               done
               if [[ "$PUSH_OK" != "true" ]]; then
                 echo "ERROR: Failed to push version bump commit to origin main; aborting before tagging." >&2
