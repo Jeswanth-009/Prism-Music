@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.4] - 2026-11-30
+
+### Added
+
+- Integrate desktop media_kit, smtc, mpris, single-instance & ios/macos configs
+
 ## [1.1.3] - 2026-11-29
 
 ### Added
@@ -1547,3 +1553,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.1]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.1
 [1.1.2]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.2
 [1.1.3]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.3
+[1.1.4]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.4
