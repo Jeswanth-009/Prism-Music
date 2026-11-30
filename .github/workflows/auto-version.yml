@@ -276,7 +276,7 @@ jobs:
           java-version: "17"
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           gradle-version: "8.14"
 
@@ -542,15 +542,22 @@ jobs:
             if git log origin/main -n 5 --pretty=%B | grep -Fq "${{ steps.next_version.outputs.next_version_line }}"; then
               echo "Remote main already contains version bump commit for ${{ steps.next_version.outputs.next_version_line }}; skipping push."
             else
-              git pull --rebase origin main || true
+              git pull --rebase origin main
+              PUSH_OK=false
               for i in 1 2 3; do
                 if git push origin main; then
                   echo "Pushed version bump commit to origin main."
+                  PUSH_OK=true
                   break
                 fi
                 echo "Attempt $i to push version bump failed. Retrying in 4s..."
                 sleep 4
+                git pull --rebase origin main
               done
+              if [[ "$PUSH_OK" != "true" ]]; then
+                echo "ERROR: Failed to push version bump commit to origin main; aborting before tagging." >&2
+                exit 1
+              fi
             fi
           fi
 

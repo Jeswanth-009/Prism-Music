@@ -70,6 +70,12 @@ android {
 
     buildTypes {
         release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // Require production key.properties for signed release builds.
             // Debug key signing is never used implicitly for release builds;
             // it requires explicit -PdebugSigning=true for local/CI test builds.
