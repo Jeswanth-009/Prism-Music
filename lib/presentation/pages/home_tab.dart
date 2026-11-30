@@ -903,11 +903,15 @@ class _TopBar extends StatelessWidget {
     children: [
       const PrismLogoMark(size: 34),
       const SizedBox(width: PrismSpacing.md),
-      Text(
-        'Prism',
-        style: Theme.of(context).textTheme.headlineSmall,
+      Expanded(
+        child: Text(
+          'Prism',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
       ),
-      const Spacer(),
+      const SizedBox(width: PrismSpacing.xs),
       IconButton(
         onPressed: onCustomize,
         tooltip: 'Customize Home',
