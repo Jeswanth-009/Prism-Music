@@ -48,4 +48,19 @@ void main() {
         reason: 'cleartext URLs found (network security config denies them): '
             '${offenders.join(', ')}');
   });
+
+  test('Apple Info.plist files do not allow arbitrary cleartext loads',
+      () async {
+    for (final path in const [
+      'ios/Runner/Info.plist',
+      'macos/Runner/Info.plist',
+    ]) {
+      final content = await File(path).readAsString();
+      expect(
+        content,
+        isNot(contains('NSAllowsArbitraryLoads')),
+        reason: '$path must not enable NSAllowsArbitraryLoads',
+      );
+    }
+  });
 }
