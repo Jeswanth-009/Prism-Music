@@ -487,7 +487,7 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                         height: 4,
                         decoration: BoxDecoration(
                           color: theme.colorScheme.outlineVariant,
-                          borderRadius: BorderRadius.circular(2),
+                          borderRadius: BorderRadius.circular(PrismRadius.xs),
                         ),
                       ),
                     ),
@@ -927,7 +927,6 @@ class _FeaturedChartCardState extends State<_FeaturedChartCard> {
                                   chartSourceLabel(widget.chart.source)
                                       .toUpperCase(),
                                   style: PrismText.overline(context)?.copyWith(
-                                    fontSize: 9,
                                     color: PrismColors.onScrim,
                                   ),
                                 ),
@@ -950,7 +949,6 @@ class _FeaturedChartCardState extends State<_FeaturedChartCard> {
                                 '${cached.songs.length} tracks',
                                 style: PrismText.tabular(
                                   PrismText.overline(context)?.copyWith(
-                                    fontSize: 9,
                                     color: PrismColors.onScrim,
                                   ),
                                 ),
@@ -1113,7 +1111,6 @@ class _ChartRowState extends State<_ChartRow> {
                         '${cached.songs.length}',
                         style: PrismText.tabular(
                           PrismText.overline(context)?.copyWith(
-                            fontSize: 10,
                             color: widget.accent,
                           ),
                         ),

@@ -1682,7 +1682,6 @@ class _ChartCoverTileState extends State<_ChartCoverTile> {
                               '${_cached!.songs.length}',
                               style: PrismText.tabular(
                                 PrismText.overline(context)?.copyWith(
-                                  fontSize: 9,
                                   color: PrismColors.onScrim,
                                 ),
                               ),
@@ -1707,7 +1706,6 @@ class _ChartCoverTileState extends State<_ChartCoverTile> {
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: PrismColors.onScrim.withValues(alpha: 0.78),
-                          fontSize: 11,
                         ),
                       ),
                     ],
