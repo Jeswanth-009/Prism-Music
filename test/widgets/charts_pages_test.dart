@@ -1,4 +1,8 @@
-import 'package:fpdart/fpdart.dart' show Right;
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_music/core/di/injection.dart';
 import 'package:prism_music/core/services/chart_service.dart';
@@ -11,6 +15,23 @@ import 'package:prism_music/presentation/widgets/prism/prism_states.dart';
 
 import '../helpers/fakes.dart';
 
+class _StubHttpClientAdapter implements HttpClientAdapter {
+  _StubHttpClientAdapter(this.handler);
+
+  final Future<ResponseBody> Function(RequestOptions options) handler;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) =>
+      handler(options);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -19,36 +40,36 @@ void main() {
 
   setUp(() async {
     await getIt.reset();
+    ChartService.instance.resetForTesting();
+    final stubDio = Dio()
+      ..httpClientAdapter = _StubHttpClientAdapter(
+        (options) async => ResponseBody.fromString('error', 503),
+      );
+    ChartService.instance.setDioForTesting(stubDio);
     musicRepo = FakeMusicRepository();
     getIt.registerSingleton<MusicRepository>(musicRepo);
     playerBloc = buildTestPlayerBloc();
   });
 
   tearDown(() async {
+    ChartService.instance.resetForTesting();
     playerBloc.close();
     await getIt.reset();
   });
 
-  testWidgets('hub renders chart cards with sources', (tester) async {
+  testWidgets('hub renders chart cards, region badge, language chip & sync pill',
+      (tester) async {
     await tester.pumpWidget(wrapForTests(const ChartsHubPage()));
     await tester.pump();
 
-    // Flagship charts render twice: once in the featured strip, once in
-    // the provider-grouped leaderboard.
     expect(find.text('Billboard Hot 100'), findsWidgets);
     expect(find.text('Spotify Global Top 50'), findsWidgets);
     expect(find.text('Apple Music Top 100 (United States)'), findsWidgets);
-    // Source labels appear per card.
-    expect(find.text('Billboard'), findsWidgets);
-    expect(find.text('Spotify'), findsWidgets);
-  });
-
-  testWidgets('hub shows the country chip', (tester) async {
-    await tester.pumpWidget(wrapForTests(const ChartsHubPage()));
-    await tester.pump();
-
-    // Default country is US before any settings are configured.
     expect(find.text('United States'), findsOneWidget);
+    expect(find.byIcon(Icons.translate_rounded), findsOneWidget);
+    expect(find.text('Live Feeds'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 700));
   });
 
   testWidgets('hub standalone renders persistent mini player scaffold',
@@ -60,12 +81,18 @@ void main() {
     await tester.pump();
 
     expect(find.byType(PrismPersistentMiniPlayer), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 700));
   });
 
-  testWidgets('chart page shows the error state when fetch fails',
+  testWidgets('chart page shows error state when live fetch fails',
       (tester) async {
-    musicRepo.throwOnSearch = true;
-    final chart = ChartService.getAvailableCharts('US', 'United States')[3];
+    final dio = Dio()
+      ..httpClientAdapter = _StubHttpClientAdapter(
+        (options) async => ResponseBody.fromString('Server error', 503),
+      );
+    ChartService.instance.setDioForTesting(dio);
+
+    final chart = ChartService.getAvailableCharts('US', 'United States').first;
 
     await tester.pumpWidget(wrapForTests(
       ChartPage(chart: chart),
@@ -78,31 +105,31 @@ void main() {
     expect(find.byType(PrismErrorState), findsOneWidget);
   });
 
-  testWidgets('chart page shows the empty state when search returns no songs',
+  testWidgets('chart page renders live songs, freshness badge and filter',
       (tester) async {
-    musicRepo.searchResult = const Right([]);
-    final chart = ChartService.getAvailableCharts('US', 'United States')[2];
+    final dio = Dio()
+      ..httpClientAdapter = _StubHttpClientAdapter(
+        (options) async => ResponseBody.fromString(
+          jsonEncode({
+            'feed': {
+              'updated': '2026-12-01',
+              'results': [
+                {'id': '1', 'name': 'Chart Topper', 'artistName': 'Artist 1'},
+                {'id': '2', 'name': 'Runner Up', 'artistName': 'Artist 2'},
+                {'id': '3', 'name': 'Bronze Track', 'artistName': 'Artist 3'},
+                {'id': '4', 'name': 'Fourth Track', 'artistName': 'Artist 4'},
+              ],
+            },
+          }),
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
+        ),
+      );
+    ChartService.instance.setDioForTesting(dio);
 
-    await tester.pumpWidget(wrapForTests(
-      ChartPage(chart: chart),
-      playerBloc: playerBloc,
-    ));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 100));
-
-    expect(
-      find.text('No chart songs are available right now.'),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('chart page renders songs with Play all', (tester) async {
-    musicRepo.searchResult = Right([
-      song('c1', 'Chart Topper', artist: 'Chart Artist'),
-      song('c2', 'Runner Up', artist: 'Chart Artist'),
-    ]);
-    final chart = ChartService.getAvailableCharts('US', 'United States')[4];
+    final chart = ChartService.getAvailableCharts('US', 'United States').first;
 
     await tester.pumpWidget(wrapForTests(
       ChartPage(chart: chart),
@@ -114,48 +141,17 @@ void main() {
 
     expect(find.text('Chart Topper'), findsOneWidget);
     expect(find.text('Runner Up'), findsOneWidget);
+    expect(find.text('Fourth Track'), findsOneWidget);
     expect(find.text('Play all'), findsOneWidget);
-    expect(find.textContaining('Certified Official Rankings'), findsOneWidget);
-  });
+    expect(find.textContaining('2026-12-01'), findsOneWidget);
 
-  testWidgets('Play all button is present above the numbered queue',
-      (tester) async {
-    musicRepo.searchResult = Right([
-      song('c1', 'Chart Topper', artist: 'Chart Artist'),
-      song('c2', 'Runner Up', artist: 'Chart Artist'),
-    ]);
-    final chart = ChartService.getAvailableCharts('US', 'United States')[4];
-
-    await tester.pumpWidget(wrapForTests(
-      ChartPage(chart: chart),
-      playerBloc: playerBloc,
-    ));
+    // Filter chart to only Fourth Track
+    await tester.tap(find.byIcon(Icons.search_rounded));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 100));
-
-    expect(find.text('Play all'), findsOneWidget);
-    expect(find.textContaining('2 songs'), findsOneWidget);
-    // Tap dispatches PlaySongEvent through the bloc; playback itself is
-    // covered by the liked-songs tap test.
-    expect(find.text('Chart Topper'), findsOneWidget);
-  });
-
-  testWidgets('chart detail explicitly labels official charts with certified provenance badge',
-      (tester) async {
-    final chart = ChartService.getAvailableCharts('US', 'United States')
-        .firstWhere((c) => c.source == ChartSource.youtube);
-    musicRepo.searchResult = Right([song('c1', 'Mix Track')]);
-
-    await tester.pumpWidget(wrapForTests(
-      ChartPage(chart: chart),
-      playerBloc: playerBloc,
-    ));
+    await tester.enterText(find.byType(TextField), 'Fourth');
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.textContaining('Certified Official Rankings'), findsOneWidget);
-    expect(find.textContaining('YouTube Charts'), findsWidgets);
+    expect(find.text('Fourth Track'), findsOneWidget);
+    expect(find.text('Chart Topper'), findsNothing);
   });
 }
