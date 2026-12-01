@@ -430,7 +430,10 @@ jobs:
       # ── 11. Generate SBOM ─────────────────────────────────────────
       - name: Generate Software Bill of Materials (SBOM)
         if: steps.next_version.outputs.should_release == 'true'
+        continue-on-error: true
         uses: anchore/sbom-action@f325610c9f50a54015d37c8d16cb3b0e2c8f4de0 # v0.17.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           path: .
           format: spdx-json
