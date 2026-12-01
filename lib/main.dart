@@ -11,6 +11,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/localization/prism_localizations.dart';
 
 import 'core/di/injection.dart';
+import 'core/services/chart_service.dart';
 import 'core/services/crash_reporting_service.dart';
 import 'core/services/audio_player_service.dart';
 import 'core/services/kids_mode_service.dart';
@@ -145,7 +146,14 @@ Future<void> _initializeBackgroundServices() async {
       KidsModeService.instance.initialize(),
       UserProfileService.instance.initialize(),
       getIt<LastFmService>().initialize(),
+      ChartService.instance.init(),
     ]);
+
+    ChartService.instance.startAutoSync(
+      getRegionCode: () => SettingsService.instance.countryCode,
+      getRegionName: () => SettingsService.instance.selectedCountry.name,
+      getPreferredLanguages: () => SettingsService.instance.preferredLanguages,
+    );
 
     // Restore user library from the on-device backup (survives uninstall).
     try {
