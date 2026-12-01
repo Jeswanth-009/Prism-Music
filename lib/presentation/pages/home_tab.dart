@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -615,6 +617,7 @@ class _HomeTabState extends State<HomeTab>
         final charts = ChartService.getAvailableCharts(
           _settings.countryCode,
           _settings.selectedCountry.name,
+          preferredLanguages: _settings.preferredLanguages,
         );
         final featuredCharts = <ChartDefinition>[];
         for (final source in ChartSource.values) {
@@ -1545,20 +1548,47 @@ class _ChartCoverTile extends StatefulWidget {
 
 class _ChartCoverTileState extends State<_ChartCoverTile> {
   String? _cover;
+  ChartResult? _cached;
   bool _started = false;
+  StreamSubscription<String>? _updateSub;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    _cover = ChartCoverResolver.peek(widget.chart);
+    _refreshLocal();
+    _updateSub = ChartService.instance.updates.listen((id) {
+      if (id == widget.chart.id && mounted) {
+        _refreshLocal();
+      }
+    });
     if (_cover == null) {
       ChartCoverResolver.resolve(widget.chart).then((url) {
         if (!mounted || url == null || url == _cover) return;
-        setState(() => _cover = url);
+        setState(() {
+          _cover = url;
+          _cached = ChartService.instance.peekCachedChart(widget.chart);
+        });
       });
     }
+  }
+
+  void _refreshLocal() {
+    final cover = ChartCoverResolver.peek(widget.chart);
+    final cached = ChartService.instance.peekCachedChart(widget.chart);
+    if (mounted) {
+      setState(() {
+        _cover = cover ?? _cover;
+        _cached = cached;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _updateSub?.cancel();
+    super.dispose();
   }
 
   @override
@@ -1617,11 +1647,48 @@ class _ChartCoverTileState extends State<_ChartCoverTile> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      chartSourceLabel(widget.chart.source).toUpperCase(),
-                      style: PrismText.overline(context)?.copyWith(
-                        color: PrismColors.onScrim.withValues(alpha: 0.85),
-                      ),
+                    Row(
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: widget.accent,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            chartSourceLabel(widget.chart.source).toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: PrismText.overline(context)?.copyWith(
+                              color: PrismColors.onScrim.withValues(alpha: 0.9),
+                            ),
+                          ),
+                        ),
+                        if (_cached != null && _cached!.songs.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: PrismColors.scrim,
+                              borderRadius: BorderRadius.circular(PrismRadius.pill),
+                            ),
+                            child: Text(
+                              '${_cached!.songs.length}',
+                              style: PrismText.tabular(
+                                PrismText.overline(context)?.copyWith(
+                                  fontSize: 9,
+                                  color: PrismColors.onScrim,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: PrismSpacing.xxs + 1),
                     Text(
@@ -1632,6 +1699,18 @@ class _ChartCoverTileState extends State<_ChartCoverTile> {
                         color: PrismColors.onScrim,
                       ),
                     ),
+                    if (_cached != null && _cached!.songs.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '#1 · ${_cached!.songs.first.title} — ${_cached!.songs.first.artist}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: PrismColors.onScrim.withValues(alpha: 0.78),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
