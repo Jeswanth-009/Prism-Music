@@ -8,6 +8,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.6] - 2026-12-01
+
+### Added
+
+- Modernize HomeTab, ChartsHubPage, and ChartPage with live #1 art, freshness info, and index fix
+
+### Fixed
+
+- Pass GITHUB_TOKEN and allow graceful fallback on SBOM generation
+- Resolve token_lint, pending cover timer, and ChartsHub golden images
+- Replace search fallback with live-only feeds, language filtering, and Hive auto-sync
+
+### Changed
+
+- Add fixture-driven parser and widget tests for live-only charts
+
 ## [1.1.5] - 2026-11-30
 
 ### Fixed
@@ -1568,3 +1584,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.3]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.3
 [1.1.4]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.4
 [1.1.5]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.5
+[1.1.6]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.6
