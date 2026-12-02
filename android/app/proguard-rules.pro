@@ -7,21 +7,15 @@
 -keep class io.flutter.embedding.engine.FlutterJNI { *; }
 -keep class io.flutter.embedding.engine.FlutterShellArgs { *; }
 
-# App native entry & channels
+# App native entry & MethodChannels
 -keep class com.prismmusic.prism_music.** { *; }
 
-# Audio, Media3, Cast, and Equalizer plugins
--keep class com.ryanheise.** { *; }
--keep class androidx.media.** { *; }
--keep class androidx.media3.** { *; }
--keep class com.google.android.exoplayer2.** { *; }
--keep class com.google.android.gms.cast.** { *; }
+# audio_service / just_audio reflection hooks
+-keep class com.ryanheise.audioservice.** { *; }
+-keep class com.ryanheise.just_audio.** { *; }
 
-# Secure Storage & Tink crypto
--keep class com.it_nomads.fluttersecurestorage.** { *; }
--keep class com.google.crypto.tink.** { *; }
-
-# Networking / JSON
+# Keep Media3 / Tink / SecureStorage via their own AAR consumer-rules.pro;
+# only retain reflection-required attributes & suppress harmless warnings.
 -keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
 -dontwarn okhttp3.**
 -dontwarn okio.**

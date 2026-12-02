@@ -44,9 +44,15 @@ android {
         targetSdk = 36
         versionCode = flutter.versionCode ?: 1
         versionName = flutter.versionName
-        
-        // Enable multidex for large app
-        multiDexEnabled = true
+    }
+
+    val compressJniLibs = project.hasProperty("compressJniLibs") &&
+        project.property("compressJniLibs") == "true"
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = compressJniLibs
+        }
     }
 
     signingConfigs {
