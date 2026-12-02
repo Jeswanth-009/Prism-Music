@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.8] - 2026-12-02
+
+### Fixed
+
+- Require PIN on /api/session, bind queued tracks to search cache, add rate limits and security headers
+- Escape SOAP XML arguments, enforce LAN-only SSDP/control URLs, and add request timeouts
+- Pin release repo URLs, stream-hash APKs, enforce downgrade checks, and sanitize CLI commands
+- Add strict IP/host SSRF guards, validate prism:// IDs, and fix P2P playlist dispatch
+
 ## [1.1.7] - 2026-12-02
 
 ### Added
@@ -2018,3 +2027,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.4]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.4
 [1.1.5]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.5
 [1.1.7]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.7
+[1.1.8]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.8
