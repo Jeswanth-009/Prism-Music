@@ -8,6 +8,455 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.7] - 2026-12-02
+
+### Added
+
+- Modernize HomeTab, ChartsHubPage, and ChartPage with live #1 art, freshness info, and index fix
+- Integrate desktop media_kit, smtc, mpris, single-instance & ios/macos configs
+- Profile snapshot card, independent Kids filters, chip scaling, and controller disposal
+- Fix detail page numbering/save/mini-player and add interactive Prism Replay
+- Layout modes, smart playlist refresh, swipe-to-queue, cover maker, and duplicates
+- Mesh backdrop, canvas & cassette layouts, speed/versions sheets, and lyrics/EQ fixes
+- Floating glass mini-player, desktop sidebar, keyboard shortcuts, and deep-link search
+- Design system v3 glass tokens, look presets, and bounded theme cache
+- Design language overhaul — tokens, theme, primitives, charts, home, player [minor]
+- Stage 4 — layouts, lyrics and EQ on the token system
+- Stage 3 — podcasts, stats, downloads, settings, onboarding
+- Rethink charts and home around real artwork
+- Tokenise collection heroes and genre surfaces
+- Hue-tinted smart playlists and tokenised tab
+- Provider tokens, text-code region badge, quiet chart cards
+- Quiet tinted discovery grid and token-styled result chrome
+- Add genre, rank medal and scrim foreground tokens
+- Redesign top bar, hero card and section rhythm
+- Floating navigation capsule and quieter mini player
+- Rebuild shared primitives on the token system
+- Retune type scale, accent toning and component themes
+- Add contrast-safe accent roles, semantic colours and icon tokens
+- Revamp album detail hero, 4-pill transport sheet, and branded share modal
+- Implement dynamic 6-phase living scheduler and on-device Daily Mix 1..6 clustering
+- Complete charts hub overhaul with platform tabs, country switcher, and rank movement badges
+- Implement 100% certified official ingestion for Apple Music, YouTube Charts, Billboard, Spotify, and Kworb
+- Detect device ABI and download smallest slice APK
+- Modular 9-section settings hub and documentation overhaul
+- 10-band biquad equalizer, dj sequencer, zero-key audio recognition, and kids mode
+- Multi-platform streaming charts, leaderboards, and core surfaces revamp
+- Bundle cover art and word lyrics with offline downloads and add verification tags
+- Implement dedicated player layouts (glass, full bleed, studio, karaoke) and integrate settings
+- Add interactive 48-bar waveform scrubber with best-part climax chip
+- Add word-by-word lyric parser and real-time syllable sweep view
+- Implement dual-player equal-power crossfade engine
+- Implement InnerTube client ladder and network resolver memory
+- Add disk LRU audio byte cache service with quota enforcement
+- Add song scan data model and song analysis cache service
+- Implement spectral flux onset detector, key estimator, and silence detector
+- Implement pure-Dart audio math, EBU R128 loudness meter, and 10-band biquad EQ
+- Replace fabricated signing metadata with honest attestation metadata
+- Enforce signature permissions on Wear OS and widget receivers and drop MANAGE_EXTERNAL_STORAGE
+- Harden party mode with rate limiting, PIN redaction, and XSS sanitization
+- Add elevated glassmorphic update capsule with circular progress ring
+- Add in-app APK download stream and auto-install trigger
+- Add Android FileProvider and native APK installation channel
+- Implement word-by-word karaoke highlight rendering in player view
+- Add LyricsSourceSheet modal and custom search dialog
+- Implement intelligent auto-switcher cascade and multi-provider cache
+- Implement YouTube Transcripts, JioSaavn, and NetEase providers
+- Implement Better Lyrics, LyricsPlus, and QQ Music karaoke providers
+- Add LyricWord, LyricsSyncType, and multi-source provider contracts
+- Add local audio scanner service, folder filters, and Android Auto browsing
+- Add 24-hour persistent throttling and latest-release fallback to update checker
+- Add robots.txt and sitemap.xml for search engine indexing
+- Polish Android Auto media browsing tree and Cast device picker UX
+- Add HTTP Range download resume and SHA-256 checksum integrity verification
+- Add offline storage and audio guarantee explanation sheet
+- Add category-specific empty states with filter reset per tab
+- Add repeat mode badge and explicit queue finished state
+- Add granular loading stages and user-visible failure skip notifications
+- Add semantic labels and tooltips to icon-only buttons across presentation layer
+- Apply unified PrismErrorState with retry pattern to all async pages
+- Add shared streaming error banner component for playback failures
+- Add in-app track editing, 2x2 collage artwork, and unified QR sharing hub
+- Add drag-and-drop feed reordering, mood filter bar, and pinned rails
+- Revamp search experience with deterministic ranking, warm-up prefetch, and refined sliver UI
+- Add Chromecast and DLNA audio casting to wireless speakers
+- Add import/export backup and restore for app settings across devices
+- Add real-time audio visualizer on player page with multiple visualization modes
+- Add Linux, macOS, and Windows desktop support with platform-specific audio handling
+- Add Wear OS companion bridge and smartwatch playback controls
+- Add deep linking for prism and YouTube music URLs with automatic song routing
+- Add privacy-first crash reporting with local diagnostic logging and Sentry support
+- Implement smart download manager with priority queue, auto-download liked songs, and storage quota
+- Implement gapless playback and preloading for YouTube queue sources
+- Add podcast discovery, RSS feed parsing, and episode streaming
+- Add local user profiles for multi-user shared devices
+- Add genre and mood browsing page with curated playlists
+- Add visual crossfade transition indicator in player UI
+- Add music video streaming with video player toggle and stream resolution
+- Bedtime mode with gradual volume fade for sleep timer
+- Configurable download audio quality selection
+- Loudness normalization and replaygain support
+- Local network collaborative queue party mode with web controller
+- Auto-generate song radio playlist from recommendation service
+- Listening activity feed with weekly recap and year in review
+- Support apple music playlist import with isrc matching
+- Add custom user presets and per-song equalizer memory
+- Allow local manual editing and correction of mismatched lyrics
+- Add peer-to-peer playlist sharing via qr code and compressed links
+- Complete android home screen widget with artwork and controls
+- Allow landscape orientation for player page and tablet layouts
+- Geo-restriction error detection, user notification, and fallback
+- Multi-client API fallback chain (androidSdkless -> android -> ios -> mweb)
+- App-wide offline mode banner and automatic fallback to downloaded songs
+- Notification progress seekbar, dynamic like/unlike action, and quality indicator
+- Android Auto support with MediaBrowserService browse tree and playback callbacks
+- Interactive re-sync UI for Spotify and YouTube imported playlists
+- Reliable background queue persistence across app kills and cold-start restoration
+- Full offline mode with auto-switch, download search, and offline queue
+- Elevate landing page with v0.2.77 features, refreshed bento grid, and visual polish
+- Add exponential backoff and rate-limit retry to playlist import pagination
+- Add secondary fallback lyrics provider with cache support
+- Add staggered list animations, page transitions, and reduced-motion skeleton shimmer
+- Optimize adaptive tablet and landscape player layout
+- Define complete TextTheme with Inter weights and offline typography in ThemeBloc
+- Implement queued concurrency pool with max 3 active downloads
+- Implement user-friendly error message mapper with retry snackbars
+- Realistic animated vinyl turntable tonearm and rest cradle
+- Fast automatic and manual app update checker with changelog dialog
+- Verified artifact downloads with device choices and certificate checksum integrity
+- Consent-based privacy-preserving diagnostics with sanitized local export
+- Accessibility acceptance suite, screen-reader semantics and reduced-motion options
+- Rich offline metadata and artwork with Wi-Fi only and data-budget controls
+- Tablet and landscape adaptive layouts with split-pane player and responsive navigation
+- Regional-language localization and robust Unicode search matching
+- Persistent queue restore with explicit privacy controls and no surprise auto-play
+- Import preview with confidence indicators and manual correction for uncertain matches
+- Smart dynamic playlists from listening sessions, likes and recent additions
+- Provider health diagnostics and safe verified source switching
+- Seasonal and editorial content with explicit provenance and maintenance metadata
+- Complete vinyl record visual style with full controls and lyrics parity
+- Lightweight listening statistics export and social summary
+- Personalizable clutter-free home section customization
+- Lock-screen affordances and home screen playback widget
+- Reliable metadata validation and shareable playlist/song cards
+- Streamline first-use search and playback with honest permission disclosures
+- Add portable backup export/import with merge reconciliation and restored identity
+- Add explainable reasons, language preferences, not-interested feedback and queue autoplay toggle
+- Add release playback benchmark matrix and diagnostics runner
+- Add comprehensive build diagnostics, source links, licenses, and support details
+- Bundle Inter typography locally and unify media fallback artwork
+- Enhance tap-to-seek, fine-grained manual offset controls, and auto-follow toggle
+- Implement temporal grouping and per-query deletion for search and listening history
+- Add rename, song reordering, search filtering, and m3u/json export UI
+- Expand backup management with import, export, status, and deletion controls
+- Provide accurate cache accounting and granular storage cleanup
+- Add interactive unmatched-track reconciliation and visible import cancellation dialog
+- Support full remote playlist pagination and infinite scroll loading
+- Implement download retry, cancellation notifications, and storage state reconciliation
+- Add user-configurable secure credentials, validation tests, and disabled states
+- Accurately represent audio transition with smooth fade curves and settings alignment
+- Implement selectable Classic and Modern player layouts in PlayerPage
+- Persist favorite artists in local storage with reactive library synchronization
+- Implement search pagination and incremental result loading in SearchBloc
+- Safe backup restore controls, structured verification and trustworthy persistence feedback (M21, M22, M25)
+- Durable imported playlists, source refresh identity and matching summary (F07, M16)
+- Honestly relabel search-based charts as curated discovery mixes with authentic provenance (F05)
+- Complete all-filter search navigation, unified queueing and robust album playback (F09, F10)
+- Implement uncapped playlist import, ISRC resolution, review sheet & cancellation (M16)
+- Add glassmorphic audio provenance badge, diagnostics sheet & manual source switcher
+- Support manual stream source override and prioritized resolver execution
+- Unify stream caching with StreamCacheService to resolve dual-cache desync (M06)
+- Implement pluggable stream resolvers and mid-playback 403 stream expiry auto-recovery
+- Eliminate nested fallback loops and introduce dynamic instance health engine
+- Implement match confidence engine, audio provenance & negative lyrics caching
+- Introduce centralized locale-aware formatters for dates, counts, and sizes (L04)
+- Redesign showcase into dual-pane stage with feature cards and full-screen lightbox
+- Elevate landing page with live interactive audio demo, bento grid, and showcase
+- Add history retention notices, stats semantics, and transparent onboarding disclosures
+- Add error recovery banner, stream format badge, and persistent controls in lyrics mode
+- Expose song metadata and album artwork in download transfer queue
+- Enhance charts, library import flow, and playlist detail robustness
+- Preserve full playback queue and add pagination progress indicator
+- Compact editorial hero and deduplicate continue-listening recommendations
+- Dock bottom navigation bar and add reliable bottom insets
+- Add PrismCollectionHeader and enhance PrismSongTile with overflow actions
+- Add spacing tokens, pill radius, reduced motion, and safe sheet scrolling
+- Add tap-to-seek, sync correction, and manual scroll toggle for lyrics
+- Preserve regional scripts, strengthen artist confidence, and enhance cache identity
+- Refine stats, settings, and onboarding pages with theme-aware contrast and retention disclosures
+- Enhance search taxonomy, charts hub text resilience, and remote playlist saving
+- Overhaul liked songs, playlists, recently played, and downloads with persistent mini-player and actions
+- Upgrade navigation bar with opaque background, accessibility semantics, and focus contract
+- Secure session storage and dart-define credential gating (S10)
+- Private-by-default storage with opt-in shared copy (S03)
+- Brand spectrum, real screenshots, gallery, live GitHub data and copy fixes
+- Stale-safe lyrics sheet with retry, refresh and attribution
+- Robust LRCLIB matching with normalization and local cache
+- Import music playlists, mixes and bare playlist IDs
+- Richer charts hub and chart page
+- Show playlist cover art and richer playlist pages
+- Marketing landing page + GitHub Pages deploy
+- Personalise the albums rail from listening rotation
+- Experience depth — stats page, dynamic accent, onboarding
+- P2 playback polish — sleep timer, real treble, quality + crossfade + cache
+- P1 gaps — song actions, playlist import, theme persistence, remote playlists
+- Personalised rails, album releases, hero shuffle
+- Full Material 3 UI revamp — clean artwork-first design
+- Add Charts hub, Aurora theme backdrops, and refine navigation
+- Redesign Prism Music navigation, visual system, library, search, and player
+- Overhaul Similar and Discover recommendation systems
+- Modernize queue UI and fix workflow loop guard
+- App-wide glassmorphic UI overhaul and stable alpha signing
+
+### Fixed
+
+- Pass GITHUB_TOKEN and allow graceful fallback on SBOM generation
+- Resolve token_lint, pending cover timer, and ChartsHub golden images
+- Replace search fallback with live-only feeds, language filtering, and Hive auto-sync
+- Use --autostash during auto-version git pull --rebase
+- Use osv-scanner_SHA256SUMS asset name and ignore optional play.core R8 refs
+- Settle mesh backdrop animation for widget tests and preserve grid default in library
+- Playlists filter pill, suggestion threshold, PrismArtwork, and hero buildWhen
+- Home rails buildWhen, mood chip scaling, jump-back-in index, and section toggles
+- Fix unicode search wipe, jiosaavn keys & lyrics providers
+- Harden dsp analyzers, stream cache & core services
+- Implement android 10-band hardware eq & volume normalization
+- Resolve double history counting, copywith null clears & startup crashes
+- Sanitize lan party server, p2p decompression & deep link hosts
+- Harden native android permissions, backup rules & updater
+- Normalize line endings in token ratchet and rebase onto main
+- Preserve custom resolver order and harden parallel resolve
+- Make stream resolution fast and resilient
+- Enable web release fallback on all GitHub API failures
+- Drop dead Vercel endpoint, prioritize primary CDN, and improve matching
+- Exclude failing playback providers and fail over cleanly in PlayerBloc
+- Flatten just_audio queue sources and trigger YouTube fallback on retry
+- Harden GitHub release detection, lifecycle checks, and APK installer
+- Harden YouTubeAudioSource range proxy and fix queue recovery
+- Wire InnerTube resolvers, quarantine dead relays, and race manifests
+- Keep native playback queue in sync with bloc queue
+- Retry stream resolution failures instead of failing fatally
+- Reject stale stream URLs and invalidated prefetch results
+- Resolve chart service test regressions and update goldens for charts hub
+- Point update check to releases feed, fix 24h cold-start throttle, and verify sha256
+- Resolve timer leak in ambient sheet, wrap charts hub chips, and fix changelog tag range
+- Add isPlatformSupported getter and graceful desktop session binding
+- Abort active HTTP streams on seek/supersede and harden JioSaavn timeouts and fallback
+- Isolate local_settings box to prevent data loss on cache clear
+- Align Android 14+ foreground service config and enhance desktop audio handling
+- Add defensive try-catch and logging to PrismAudioHandler callbacks
+- Resolve offline download badges with stable playableId and multi-key matching
+- Enforce scoped storage paths and add modern Android backup rules
+- Unify local path and YouTube track classification across setUrl and queue methods
+- Drop redundant null assertion in queue loading
+- Add a watchdog for queue tracks that never start playing
+- Race stream resolvers with a staggered hedge
+- Pre-warm stream manifests for upcoming queue tracks
+- Sync native queue when recommendations are appended
+- Resolve downloaded file paths for every queue entry
+- Detect local file paths before YouTube classification in queue loading
+- Silence MSVC experimental coroutine deprecation for plugins
+- Stop double audio when music video mode is active
+- Scope cleartext policy and document DLNA socket exemption
+- Resolve UPnP control URLs from device descriptions
+- Classify midnight-crossing timestamps by elapsed time
+- Address cleartext policy violations and visualizer animation ticker in tests
+- Tighten dart_ytmusic_api constraint and wire Piped/Invidious fallbacks
+- Safe artwork prefetch, audio normalization handling, and cleartext URI policy compliance
+- Preserve asset mapper resolution in Inter text theme
+- Proactively invalidate expired stream cache URLs before playback resume
+- Migrate Spotify API credentials to hardware secure storage
+- Stream YouTube audio reliably via StreamAudioSource proxy to prevent ExoPlayer skips
+- Optimize YouTube stream resolution speed and prevent playback skips
+- Preserve direct stream resolution without duplicate fallback
+- Resolve YouTube audio streams reliably with client fallbacks and retry handling
+- Ensure release APK download completes reliably from update dialog
+- Correct vinyl tonearm orientation to rest at side when paused and swing to vinyl when playing
+- Use initTestHive and await async persistence in player_bloc_queue_restore_test
+- Activate recommendations and single-seed queue when playing from search
+- Add git push retries and pause to avoid transient packfile lock on release tag
+- Preserve active Hive database and lock files during cache cleanup
+- Resolve static analysis warnings and unused declarations
+- Improve accessibility with touch targets, text scaling, and theme contrast
+- Align listening session metrics and enforce consistent history retention
+- Enforce persistent mini-player across all collection and detail routes
+- Enforce true end-of-track sleep timer stopping and update timer UI indicators
+- Bind native equalizer and audio session on playback initiation and persist presets
+- Persist layout mode in SettingsService and unify settings ownership
+- Prevent grid card horizontal layout overflow on small devices
+- Enforce reliable play/pause/stop concurrency and visible error recovery (F01, F02, F03)
+- Respect requested audio quality and resolve genuine match confidence
+- Eliminate fake lossless badges and permanent fast-start quality degradation (M08)
+- Enhance a11y, keyboard screenshot navigation, release tag parsing, and reduced motion (L11)
+- Dispose dialog text controllers and guard async setState calls (L05)
+- Eliminate duplicate queue-source append in AudioPlayerService (L02)
+- Resolve mobile layout breakdown, prevent horizontal overflow, and polish responsive drawer
+- Resolve comparison table layout, restore release notes banner and changelog feed
+- Seed queue with single song so recommendation service appends new tracks
+- Remove unused constants in home_page and unused import in test
+- Resolve single-track repeat socket EOF and queue loop-around (RepeatMode.one & all)
+- Add startup recovery, macos entitlements, monotonic versioning, and release gates (M27-M32)
+- Version hive schema, serialize writes, accurate stats, backup sync, and cache clean (M21-M26)
+- Reuse resolved streams, atomic files, live download queue, and offline UX (M17-M20)
+- Refine search state, typed ytmusic parser, artist browse identity, new releases, and spotify import (M11-M16)
+- Add autoplay setting, fix sleep timer track completion, seek dragging, and theme palette (M07, M09, M10, M33)
+- Enforce resolution budget, circuit breakers, cache policy, and quality labels (M05, M06, M08)
+- Bind native equalizer session, correct treble units, fix crossfade and audio focus (M01-M04)
+- Resolve playback lifecycle, command concurrency, native errors, and queue coherence (F01, F02, F03, F08)
+- Route album browse IDs to native album API instead of playlist endpoint (F10)
+- Score and validate stream candidates to prevent mismatch (F04)
+- Relabel search fallbacks as discovery mixes and prevent fake ranks (F05)
+- Resolve partial load failures and durably persist imported playlists (F06, F07)
+- Prevent filter state race condition on query submission (F09)
+- Preserve regional Unicode scripts during text normalization (F11)
+- Fail closed on unsigned release builds and skip publish (S02)
+- Request notification, storage and battery permissions just-in-time (S11)
+- Strip queries and disable verbose logging in release builds (S05)
+- Exact-host validation for links and redirects (S09)
+- Enforce HTTPS-only traffic via network security config (S04)
+- Validate schema, size and count limits on restore and imports (S06)
+- Sanitize download filenames and validate stream URLs (S07)
+- Restrict deletions to app-owned roots (S01)
+- Write library backup to public storage so it survives uninstall
+- Sign releases with a stable keystore so updates install
+- Make the Auto Shuffle setting actually shuffle
+- Correct labels, restore dialog state, drop dead dialogs
+- Fetch playlist tracks via Invidious when youtube_explode comes up empty
+- Refresh imported playlists instead of duplicating them
+- Harden playlist storage ids, removals and persistence
+- Persist imported playlists and await import completion
+- Match imported Spotify tracks in parallel and keep metadata
+- Parse playlists from public embed pages so import works
+- Preserve media notification in release builds
+- Skip blocked streams without duplicate fallback
+- Prevent device crash and restore media notification
+- Media cards overflowed rails by 19px at playback
+- Adaptive compact action indices prevents play crash
+- Remove merge conflict markers left in pubspec.yaml
+- Reliable skip/retry on failing songs + working media notification
+- Resolve search failure and fix recommendation flow from search
+- Serve fresh recommendations instead of stale search results
+- Prevent recommendation starvation and auto-advance playback on failure
+- Prevent stream loader from hanging on JioSaavn api timeouts
+- Correctly parse numeric durations from YouTube Music API
+- Address critical and high priority UI audit findings
+- Resolve 403 download error and UI glitches
+- Use getByName for debug signing config
+
+### Changed
+
+- Mirror split-ABI obfuscation/compression, 7-20MB gate, and sync version 1.1.6+154
+- Update keystore integrity test after removing debug.keystore
+- Re-enable Android Gradle lint and add strict Dart async lint rules
+- Split Android APKs by ABI, enable symbol splitting, and enforce 20MB size budget
+- Add opt-in jniLibs compression, tighten R8 rules, and fix Android <=11 backup rules
+- Replace media_kit_libs_audio with desktop-only libs to drop Android libmpv
+- Stop tracking keystores and use default Gradle debug keystore
+- Add fixture-driven parser and widget tests for live-only charts
+- Add WCAG contrast, 360dp responsive overflow, and 8-layout player test suites
+- Replace dummy assertions and extend cleartext policy checks to Apple Info.plists
+- Enable android r8 shrinking, pin ci action shas, harden website csp, and prune dead code
+- Final token polish — zero raw hexes in the presentation layer
+- Lower token ratchet to stage 2 counts
+- Add token lint ratchet for raw colours, sizes and radii
+- Rollback PR #10 playback changes causing CI test failures
+- Upgrade compatible dependencies (bloc 9.2.2, equatable 3.0.0)
+- Refresh dependencies to latest compatible versions
+- Document living time scheduler, daily mixes, and 100% certified official charts
+- Adjust cross-platform rasterization tolerance to 2.5% for Linux CI parity
+- Update supported versions table and fix polish defects
+- Add buildWhen to song list tiles to eliminate position rebuild storm
+- Unblock cold start by deferring AudioService and restore to post-frame
+- Rename AudioQuality.lossless to ultra (320 kbps) and add MusicSource.appleMusic
+- Prune dead dependencies and update lockfile
+- Clarify that Obtainium is Android-only with usage tips
+- Automate Linux and Windows release asset packaging and publication
+- Add fastlane android metadata for IzzyOnDroid and F-Droid listings
+- Add Obtainium one-click install badge to readme and website
+- Automate stable releases with dynamic prerelease flag and split-abi apks
+- Organize internal documentation into docs and scripts
+- Add desktop Linux build and wire playback latency benchmark into CI
+- Add regression tests for offline queue, recommendation sync, and local source resolution
+- Tighten tolerant golden comparator tolerance threshold to 1.5%
+- Optimize widget artwork sync with in-memory caching and single-call dispatch
+- Offload download listing and existence checks from UI thread to async
+- Remove legacy getStreamUrl to unify on StreamLoaderService pipeline
+- Inject SettingsService into PlayerBloc and DownloadService
+- Remove dead PlaybackBloc and QueueBloc parallel state machines
+- Add keystore integrity check preventing non-debug keys
+- Correct database privacy claims, audit credentials and document pins
+- Update goldens for bundled typography and resolve sheet flex bounds
+- Use bundled Inter font natively and remove dead google_fonts dependency
+- Vendor color extraction and remove discontinued palette_generator dependency
+- Document staggered hedging and race resolver architecture in StreamLoaderService
+- Parallelize CDN candidate probes on cold stream resolution
+- Dedupe manifest-fetch fallback chain into shared resolver helper
+- Attach the Windows build to every GitHub release
+- Build and package the Windows desktop app
+- Make bedtime fade test deterministic under load
+- Migrate from unmaintained dartz to fpdart ^1.2.0
+- Upgrade pointycastle to ^4.0.0 and add 3DES decryption test
+- Remove unused darttubefix and encrypt packages
+- Sync landing page with v0.2.85 features and interactive deep-link demo
+- Optimize tab lifecycle in IndexedStack and eliminate excessive PlayerPage rebuilds
+- Provision gradle 8.14 via setup-gradle and add wrapper prefetch retry loop
+- Use binary gradle wrapper distribution and add retry to osv-scanner download
+- Increase gradle http socket and connection timeout to prevent artifact download read timeouts
+- Aggressive queue artwork prefetching and caching
+- Stabilize download concurrency timing for busy test runners
+- Update documentation and architecture overview in README
+- Run instance health sync and probes as non-blocking background tasks
+- Consolidate playback and stream source circuit breaker into PlaybackReliabilityService
+- Update README to v0.2.77 with latest features, architecture, and open-source guides
+- Debounce search queries and throttle pagination in SearchBloc
+- Register PlayerBloc and sub-blocs as lazy singletons
+- Split player bloc into playback bloc, queue bloc, and feature mixins
+- Gate audio player debug prints behind kDebugMode and logDebug
+- Split library tab into focused sub-views and dedicated import components
+- Extract player monolith into modular widgets and targeted bloc builders
+- Add modular provider architecture guide, isolation tests and issue templates
+- Set cross-platform font rasterization tolerance to 5% for Linux CI
+- Update reference snapshots for bundled Inter typography and unified artwork
+- Update search mock signature and refresh golden baselines for mini-player
+- Stage tag publication after build verification and enforce APK integrity regression gates (M31, M32)
+- Decouple HomePage tabs with tabBuilders and resolve test timeout
+- Lazily construct IndexedStack tabs and eliminate redundant full-screen blur shader (L12)
+- Output reviewable image diffs on failure and tighten golden tolerance (L10)
+- Align security versions, stream timeouts, and background playback docs with implementation (L09)
+- Remove obsolete proxy startup scripts and cleanup find-ip instructions (L08)
+- Consolidate collection headers and standardize song rows with overflow actions (L06, L07)
+- Improve Album and Playlist equality semantics and copyWith sentinel clearing (L03)
+- Remove unused AudioDownloaderService and CobaltDataSource (L01)
+- Hide background prism beam illustration behind phone on mobile screens
+- Modernize README with feature matrix, architecture diagram, and badges
+- Update README with audio engine, offline resilience, and architectural enhancements
+- Run OSV scanner via standalone binary in security scan job
+- Fix workflow action commit SHAs with verified commit hashes
+- Add PRIVACY.md and qualify privacy claims in README and website (S13)
+- Pin actions and Flutter version, scope permissions, add SBOM, provenance and OSV scans (S12)
+- Remove unused StreamProxyService (S08)
+- Generate release notes and update CHANGELOG automatically
+- Rebuild CHANGELOG from release history
+- Redesign README with banner and framed screenshots
+- Tolerate cross-platform font rasterization diffs
+- Move waitFor into shared helpers, temp-dir Hive for remaining suites
+- Testing guide with device matrix and manual release checklist
+- Search → play → background → next-track flow
+- Dark/light golden coverage at common phone sizes
+- Cover player, library, search, charts, home and lyrics
+- Shared fakes plus library, search, theme and services coverage
+- Clean up analyzer warnings in yt music service and tests
+- Drop invalid administration permission and self-enablement
+- Self-enable GitHub Pages on first deploy
+- Prepare version 0.2.11+47
+- Pass commit message to release script via env, not interpolation
+- Rewrite README to match current app and pipeline
+- Fix release failing on already-existing version tag
+- Redesign UI with artwork-led Prism shell and immersive experiences
+- Simplify workflow bot filter
+- Fix workflow loop guard logic
+- Completely modernize and restructure the settings page
+
 ## [1.1.5] - 2026-11-30
 
 ### Fixed
@@ -1568,3 +2017,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.3]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.3
 [1.1.4]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.4
 [1.1.5]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.5
+[1.1.7]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.7
