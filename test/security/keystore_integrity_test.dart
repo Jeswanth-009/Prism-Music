@@ -3,15 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('Keystore and Signing Security Audit', () {
-    test('android/app/debug.keystore exists and contains standard debug key structure', () {
+    test('android/app/debug.keystore is not present in repository', () {
       final keystoreFile = File('android/app/debug.keystore');
-      expect(keystoreFile.existsSync(), isTrue);
-
-      final bytes = keystoreFile.readAsBytesSync();
-      expect(bytes.length, greaterThan(1000));
-      // PKCS#12 ASN.1 DER sequence header: 0x30 0x82
-      expect(bytes[0], equals(0x30));
-      expect(bytes[1], equals(0x82));
+      expect(keystoreFile.existsSync(), isFalse);
     });
 
     test('.gitignore excludes private keystore and properties files', () {
@@ -20,6 +14,7 @@ void main() {
       final content = gitignoreFile.readAsStringSync();
 
       expect(content, contains('key.properties'));
+      expect(content, contains('*.keystore'));
       expect(content, contains('*.jks'));
       expect(content, contains('*.p12'));
     });
@@ -28,27 +23,14 @@ void main() {
       final result = Process.runSync('git', [
         'ls-files',
         'android/key.properties',
+        '*.keystore',
         '*.jks',
         '*.p12',
       ]);
       expect(result.exitCode, equals(0));
       final trackedFiles = (result.stdout as String).trim();
       expect(trackedFiles, isEmpty,
-          reason: 'No release signing keys or key.properties should ever be tracked in git: $trackedFiles');
-    });
-
-    test('tracked keystore is strictly debug.keystore', () {
-      final result = Process.runSync('git', [
-        'ls-files',
-        '*.keystore',
-      ]);
-      expect(result.exitCode, equals(0));
-      final trackedKeystores = (result.stdout as String)
-          .split(RegExp(r'[\r\n]+'))
-          .where((s) => s.isNotEmpty)
-          .toList();
-
-      expect(trackedKeystores, equals(['android/app/debug.keystore']));
+          reason: 'No signing keys, keystores, or key.properties should ever be tracked in git: $trackedFiles');
     });
   });
 }
