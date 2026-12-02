@@ -344,10 +344,14 @@ jobs:
         run: |
           mkdir -p build/release-apks
 
-          echo "Building split-per-abi APKs under 30MB for IzzyOnDroid & Obtainium..."
+          echo "Building split-per-abi APKs (arm64-v8a + armeabi-v7a)..."
           flutter build apk --release --split-per-abi \
+            --target-platform android-arm,android-arm64 \
+            --obfuscate \
+            --split-debug-info=build/symbols/android-split \
             --build-name "${{ steps.next_version.outputs.next_version }}" \
             --build-number "${{ steps.next_version.outputs.next_build }}" \
+            -PcompressJniLibs=true \
             --android-skip-build-dependency-validation \
             ${{ env.SIGNING_FLAG }}
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
@@ -358,8 +362,11 @@ jobs:
           echo "Building universal phone APK..."
           flutter build apk --release \
             --target-platform android-arm,android-arm64 \
+            --obfuscate \
+            --split-debug-info=build/symbols/android-phone \
             --build-name "${{ steps.next_version.outputs.next_version }}" \
             --build-number "${{ steps.next_version.outputs.next_build }}" \
+            -PcompressJniLibs=true \
             --android-skip-build-dependency-validation \
             ${{ env.SIGNING_FLAG }}
           cp build/app/outputs/flutter-apk/app-release.apk \
@@ -370,8 +377,11 @@ jobs:
         run: |
           flutter build apk --release \
             --target-platform android-x64 \
+            --obfuscate \
+            --split-debug-info=build/symbols/android-x64 \
             --build-name "${{ steps.next_version.outputs.next_version }}" \
             --build-number "${{ steps.next_version.outputs.next_build }}" \
+            -PcompressJniLibs=true \
             --android-skip-build-dependency-validation \
             ${{ env.SIGNING_FLAG }}
           cp build/app/outputs/flutter-apk/app-release.apk \
@@ -382,6 +392,8 @@ jobs:
         if: steps.next_version.outputs.should_release == 'true'
         run: |
           flutter build appbundle --release \
+            --obfuscate \
+            --split-debug-info=build/symbols/android-aab \
             --build-name "${{ steps.next_version.outputs.next_version }}" \
             --build-number "${{ steps.next_version.outputs.next_build }}" \
             --android-skip-build-dependency-validation \
@@ -406,14 +418,18 @@ jobs:
           done
 
           PHONE_SIZE=$(stat -c%s "$APK_PHONE" 2>/dev/null || stat -f%z "$APK_PHONE")
-          if [[ $PHONE_SIZE -lt 15000000 ]]; then
+          echo "Universal phone APK size: $((PHONE_SIZE / 1048576)) MB ($PHONE_SIZE bytes)"
+          if [[ $PHONE_SIZE -lt 7000000 ]]; then
             echo "ERROR: Phone APK size is suspiciously small: $PHONE_SIZE bytes"; exit 1
           fi
 
           ARM64_SIZE=$(stat -c%s "$APK_ARM64" 2>/dev/null || stat -f%z "$APK_ARM64")
-          echo "ARM64 APK size: $ARM64_SIZE bytes"
-          if [[ $ARM64_SIZE -gt 35000000 ]]; then
-            echo "ERROR: ARM64 APK size exceeds 35MB: $ARM64_SIZE bytes"; exit 1
+          echo "arm64-v8a APK size: $((ARM64_SIZE / 1048576)) MB ($ARM64_SIZE bytes)"
+          if [[ $ARM64_SIZE -lt 7000000 ]]; then
+            echo "ERROR: arm64 APK suspiciously small: $ARM64_SIZE bytes"; exit 1
+          fi
+          if [[ $ARM64_SIZE -gt 20000000 ]]; then
+            echo "ERROR: arm64 APK exceeded 20 MB size budget: $ARM64_SIZE bytes"; exit 1
           fi
 
           unzip -l "$APK_PHONE" | grep -q "classes.dex" || { echo "ERROR: Missing classes.dex"; exit 1; }
@@ -508,9 +524,13 @@ jobs:
           name: prism-music-${{ steps.next_version.outputs.next_tag }}
           path: |
             ${{ steps.assets.outputs.apk }}
+            ${{ steps.assets.outputs.arm64_apk }}
+            ${{ steps.assets.outputs.armv7_apk }}
             ${{ steps.assets.outputs.emulator_apk }}
             ${{ steps.assets.outputs.aab }}
             ${{ steps.assets.outputs.apk_sha }}
+            ${{ steps.assets.outputs.arm64_apk_sha }}
+            ${{ steps.assets.outputs.armv7_apk_sha }}
             ${{ steps.assets.outputs.emulator_apk_sha }}
             ${{ steps.assets.outputs.aab_sha }}
             ${{ steps.assets.outputs.sbom }}
