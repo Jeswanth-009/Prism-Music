@@ -2,13 +2,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:prism_music/core/services/deep_link_service.dart';
+import 'package:prism_music/core/utils/link_validation.dart';
 import 'package:prism_music/core/utils/media_share_helper.dart';
+import 'package:prism_music/data/datasources/remote/youtube/youtube_music_datasource.dart';
 import 'package:prism_music/domain/entities/playlist.dart';
 import 'package:prism_music/domain/entities/song.dart';
 import 'package:prism_music/presentation/blocs/player/player_bloc.dart';
 import 'package:prism_music/presentation/blocs/player/player_event.dart';
 
 class MockPlayerBloc extends Mock implements PlayerBloc {}
+
+class MockYouTubeMusicDataSource extends Mock
+    implements YouTubeMusicDataSource {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -190,7 +195,7 @@ void main() {
           .called(1);
 
       await sub.cancel();
-      service.dispose();
+      await service.dispose();
     });
 
     test('initialize processes cold-start launch link', () async {
@@ -204,7 +209,54 @@ void main() {
       verify(() => mockPlayerBloc.add(any(that: isA<PlaySongEvent>())))
           .called(1);
 
-      service.dispose();
+      await service.dispose();
+    });
+
+    test('rejects invalid prism://song IDs and strips LAN artwork URLs', () {
+      final badId = DeepLinkService.parse('prism://song?id=../../bad');
+      expect(badId.isValid, isFalse);
+
+      final lanArt = DeepLinkService.parse(
+        'prism://song?id=dQw4w9WgXcQ&artwork=http://192.168.1.1/x.png',
+      );
+      expect(lanArt.isValid, isTrue);
+      expect(lanArt.artworkUrl, isNull);
+
+      final publicArt = DeepLinkService.parse(
+        'prism://song?id=dQw4w9WgXcQ&artwork=https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+      );
+      expect(publicArt.isValid, isTrue);
+      expect(
+        publicArt.artworkUrl,
+        equals('https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'),
+      );
+
+      expect(isBlockedLocalOrPrivateHost('127.0.0.1'), isTrue);
+      expect(isBlockedLocalOrPrivateHost('192.168.1.1'), isTrue);
+      expect(isSafePublicHttpsUrl('https://169.254.169.254/latest'), isFalse);
+      expect(isSafePublicHttpsUrl('https://i.ytimg.com/a.jpg'), isTrue);
+    });
+
+    test('prism://playlist?data=... emits to linkStream without querying YouTube for p2p', () async {
+      final mockDataSource = MockYouTubeMusicDataSource();
+      final service = DeepLinkService(
+        playerBloc: mockPlayerBloc,
+        dataSource: mockDataSource,
+        platformChannel: testChannel,
+      );
+
+      final events = <ParsedDeepLink>[];
+      final sub = service.linkStream.listen(events.add);
+
+      await service.handleRawLink('prism://playlist?data=eyJ0IjoiMSJ9&name=Party');
+
+      expect(events.length, equals(1));
+      expect(events.first.type, equals(DeepLinkType.playlist));
+      expect(events.first.id, equals('p2p'));
+      verifyNever(() => mockDataSource.getPlaylistDetails(any()));
+
+      await sub.cancel();
+      await service.dispose();
     });
   });
 }

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/datasources/remote/youtube/youtube_music_datasource.dart';
@@ -7,8 +6,8 @@ import '../../domain/entities/song.dart';
 import '../../presentation/blocs/player/player_bloc.dart';
 import '../../presentation/blocs/player/player_event.dart';
 import '../utils/link_validation.dart';
+import '../utils/logger.dart';
 import '../utils/media_share_helper.dart';
-import '../utils/path_safety.dart';
 
 /// Supported types of deep links within Prism Music.
 enum DeepLinkType {
@@ -78,6 +77,15 @@ class ParsedDeepLink {
 /// parses song/playlist references, and initiates playback in [PlayerBloc].
 class DeepLinkService {
   static const MethodChannel _channel = MethodChannel('com.prismmusic/deep_link');
+  static final RegExp _controlChars = RegExp(r'[\x00-\x1F\x7F]');
+  static final RegExp _safePrismId = RegExp(r'^[A-Za-z0-9_-]{4,64}$');
+
+  static String? _sanitizeText(String? raw, {int maxLength = 200}) {
+    if (raw == null) return null;
+    final cleaned = raw.replaceAll(_controlChars, '').trim();
+    if (cleaned.isEmpty) return null;
+    return cleaned.length > maxLength ? cleaned.substring(0, maxLength) : cleaned;
+  }
 
   final PlayerBloc _playerBloc;
   final YouTubeMusicDataSource? _dataSource;
@@ -104,11 +112,11 @@ class DeepLinkService {
       final initialLink =
           await _platformChannel.invokeMethod<String>('getInitialLink');
       if (initialLink != null && initialLink.trim().isNotEmpty) {
-        debugPrint('DeepLinkService: Handling cold-start link: $initialLink');
+        logDebug('DeepLinkService: Handling cold-start link');
         await handleRawLink(initialLink.trim());
       }
     } catch (e) {
-      debugPrint('DeepLinkService: Error during platform initialization: $e');
+      logDebug('DeepLinkService: Error during platform initialization: $e');
     }
   }
 
@@ -116,7 +124,7 @@ class DeepLinkService {
     if (call.method == 'onDeepLink') {
       final rawLink = call.arguments as String?;
       if (rawLink != null && rawLink.trim().isNotEmpty) {
-        debugPrint('DeepLinkService: Handling runtime link: $rawLink');
+        logDebug('DeepLinkService: Handling runtime link');
         await handleRawLink(rawLink.trim());
       }
     }
@@ -144,16 +152,21 @@ class DeepLinkService {
             .toLowerCase();
 
         if (host == 'song') {
-          final id = uri.queryParameters['id'];
-          if (id != null && id.isNotEmpty) {
+          final id = uri.queryParameters['id']?.trim();
+          if (id != null &&
+              id.isNotEmpty &&
+              (MediaShareHelper.isValidYouTubeVideoId(id) ||
+                  _safePrismId.hasMatch(id))) {
             final rawArt = uri.queryParameters['artwork'];
-            final safeArt = (rawArt != null && isAcceptableStreamUrl(rawArt)) ? rawArt : null;
+            final safeArt = (rawArt != null && isSafePublicHttpsUrl(rawArt))
+                ? rawArt.trim()
+                : null;
             return ParsedDeepLink(
               type: DeepLinkType.song,
               id: id,
-              title: uri.queryParameters['title'],
-              artist: uri.queryParameters['artist'],
-              album: uri.queryParameters['album'],
+              title: _sanitizeText(uri.queryParameters['title']),
+              artist: _sanitizeText(uri.queryParameters['artist']),
+              album: _sanitizeText(uri.queryParameters['album']),
               artworkUrl: safeArt,
               raw: input,
             );
@@ -161,24 +174,30 @@ class DeepLinkService {
         } else if (host == 'playlist') {
           final p2pData = uri.queryParameters['data'];
           if (p2pData != null && p2pData.isNotEmpty) {
+            if (p2pData.length > 65536) {
+              return ParsedDeepLink(type: DeepLinkType.unknown, raw: input);
+            }
             return ParsedDeepLink(
               type: DeepLinkType.playlist,
               id: 'p2p',
-              title: uri.queryParameters['name'],
+              title: _sanitizeText(uri.queryParameters['name']),
               raw: input,
             );
           }
-          final id = uri.queryParameters['id'];
-          if (id != null && id.isNotEmpty) {
+          final id = uri.queryParameters['id']?.trim();
+          if (id != null &&
+              id.isNotEmpty &&
+              (MediaShareHelper.isValidYouTubePlaylistId(id) ||
+                  _safePrismId.hasMatch(id))) {
             return ParsedDeepLink(
               type: DeepLinkType.playlist,
               id: id,
-              title: uri.queryParameters['name'],
+              title: _sanitizeText(uri.queryParameters['name']),
               raw: input,
             );
           }
         } else if (host == 'search') {
-          final q = uri.queryParameters['q'];
+          final q = _sanitizeText(uri.queryParameters['q'], maxLength: 200);
           if (q != null && q.isNotEmpty) {
             return ParsedDeepLink(
               type: DeepLinkType.search,
@@ -260,7 +279,7 @@ class DeepLinkService {
   Future<void> handleRawLink(String rawInput) async {
     final parsed = parse(rawInput);
     if (!parsed.isValid) {
-      debugPrint('DeepLinkService: Unable to resolve link: $rawInput');
+      logDebug('DeepLinkService: Unable to resolve incoming link');
       return;
     }
 
@@ -269,6 +288,11 @@ class DeepLinkService {
     if (parsed.type == DeepLinkType.song && parsed.id != null) {
       await _playSongFromDeepLink(parsed);
     } else if (parsed.type == DeepLinkType.playlist && parsed.id != null) {
+      if (parsed.id == 'p2p') {
+        // Handled by UI listeners subscribed to linkStream (P2pPlaylistImportSheet);
+        // do NOT query YouTube API with literal playlistId 'p2p'.
+        return;
+      }
       await _playPlaylistFromDeepLink(parsed);
     }
   }
@@ -293,7 +317,7 @@ class DeepLinkService {
       try {
         song = await _dataSource.getSongDetails(id);
       } catch (e) {
-        debugPrint('DeepLinkService: Failed to resolve YouTube song details ($id): $e');
+        logDebug('DeepLinkService: Failed to resolve YouTube song details ($id): $e');
         song = Song(
           id: id,
           youtubeId: id,
@@ -337,12 +361,13 @@ class DeepLinkService {
           ));
         }
       } catch (e) {
-        debugPrint('DeepLinkService: Failed to resolve playlist details ($playlistId): $e');
+        logDebug('DeepLinkService: Failed to resolve playlist details ($playlistId): $e');
       }
     }
   }
 
-  void dispose() {
-    _linkController.close();
+  Future<void> dispose() async {
+    _platformChannel.setMethodCallHandler(null);
+    await _linkController.close();
   }
 }
