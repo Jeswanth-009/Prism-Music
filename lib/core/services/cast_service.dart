@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart' as xml;
 import '../../domain/entities/song.dart';
+import '../utils/link_validation.dart';
+import '../utils/logger.dart';
 
 /// Supported wireless casting protocols
 enum CastProtocol { dlna, chromecast }
@@ -94,13 +96,15 @@ class CastService {
     _stateController.add(newState);
   }
 
-  @visibleForTesting
-  void addDeviceForTesting(CastDevice device) {
+  void _addDevice(CastDevice device) {
     if (!_devices.any((d) => d.id == device.id)) {
       _devices.add(device);
       _devicesController.add(List.unmodifiable(_devices));
     }
   }
+
+  @visibleForTesting
+  void addDeviceForTesting(CastDevice device) => _addDevice(device);
 
   /// Builds standard DIDL-Lite metadata XML for UPnP AVTransport
   static String buildDidlMetadata({
@@ -135,20 +139,28 @@ class CastService {
         .replaceAll("'", '&apos;');
   }
 
+  static final RegExp _xmlTagName = RegExp(r'^[A-Za-z_][A-Za-z0-9_.-]*$');
+
   /// Formats UPnP SOAP Envelope
   static String buildSoapEnvelope({
     required String action,
     required String serviceType,
     required Map<String, String> arguments,
   }) {
+    if (!_xmlTagName.hasMatch(action)) {
+      throw ArgumentError.value(action, 'action', 'Invalid SOAP action name');
+    }
     final buffer = StringBuffer();
     buffer.write('<?xml version="1.0" encoding="utf-8"?>');
     buffer.write('<s:Envelope xmlns:s="${_xmlNsPrefix}schemas.xmlsoap.org/soap/envelope/" '
         's:encodingStyle="${_xmlNsPrefix}schemas.xmlsoap.org/soap/encoding/">');
     buffer.write('<s:Body>');
-    buffer.write('<u:$action xmlns:u="$serviceType">');
+    buffer.write('<u:$action xmlns:u="${_escapeXml(serviceType)}">');
     arguments.forEach((key, val) {
-      buffer.write('<$key>$val</$key>');
+      if (!_xmlTagName.hasMatch(key)) {
+        throw ArgumentError.value(key, 'arguments', 'Invalid SOAP argument key');
+      }
+      buffer.write('<$key>${_escapeXml(val)}</$key>');
     });
     buffer.write('</u:$action>');
     buffer.write('</s:Body>');
@@ -189,7 +201,7 @@ class CastService {
         });
       }
     } catch (e) {
-      debugPrint('CastService: SSDP discovery error: $e');
+      logDebug('CastService: SSDP discovery error: $e');
     }
 
     _discoveryTimer?.cancel();
@@ -198,7 +210,13 @@ class CastService {
     });
   }
 
+  @visibleForTesting
+  void parseSsdpResponseForTesting(String response, String sourceIp) =>
+      _parseSsdpResponse(response, sourceIp);
+
   void _parseSsdpResponse(String response, String sourceIp) {
+    if (!isPrivateLanIpv4(sourceIp)) return;
+
     final lines = response.split('\r\n');
     String? location;
     String? usn;
@@ -214,6 +232,13 @@ class CastService {
 
     final uri = location == null ? null : Uri.tryParse(location);
     if (uri == null) return;
+    if (!uri.isScheme('http') ||
+        uri.host != sourceIp ||
+        uri.port < 1 ||
+        uri.port > 65535 ||
+        uri.userInfo.isNotEmpty) {
+      return;
+    }
 
     // Control paths are device-specific and only discoverable from the UPnP
     // description document linked by the SSDP Location header. Resolve it in
@@ -231,21 +256,24 @@ class CastService {
       final res = await _httpClient
           .get(location)
           .timeout(const Duration(seconds: 3));
-      if (res.statusCode == 200) {
-        final description = parseDeviceDescription(res.body, location);
-        avTransportUrl = description.avTransportUrl;
-        renderingControlUrl = description.renderingControlUrl;
-        final friendlyName = description.friendlyName;
-        if (friendlyName != null && friendlyName.isNotEmpty) {
-          name = friendlyName;
+      if (res.statusCode == 200 && res.bodyBytes.length <= 256 * 1024) {
+        final lowerBody = res.body.toLowerCase();
+        if (!lowerBody.contains('<!doctype') && !lowerBody.contains('<!entity')) {
+          final description = parseDeviceDescription(res.body, location);
+          avTransportUrl = description.avTransportUrl;
+          renderingControlUrl = description.renderingControlUrl;
+          final friendlyName = description.friendlyName;
+          if (friendlyName != null && friendlyName.isNotEmpty) {
+            name = friendlyName;
+          }
         }
       }
     } catch (e) {
-      debugPrint('CastService: cannot read description $location: $e');
+      logDebug('CastService: cannot read description $location: $e');
     }
 
     final origin = Uri(scheme: 'http', host: location.host, port: location.port);
-    addDeviceForTesting(
+    _addDevice(
       CastDevice(
         id: id,
         name: name,
@@ -287,7 +315,13 @@ class CastService {
       if (type != serviceType || control == null || control.isEmpty) {
         return null;
       }
-      return descriptionUrl.resolve(control).toString();
+      final resolved = descriptionUrl.resolve(control);
+      if (resolved.scheme != descriptionUrl.scheme ||
+          resolved.host != descriptionUrl.host ||
+          resolved.port != descriptionUrl.port) {
+        return null;
+      }
+      return resolved.toString();
     }
 
     try {
@@ -307,7 +341,7 @@ class CastService {
         }
       }
     } catch (e) {
-      debugPrint('CastService: invalid description from $descriptionUrl: $e');
+      logDebug('CastService: invalid description from $descriptionUrl: $e');
     }
 
     return (
@@ -324,15 +358,17 @@ class CastService {
     String? controlUrl,
     String fallbackPath,
   ) {
+    final baseUri = Uri.parse(device.endpoint);
     if (controlUrl != null && controlUrl.isNotEmpty) {
       final parsed = Uri.tryParse(controlUrl);
       if (parsed != null) {
-        return parsed.hasScheme
-            ? parsed
-            : Uri.parse(device.endpoint).resolve(controlUrl);
+        final resolved = parsed.hasScheme ? parsed : baseUri.resolve(controlUrl);
+        if (resolved.isScheme('http') && resolved.host == device.host) {
+          return resolved;
+        }
       }
     }
-    return Uri.parse(device.endpoint).resolve(fallbackPath);
+    return baseUri.resolve(fallbackPath);
   }
 
   /// Stops discovery scan
@@ -407,29 +443,30 @@ class CastService {
     );
 
     try {
-      final res = await _httpClient.post(
-        targetUri,
-        headers: {
-          'Content-Type': 'text/xml; charset="utf-8"',
-          'SOAPAction': '"urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI"',
-        },
-        body: setUriBody,
-      );
+      final res = await _httpClient
+          .post(
+            targetUri,
+            headers: {
+              'Content-Type': 'text/xml; charset="utf-8"',
+              'SOAPAction': '"urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI"',
+            },
+            body: setUriBody,
+          )
+          .timeout(const Duration(seconds: 5));
 
       if (res.statusCode == 200 || res.statusCode == 204) {
         return play();
       }
       return false;
     } catch (e) {
-      debugPrint('CastService: Error setting AVTransport URI: $e');
+      logDebug('CastService: Error setting AVTransport URI: $e');
       return false;
     }
   }
 
   Future<bool> _castChromecastTrack(Song song, String streamUrl) async {
-    // Chromecast receiver handshake
-    _setState(CastState.connected);
-    return true;
+    _setState(CastState.error);
+    return false;
   }
 
   Future<bool> play() async {
@@ -477,14 +514,16 @@ class CastService {
     );
 
     try {
-      final res = await _httpClient.post(
-        targetUri,
-        headers: {
-          'Content-Type': 'text/xml; charset="utf-8"',
-          'SOAPAction': '"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume"',
-        },
-        body: body,
-      );
+      final res = await _httpClient
+          .post(
+            targetUri,
+            headers: {
+              'Content-Type': 'text/xml; charset="utf-8"',
+              'SOAPAction': '"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume"',
+            },
+            body: body,
+          )
+          .timeout(const Duration(seconds: 5));
       return res.statusCode == 200;
     } catch (_) {
       return false;
@@ -508,14 +547,16 @@ class CastService {
     );
 
     try {
-      final res = await _httpClient.post(
-        targetUri,
-        headers: {
-          'Content-Type': 'text/xml; charset="utf-8"',
-          'SOAPAction': '"urn:schemas-upnp-org:service:AVTransport:1#$action"',
-        },
-        body: body,
-      );
+      final res = await _httpClient
+          .post(
+            targetUri,
+            headers: {
+              'Content-Type': 'text/xml; charset="utf-8"',
+              'SOAPAction': '"urn:schemas-upnp-org:service:AVTransport:1#$action"',
+            },
+            body: body,
+          )
+          .timeout(const Duration(seconds: 5));
       return res.statusCode == 200 || res.statusCode == 204;
     } catch (_) {
       return false;

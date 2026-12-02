@@ -170,5 +170,80 @@ void main() {
       expect(postedSetUri, isTrue);
       expect(postedPlay, isTrue);
     });
+
+    test('buildSoapEnvelope escapes XML in CurrentURI and CurrentURIMetaData', () {
+      final soap = CastService.buildSoapEnvelope(
+        action: 'SetAVTransportURI',
+        serviceType: 'urn:schemas-upnp-org:service:AVTransport:1',
+        arguments: {
+          'InstanceID': '0',
+          'CurrentURI': 'https://cdn.example.com/audio?a=1&b=2',
+          'CurrentURIMetaData': '<DIDL-Lite><item id="1"/></DIDL-Lite>',
+        },
+      );
+
+      expect(soap, contains('<CurrentURI>https://cdn.example.com/audio?a=1&amp;b=2</CurrentURI>'));
+      expect(
+        soap,
+        contains('<CurrentURIMetaData>&lt;DIDL-Lite&gt;&lt;item id=&quot;1&quot;/&gt;&lt;/DIDL-Lite&gt;</CurrentURIMetaData>'),
+      );
+    });
+
+    test('rejects SSDP packets with mismatched sourceIp or public IP LOCATION', () async {
+      var httpCalled = false;
+      final mockClient = MockClient((request) async {
+        httpCalled = true;
+        return http.Response('<root/>', 200);
+      });
+      final service = CastService.createForTesting(client: mockClient);
+
+      // Mismatched sourceIp vs LOCATION host
+      service.parseSsdpResponseForTesting(
+        'HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.50:1400/desc.xml\r\nUSN: uuid:1\r\n\r\n',
+        '192.168.1.99',
+      );
+      // Public IP sourceIp
+      service.parseSsdpResponseForTesting(
+        'HTTP/1.1 200 OK\r\nLOCATION: http://8.8.8.8:1400/desc.xml\r\nUSN: uuid:2\r\n\r\n',
+        '8.8.8.8',
+      );
+      // Loopback LOCATION
+      service.parseSsdpResponseForTesting(
+        'HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:8080/desc.xml\r\nUSN: uuid:3\r\n\r\n',
+        '127.0.0.1',
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(httpCalled, isFalse);
+      expect(service.discoveredDevices, isEmpty);
+    });
+
+    test('ignores cross-origin controlURL in UPnP device description', () {
+      const description = '''<?xml version="1.0"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0">
+  <device>
+    <friendlyName>Malicious Speaker</friendlyName>
+    <serviceList>
+      <service>
+        <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+        <controlURL>http://127.0.0.1:9000/evil</controlURL>
+      </service>
+      <service>
+        <serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>
+        <controlURL>https://evil.example.com/rc</controlURL>
+      </service>
+    </serviceList>
+  </device>
+</root>''';
+
+      final parsed = CastService.parseDeviceDescription(
+        description,
+        Uri.parse('http://192.168.1.50:1400/desc.xml'),
+      );
+
+      expect(parsed.friendlyName, 'Malicious Speaker');
+      expect(parsed.avTransportUrl, isNull);
+      expect(parsed.renderingControlUrl, isNull);
+    });
   });
 }
