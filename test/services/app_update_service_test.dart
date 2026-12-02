@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -480,5 +485,151 @@ void main() {
         status: UpdateStatus.idle,
       );
     });
+
+    test('rejects untrusted github.com repo URLs and downgrades in startDownload', () async {
+      final service = AppUpdateService();
+
+      const downgradeInfo = AppUpdateInfo(
+        latestVersion: '1.0.0',
+        latestBuildNumber: 100,
+        currentVersion: '1.1.7',
+        currentBuildNumber: 155,
+        title: 'Old',
+        changelog: '',
+        releaseUrl: 'https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.0.0',
+        apkDownloadUrl: 'https://github.com/Jeswanth-009/Prism-Music/releases/download/v1.0.0/app.apk',
+        hasUpdate: false,
+      );
+      await service.startDownload(downgradeInfo);
+      expect(service.downloadState.value.status, UpdateStatus.failed);
+      expect(service.downloadState.value.errorMessage, contains('older or identical'));
+
+      const otherRepoInfo = AppUpdateInfo(
+        latestVersion: '2.0.0',
+        latestBuildNumber: 200,
+        currentVersion: '1.1.7',
+        currentBuildNumber: 155,
+        title: 'Evil',
+        changelog: '',
+        releaseUrl: 'https://github.com/Jeswanth-009/Prism-Music/releases/tag/v2.0.0',
+        apkDownloadUrl: 'https://github.com/other/repo/releases/download/v2/app.apk',
+        hasUpdate: true,
+      );
+      await service.startDownload(otherRepoInfo);
+      expect(service.downloadState.value.status, UpdateStatus.failed);
+      expect(service.downloadState.value.errorMessage, contains('untrusted'));
+    });
+
+    test('does not fall back to a different ABI sha256 asset', () async {
+      const mismatchedShaFeed = '''
+[
+  {
+    "tag_name": "v1.0.9",
+    "name": "Prism Music v1.0.9",
+    "html_url": "https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.0.9",
+    "body": "versionCode: 142",
+    "assets": [
+      {
+        "name": "prism-music-v1.0.9-android-arm64-v8a.apk",
+        "browser_download_url": "https://github.com/Jeswanth-009/Prism-Music/releases/download/v1.0.9/prism-music-v1.0.9-android-arm64-v8a.apk"
+      },
+      {
+        "name": "prism-music-v1.0.9-android.apk.sha256",
+        "browser_download_url": "https://github.com/Jeswanth-009/Prism-Music/releases/download/v1.0.9/prism-music-v1.0.9-android.apk.sha256"
+      }
+    ]
+  }
+]
+''';
+      final mockClient = MockClient((request) async => http.Response(mismatchedShaFeed, 200));
+      final service = AppUpdateService(
+        client: mockClient,
+        apiUrl: 'https://api.github.com/repos/Jeswanth-009/Prism-Music/releases?per_page=5',
+      );
+      final info = await service.checkForUpdate(
+        force: true,
+        overridePackageInfo: PackageInfo(
+          appName: 'Prism Music',
+          packageName: 'com.prism.music',
+          version: '1.0.8',
+          buildNumber: '141',
+        ),
+        overrideDeviceAbi: 'arm64-v8a',
+      );
+
+      expect(info, isNotNull);
+      expect(info!.apkDownloadUrl, contains('arm64-v8a.apk'));
+      expect(info.apkSha256DownloadUrl, isNull);
+    });
+
+    test('streaming SHA-256 verification passes on match and fails on mismatch', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final tempDir = await Directory.systemTemp.createTemp('prism_upd_test_');
+      const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathChannel, (call) async {
+        if (call.method == 'getTemporaryDirectory') {
+          return tempDir.path;
+        }
+        return null;
+      });
+
+      final payload = utf8.encode('fake-apk-binary-payload');
+      final validSha = crypto.sha256.convert(payload).toString();
+      var serveBadHash = false;
+
+      final dio = Dio();
+      dio.httpClientAdapter = _FakeApkDioAdapter(payload);
+      final mockClient = MockClient((request) async {
+        final hash = serveBadHash ? ('0' * 64) : validSha;
+        return http.Response('$hash  app.apk\n', 200);
+      });
+
+      final service = AppUpdateService(client: mockClient, dio: dio);
+      const info = AppUpdateInfo(
+        latestVersion: '1.2.0',
+        latestBuildNumber: 160,
+        currentVersion: '1.1.7',
+        currentBuildNumber: 155,
+        title: 'v1.2.0',
+        changelog: '',
+        releaseUrl: 'https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.2.0',
+        apkDownloadUrl: 'https://github.com/Jeswanth-009/Prism-Music/releases/download/v1.2.0/app.apk',
+        apkSha256DownloadUrl: 'https://github.com/Jeswanth-009/Prism-Music/releases/download/v1.2.0/app.apk.sha256',
+        hasUpdate: true,
+      );
+
+      await service.startDownload(info);
+      expect(
+        service.downloadState.value.status,
+        anyOf(UpdateStatus.readyToInstall, UpdateStatus.installing),
+      );
+
+      serveBadHash = true;
+      await service.startDownload(info);
+      expect(service.downloadState.value.status, UpdateStatus.failed);
+      expect(service.downloadState.value.errorMessage, contains('checksum mismatch'));
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathChannel, null);
+      await tempDir.delete(recursive: true);
+    });
   });
+}
+
+class _FakeApkDioAdapter implements HttpClientAdapter {
+  final List<int> _bytes;
+  _FakeApkDioAdapter(this._bytes);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    return ResponseBody.fromBytes(_bytes, 200);
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

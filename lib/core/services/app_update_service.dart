@@ -327,8 +327,11 @@ class AppUpdateService {
 
       final tagName = (latestRelease['tag_name'] as String?) ?? '';
       final releaseName = (latestRelease['name'] as String?) ?? tagName;
-      final releaseUrl = (latestRelease['html_url'] as String?) ??
-          'https://github.com/Jeswanth-009/Prism-Music/releases';
+      final rawReleaseUrl = latestRelease['html_url'] as String?;
+      final releaseUrl =
+          (rawReleaseUrl != null && _isAllowedReleaseHost(rawReleaseUrl))
+              ? rawReleaseUrl
+              : 'https://github.com/Jeswanth-009/Prism-Music/releases';
       final body = (latestRelease['body'] as String?) ?? '';
       final assets = (latestRelease['assets'] as List?) ?? const [];
 
@@ -511,11 +514,29 @@ class AppUpdateService {
   /// Downloads the release APK in the background with progress reporting and
   /// automatically triggers native Android installation when done.
   Future<void> startDownload(AppUpdateInfo info) async {
+    if (!info.hasUpdate) {
+      downloadState.value = downloadState.value.copyWith(
+        status: UpdateStatus.failed,
+        errorMessage: 'Refusing to install an older or identical version.',
+      );
+      return;
+    }
+
     final downloadUrl = info.apkDownloadUrl;
     if (downloadUrl == null || downloadUrl.isEmpty || !_isAllowedReleaseHost(downloadUrl)) {
       downloadState.value = downloadState.value.copyWith(
         status: UpdateStatus.failed,
         errorMessage: 'Direct APK download URL is missing or untrusted.',
+      );
+      return;
+    }
+
+    final safeVersion =
+        info.latestVersion.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+    if (safeVersion.isEmpty || safeVersion.contains('..')) {
+      downloadState.value = downloadState.value.copyWith(
+        status: UpdateStatus.failed,
+        errorMessage: 'Invalid release version identifier.',
       );
       return;
     }
@@ -537,13 +558,13 @@ class AppUpdateService {
         await updatesDir.create(recursive: true);
       }
 
-      final savePath = '${updatesDir.path}/PrismMusic_${info.latestVersion}.apk';
+      final savePath = '${updatesDir.path}/PrismMusic_$safeVersion.apk';
       final file = File(savePath);
       if (await file.exists()) {
         await file.delete();
       }
 
-      await _dio.download(
+      final response = await _dio.download(
         downloadUrl,
         savePath,
         cancelToken: _downloadCancelToken,
@@ -571,6 +592,18 @@ class AppUpdateService {
           }
         },
       );
+
+      final finalUrl = response.realUri.toString();
+      if (!_isAllowedReleaseHost(finalUrl)) {
+        if (await file.exists()) {
+          await file.delete();
+        }
+        downloadState.value = downloadState.value.copyWith(
+          status: UpdateStatus.failed,
+          errorMessage: 'Download redirected to an untrusted host.',
+        );
+        return;
+      }
 
       // Verify file downloaded successfully
       if (await file.exists() && await file.length() > 0) {
@@ -614,9 +647,8 @@ class AppUpdateService {
             return;
           }
 
-          final bytes = await file.readAsBytes();
-          final actualHash =
-              crypto.sha256.convert(bytes).toString().toLowerCase();
+          final digest = await crypto.sha256.bind(file.openRead()).first;
+          final actualHash = digest.toString().toLowerCase();
 
           if (actualHash != expectedHash) {
             logError(
@@ -684,13 +716,26 @@ class AppUpdateService {
   Future<bool> installDownloadedApk(String filePath) async {
     if (!Platform.isAndroid) return false;
     try {
+      final cacheDir = await getTemporaryDirectory();
+      final updatesDir = Directory('${cacheDir.path}/app_updates');
+      final canonicalUpdatesDir = await updatesDir.resolveSymbolicLinks();
+      final canonicalFile = await File(filePath).resolveSymbolicLinks();
+      if (!canonicalFile.startsWith('$canonicalUpdatesDir${Platform.pathSeparator}') ||
+          !canonicalFile.toLowerCase().endsWith('.apk')) {
+        downloadState.value = downloadState.value.copyWith(
+          status: UpdateStatus.failed,
+          errorMessage: 'Refusing to install APK outside verified update cache.',
+        );
+        return false;
+      }
+
       downloadState.value = downloadState.value.copyWith(
         status: UpdateStatus.installing,
         clearErrorMessage: true,
       );
       final result = await _installerChannel.invokeMethod<bool>(
         'installApk',
-        {'filePath': filePath},
+        {'filePath': canonicalFile},
       );
       final ok = result ?? false;
       if (!ok) {
@@ -862,25 +907,20 @@ class AppUpdateService {
       }
     }
 
-    // Fallback if specific slice sha256 not found:
-    for (final asset in assets) {
-      if (asset is! Map<String, dynamic>) continue;
-      final name = (asset['name'] as String?)?.toLowerCase() ?? '';
-      final url = asset['browser_download_url'] as String?;
-      if (url == null) continue;
-      if (name.endsWith('.sha256') && name.contains('android.apk')) {
-        return url;
-      }
-    }
     return null;
   }
+
+  static const String _repoReleasePrefix = '/Jeswanth-009/Prism-Music/releases/';
 
   bool _isAllowedReleaseHost(String rawUrl) {
     final uri = Uri.tryParse(rawUrl);
     if (uri == null || uri.scheme.toLowerCase() != 'https') return false;
+    if (uri.userInfo.isNotEmpty) return false;
     final host = uri.host.toLowerCase();
-    return host == 'github.com' ||
-        host == 'objects.githubusercontent.com' ||
+    if (host == 'github.com') {
+      return uri.path.startsWith(_repoReleasePrefix);
+    }
+    return host == 'objects.githubusercontent.com' ||
         host == 'release-assets.githubusercontent.com' ||
         host == 'github-releases.githubusercontent.com';
   }

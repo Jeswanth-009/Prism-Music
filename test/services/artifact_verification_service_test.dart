@@ -38,10 +38,38 @@ void main() {
         filename: 'prism-music-v0.2.51-arm64-v8a-release.apk',
         osName: 'linux',
       );
-      expect(linuxCmd, equals('sha256sum "prism-music-v0.2.51-arm64-v8a-release.apk"'));
+      expect(linuxCmd, equals("sha256sum 'prism-music-v0.2.51-arm64-v8a-release.apk'"));
 
       final psCmd = service.getPowerShellVerificationCommand('prism-music.apk');
-      expect(psCmd, equals('Get-FileHash -Algorithm SHA256 .\\prism-music.apk'));
+      expect(psCmd, equals("Get-FileHash -Algorithm SHA256 '.\\prism-music.apk'"));
+    });
+
+    test('rejects shell metacharacters in artifact filename', () {
+      for (final malicious in [
+        '"; rm -rf /',
+        r'$(whoami).apk',
+        '`id`.apk',
+        'app.apk && calc.exe',
+      ]) {
+        expect(
+          () => service.getHashVerificationCommand(filename: malicious, osName: 'linux'),
+          throwsArgumentError,
+        );
+        expect(
+          () => service.getPowerShellVerificationCommand(malicious),
+          throwsArgumentError,
+        );
+      }
+    });
+
+    test('getArtifactChoices uses updated split-ABI filename patterns', () {
+      final choices = service.getArtifactChoices(detectedArch: DeviceArch.arm64);
+      expect(choices.map((c) => c.filenamePattern), containsAll([
+        'prism-music-*-android-arm64-v8a.apk',
+        'prism-music-*-android-emulator-x86_64.apk',
+        'prism-music-*-android-armeabi-v7a.apk',
+        'prism-music-*.aab',
+      ]));
     });
 
     test('getSigningCertificateMetadata contains required security verification fields', () {

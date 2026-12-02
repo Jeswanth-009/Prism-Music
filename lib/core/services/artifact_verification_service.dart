@@ -111,10 +111,10 @@ class ArtifactVerificationService {
 
     return [
       ArtifactChoice(
-        title: 'ARM64 Universal APK',
+        title: 'ARM64-v8a APK',
         arch: DeviceArch.arm64,
         description: 'Optimized 64-bit build for modern Android phones and tablets (Android 7.0+). Highest performance & battery efficiency.',
-        filenamePattern: 'prism-music-*-arm64-v8a-release.apk',
+        filenamePattern: 'prism-music-*-android-arm64-v8a.apk',
         targetAudience: 'Physical Android Phones & Tablets (Pixel, Samsung, OnePlus, Xiaomi, etc.)',
         isRecommended: current == DeviceArch.arm64 || current == DeviceArch.universal,
       ),
@@ -122,7 +122,7 @@ class ArtifactVerificationService {
         title: 'x86_64 Emulator APK',
         arch: DeviceArch.x86_64,
         description: 'Native 64-bit x86 build for Android Studio virtual devices, ChromeOS, Windows Subsystem for Android (WSA), and Waydroid.',
-        filenamePattern: 'prism-music-*-x86_64-emulator-release.apk',
+        filenamePattern: 'prism-music-*-android-emulator-x86_64.apk',
         targetAudience: 'Android Studio AVD, Genymotion, ChromeOS, WSA & Linux Emulators',
         isRecommended: current == DeviceArch.x86_64 || current == DeviceArch.x86,
       ),
@@ -130,7 +130,7 @@ class ArtifactVerificationService {
         title: 'ARMv7 32-bit APK',
         arch: DeviceArch.armv7,
         description: 'Legacy 32-bit ARM build for older Android devices and budget legacy hardware.',
-        filenamePattern: 'prism-music-*-armeabi-v7a-release.apk',
+        filenamePattern: 'prism-music-*-android-armeabi-v7a.apk',
         targetAudience: 'Older Android hardware (32-bit ARM Cortex-A7/A9)',
         isRecommended: current == DeviceArch.armv7,
       ),
@@ -138,11 +138,22 @@ class ArtifactVerificationService {
         title: 'Universal Android App Bundle',
         arch: DeviceArch.universal,
         description: 'Complete multi-architecture distribution bundle containing compiled binaries for all target architectures.',
-        filenamePattern: 'prism-music-*-release.aab',
+        filenamePattern: 'prism-music-*.aab',
         targetAudience: 'Advanced deployment & multi-architecture bundle validation',
         isRecommended: false,
       ),
     ];
+  }
+
+  static final RegExp _safeFilenamePattern =
+      RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$');
+
+  String _sanitizeArtifactFilename(String filename) {
+    final base = filename.trim().split(RegExp(r'[/\\]')).last;
+    if (!_safeFilenamePattern.hasMatch(base)) {
+      throw ArgumentError.value(filename, 'filename', 'Unsafe artifact filename');
+    }
+    return base;
   }
 
   /// Generates the exact shell command to verify the SHA-256 hash of [filename] on [osName].
@@ -150,16 +161,18 @@ class ArtifactVerificationService {
     required String filename,
     String? osName,
   }) {
+    final safe = _sanitizeArtifactFilename(filename);
     final os = (osName ?? Platform.operatingSystem).toLowerCase();
     if (os.contains('windows')) {
-      return 'certutil -hashfile "$filename" SHA256';
+      return 'certutil -hashfile "$safe" SHA256';
     }
-    return 'sha256sum "$filename"';
+    return "sha256sum '$safe'";
   }
 
   /// Generates PowerShell specific verification command.
   String getPowerShellVerificationCommand(String filename) {
-    return 'Get-FileHash -Algorithm SHA256 .\\$filename';
+    final safe = _sanitizeArtifactFilename(filename);
+    return "Get-FileHash -Algorithm SHA256 '.\\$safe'";
   }
 
   /// Provides instructions and certificate fingerprint information for official releases.
