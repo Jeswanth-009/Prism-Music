@@ -42,7 +42,7 @@ void main() {
       final started = await service.startServer(port: testPort);
       expect(started, isTrue);
       expect(service.isRunning, isTrue);
-      expect(service.pin.length, 4);
+      expect(service.pin.length, 6);
 
       await service.stopServer();
       expect(service.isRunning, isFalse);
@@ -57,7 +57,7 @@ void main() {
       expect(res.body, contains('Prism Party'));
     });
 
-    test('serves session info at /api/session without exposing PIN (SEC-01)', () async {
+    test('requires PIN on /api/session and does not expose PIN', () async {
       final nowPlaying = makeSong('np1', 'Current Track', 'Artist 1');
       final queuedSong = makeSong('q1', 'Next Track', 'Artist 2');
 
@@ -70,7 +70,13 @@ void main() {
 
       await service.startServer(port: testPort);
 
-      final res = await http.get(Uri.parse('http://127.0.0.1:$testPort/api/session'));
+      final unauthRes = await http.get(Uri.parse('http://127.0.0.1:$testPort/api/session'));
+      expect(unauthRes.statusCode, 401);
+
+      final res = await http.get(
+        Uri.parse('http://127.0.0.1:$testPort/api/session'),
+        headers: {'X-Party-Pin': service.pin},
+      );
       expect(res.statusCode, 200);
       final json = jsonDecode(res.body) as Map<String, dynamic>;
       expect(json['status'], 'ok');
@@ -106,9 +112,13 @@ void main() {
       expect((json['results'] as List).first['title'], 'Found Song');
     });
 
-    test('queues song on POST /api/queue/add with valid PIN', () async {
+    test('queues search-cached song on POST /api/queue/add, rejects forged IDs/malformed JSON, and rate-limits floods', () async {
       Song? receivedSong;
       String? receivedGuest;
+      final cachedTrack = makeSong('s_cached', 'Party Anthem', 'DJ Alex');
+
+      when(() => mockMusicRepository.searchSongs('party', limit: any(named: 'limit')))
+          .thenAnswer((_) async => Right([cachedTrack]));
 
       service.configure(
         musicRepository: mockMusicRepository,
@@ -120,29 +130,54 @@ void main() {
 
       await service.startServer(port: testPort);
 
-      // 1. Unauthorized attempt with bad PIN
+      // Populate _searchCache via /api/search
+      final searchRes = await http.get(
+        Uri.parse('http://127.0.0.1:$testPort/api/search?q=party'),
+        headers: {'X-Party-Pin': service.pin},
+      );
+      expect(searchRes.statusCode, 200);
+
+      // 1. Malformed JSON returns 400
+      final malformedRes = await http.post(
+        Uri.parse('http://127.0.0.1:$testPort/api/queue/add'),
+        headers: {'Content-Type': 'application/json'},
+        body: '{not valid json',
+      );
+      expect(malformedRes.statusCode, 400);
+
+      // 2. Unauthorized attempt with bad PIN returns 401
       final badRes = await http.post(
         Uri.parse('http://127.0.0.1:$testPort/api/queue/add'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
-          'pin': 'WRONG',
-          'title': 'Party Anthem',
-          'artist': 'DJ Alex',
+          'pin': 'WRONG1',
+          'id': 's_cached',
         }),
       );
       expect(badRes.statusCode, 401);
       expect(receivedSong, isNull);
 
-      // 2. Authorized attempt with correct PIN
+      // 3. Forged song ID not in _searchCache returns 400
+      final forgedRes = await http.post(
+        Uri.parse('http://127.0.0.1:$testPort/api/queue/add'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'pin': service.pin,
+          'id': 'forged_id_999',
+          'title': 'Spoofed Title',
+        }),
+      );
+      expect(forgedRes.statusCode, 400);
+      expect(receivedSong, isNull);
+
+      // 4. Authorized attempt with cached ID succeeds
       final goodRes = await http.post(
         Uri.parse('http://127.0.0.1:$testPort/api/queue/add'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'pin': service.pin,
           'guestName': 'Maya',
-          'title': 'Party Anthem',
-          'artist': 'DJ Alex',
-          'duration': 195,
+          'id': 's_cached',
         }),
       );
       expect(goodRes.statusCode, 200);
@@ -151,6 +186,17 @@ void main() {
       expect(receivedGuest, 'Maya');
       expect(service.activityLog.first.guestName, 'Maya');
       expect(service.activityLog.first.songTitle, 'Party Anthem');
+
+      // 5. Post-auth flood limit (>10/min) returns 429
+      http.Response? floodRes;
+      for (var i = 0; i < 10; i++) {
+        floodRes = await http.post(
+          Uri.parse('http://127.0.0.1:$testPort/api/queue/add'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'pin': service.pin, 'id': 's_cached'}),
+        );
+      }
+      expect(floodRes?.statusCode, 429);
     });
   });
 }

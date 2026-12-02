@@ -1,12 +1,13 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
 import '../../domain/entities/song.dart';
 import '../../domain/repositories/music_repository.dart';
+import '../utils/link_validation.dart';
 import '../utils/logger.dart';
-import '../utils/path_safety.dart';
 
 /// Represents a song submission by a party guest.
 class PartyActivityEntry {
@@ -44,28 +45,58 @@ class CollaborativeQueueService {
       StreamController<List<PartyActivityEntry>>.broadcast();
 
   final Map<String, List<DateTime>> _failedAttemptsByIp = {};
+  final Map<String, List<DateTime>> _searchRequestsByIp = {};
+  final Map<String, List<DateTime>> _queueAddsByIp = {};
+  final LinkedHashMap<String, Song> _searchCache = LinkedHashMap();
 
-  bool _isIpRateLimited(String ip) {
-    final now = DateTime.now();
-    final attempts = _failedAttemptsByIp[ip];
-    if (attempts == null) return false;
-    attempts.removeWhere((t) => now.difference(t) > const Duration(minutes: 1));
-    return attempts.length >= 5;
+  static final RegExp _controlChars = RegExp(r'[\x00-\x1F\x7F]');
+
+  bool _constantTimeEquals(String a, String b) {
+    final ab = utf8.encode(a);
+    final bb = utf8.encode(b);
+    if (ab.length != bb.length) return false;
+    var diff = 0;
+    for (var i = 0; i < ab.length; i++) {
+      diff |= ab[i] ^ bb[i];
+    }
+    return diff == 0;
   }
 
-  void _recordFailedAttempt(String ip) {
+  bool _isAllowedClientIp(String ip) {
+    return ip == '127.0.0.1' || ip == '::1' || isPrivateLanIpv4(ip);
+  }
+
+  bool _isWindowExceeded(
+    Map<String, List<DateTime>> store,
+    String ip,
+    int maxPerMinute,
+  ) {
     final now = DateTime.now();
-    if (_failedAttemptsByIp.length > 200) {
-      _failedAttemptsByIp.removeWhere((_, list) =>
+    final attempts = store[ip];
+    if (attempts == null) return false;
+    attempts.removeWhere((t) => now.difference(t) > const Duration(minutes: 1));
+    return attempts.length >= maxPerMinute;
+  }
+
+  void _recordWindowEvent(Map<String, List<DateTime>> store, String ip) {
+    final now = DateTime.now();
+    if (store.length > 200) {
+      store.removeWhere((_, list) =>
           list.every((t) => now.difference(t) > const Duration(minutes: 1)));
-      if (_failedAttemptsByIp.length > 200) {
-        _failedAttemptsByIp.clear();
+      if (store.length > 200) {
+        store.clear();
       }
     }
-    final attempts = _failedAttemptsByIp.putIfAbsent(ip, () => []);
+    final attempts = store.putIfAbsent(ip, () => []);
     attempts.removeWhere((t) => now.difference(t) > const Duration(minutes: 1));
     attempts.add(now);
   }
+
+  bool _isIpRateLimited(String ip) =>
+      _isWindowExceeded(_failedAttemptsByIp, ip, 5);
+
+  void _recordFailedAttempt(String ip) =>
+      _recordWindowEvent(_failedAttemptsByIp, ip);
 
   bool get isRunning => _server != null;
   String? get localIp => _localIp;
@@ -102,7 +133,7 @@ class CollaborativeQueueService {
         shared: true,
       );
 
-      logDebug('Party Mode server started at port $_port on host $_localIp (PIN: $_pin)');
+      logDebug('Party Mode server started at port $_port on host $_localIp');
 
       _server!.listen(
         _handleRequest,
@@ -124,10 +155,31 @@ class CollaborativeQueueService {
       await _server?.close(force: true);
     } catch (_) {}
     _server = null;
+    _searchCache.clear();
+    _failedAttemptsByIp.clear();
+    _searchRequestsByIp.clear();
+    _queueAddsByIp.clear();
     logDebug('Party Mode server stopped');
   }
 
+  Future<void> dispose() async {
+    await stopServer();
+    await _activityController.close();
+  }
+
   Future<void> _handleRequest(HttpRequest request) async {
+    request.response.headers.set('X-Content-Type-Options', 'nosniff');
+    request.response.headers.set('X-Frame-Options', 'DENY');
+    request.response.headers.set('Referrer-Policy', 'no-referrer');
+
+    final clientIp = request.connectionInfo?.remoteAddress.address ?? '127.0.0.1';
+    if (!_isAllowedClientIp(clientIp)) {
+      request.response.statusCode = HttpStatus.forbidden;
+      request.response.write(jsonEncode({'error': 'LAN/loopback access only'}));
+      await request.response.close();
+      return;
+    }
+
     final origin = request.headers.value('origin');
     final allowedOrigins = <String>{
       if (_localIp != null)
@@ -152,9 +204,9 @@ class CollaborativeQueueService {
 
     try {
       if (path == '/' || path == '/index.html' || path == '/party') {
-        _serveWebClient(request);
+        await _serveWebClient(request);
       } else if (path == '/api/session') {
-        _serveSessionState(request);
+        await _serveSessionState(request);
       } else if (path == '/api/search') {
         await _handleSearch(request);
       } else if (path == '/api/queue/add' && request.method == 'POST') {
@@ -174,7 +226,24 @@ class CollaborativeQueueService {
     }
   }
 
-  void _serveSessionState(HttpRequest request) {
+  Future<void> _serveSessionState(HttpRequest request) async {
+    final clientIp = request.connectionInfo?.remoteAddress.address ?? '127.0.0.1';
+    if (_isIpRateLimited(clientIp)) {
+      request.response.statusCode = HttpStatus.tooManyRequests;
+      request.response.write(jsonEncode({'error': 'Too many failed attempts. Please wait.'}));
+      await request.response.close();
+      return;
+    }
+
+    final reqPin = request.headers.value('x-party-pin')?.trim().toUpperCase() ?? '';
+    if (!_constantTimeEquals(reqPin, _pin)) {
+      _recordFailedAttempt(clientIp);
+      request.response.statusCode = HttpStatus.unauthorized;
+      request.response.write(jsonEncode({'error': 'Valid party PIN required'}));
+      await request.response.close();
+      return;
+    }
+
     final nowPlaying = _nowPlayingProvider?.call();
     final queue = _queueProvider?.call() ?? const <Song>[];
 
@@ -201,7 +270,7 @@ class CollaborativeQueueService {
 
     request.response.headers.contentType = ContentType.json;
     request.response.write(jsonEncode(payload));
-    request.response.close();
+    await request.response.close();
   }
 
   Future<void> _handleSearch(HttpRequest request) async {
@@ -213,14 +282,22 @@ class CollaborativeQueueService {
       return;
     }
 
-    final reqPin = request.headers.value('x-party-pin')?.trim().toUpperCase();
-    if (reqPin != _pin) {
+    final reqPin = request.headers.value('x-party-pin')?.trim().toUpperCase() ?? '';
+    if (!_constantTimeEquals(reqPin, _pin)) {
       _recordFailedAttempt(clientIp);
       request.response.statusCode = HttpStatus.unauthorized;
       request.response.write(jsonEncode({'error': 'Valid party PIN required for search'}));
       await request.response.close();
       return;
     }
+
+    if (_isWindowExceeded(_searchRequestsByIp, clientIp, 12)) {
+      request.response.statusCode = HttpStatus.tooManyRequests;
+      request.response.write(jsonEncode({'error': 'Search rate limit exceeded. Please wait.'}));
+      await request.response.close();
+      return;
+    }
+    _recordWindowEvent(_searchRequestsByIp, clientIp);
 
     final query = request.uri.queryParameters['q']?.trim() ?? '';
     if (query.isEmpty) {
@@ -239,6 +316,13 @@ class CollaborativeQueueService {
 
     final searchResult = await _musicRepository!.searchSongs(query, limit: 10);
     final songs = searchResult.fold((_) => <Song>[], (list) => list);
+
+    for (final s in songs) {
+      _searchCache[s.id] = s;
+      while (_searchCache.length > 200) {
+        _searchCache.remove(_searchCache.keys.first);
+      }
+    }
 
     final payload = {
       'results': songs
@@ -280,8 +364,16 @@ class CollaborativeQueueService {
         return;
       }
     }
-    final bodyStr = utf8.decode(bytes);
-    final dynamic body = jsonDecode(bodyStr);
+    final bodyStr = utf8.decode(bytes, allowMalformed: false);
+    final dynamic body;
+    try {
+      body = jsonDecode(bodyStr);
+    } on FormatException {
+      request.response.statusCode = HttpStatus.badRequest;
+      request.response.write(jsonEncode({'error': 'Malformed JSON body'}));
+      await request.response.close();
+      return;
+    }
 
     if (body is! Map) {
       request.response.statusCode = HttpStatus.badRequest;
@@ -290,8 +382,8 @@ class CollaborativeQueueService {
       return;
     }
 
-    final reqPin = body['pin']?.toString().trim().toUpperCase();
-    if (reqPin != _pin) {
+    final reqPin = body['pin']?.toString().trim().toUpperCase() ?? '';
+    if (!_constantTimeEquals(reqPin, _pin)) {
       _recordFailedAttempt(clientIp);
       request.response.statusCode = HttpStatus.unauthorized;
       request.response.write(jsonEncode({'error': 'Incorrect party PIN'}));
@@ -299,42 +391,41 @@ class CollaborativeQueueService {
       return;
     }
 
-    final title = body['title']?.toString().trim() ?? '';
-    final artist = body['artist']?.toString().trim() ?? 'Unknown Artist';
-    final id = body['id']?.toString() ?? 'guest_${DateTime.now().millisecondsSinceEpoch}';
-    final guestName = body['guestName']?.toString().trim().isNotEmpty == true
-        ? body['guestName'].toString().trim()
-        : 'Guest';
-    final rawThumbnail = body['thumbnail']?.toString().trim() ?? '';
-    final thumbnail = rawThumbnail.isNotEmpty && isAcceptableStreamUrl(rawThumbnail)
-        ? rawThumbnail
-        : '';
-    final durationSeconds = int.tryParse(body['duration']?.toString() ?? '180') ?? 180;
+    if (_isWindowExceeded(_queueAddsByIp, clientIp, 10)) {
+      request.response.statusCode = HttpStatus.tooManyRequests;
+      request.response.write(jsonEncode({'error': 'Queue rate limit exceeded. Please wait.'}));
+      await request.response.close();
+      return;
+    }
+    _recordWindowEvent(_queueAddsByIp, clientIp);
 
-    if (title.isEmpty) {
+    final id = body['id']?.toString().trim() ?? '';
+    final cachedSong = _searchCache[id];
+    if (cachedSong == null) {
       request.response.statusCode = HttpStatus.badRequest;
-      request.response.write(jsonEncode({'error': 'Track title cannot be empty'}));
+      request.response.write(
+        jsonEncode({'error': 'Track must be selected from recent search results'}),
+      );
       await request.response.close();
       return;
     }
 
-    final song = Song(
-      id: id,
-      title: title,
-      artist: artist,
-      album: body['album']?.toString(),
-      duration: Duration(seconds: durationSeconds),
-      thumbnails: Thumbnails(medium: thumbnail),
-      source: MusicSource.youtube,
-      youtubeId: body['youtubeId']?.toString() ?? id,
+    var rawGuest =
+        (body['guestName']?.toString() ?? '').replaceAll(_controlChars, '').trim();
+    if (rawGuest.length > 32) {
+      rawGuest = rawGuest.substring(0, 32);
+    }
+    final guestName = rawGuest.isNotEmpty ? rawGuest : 'Guest';
+
+    final song = cachedSong.copyWith(
       recommendationReason: 'Added by $guestName in Party Mode',
     );
 
     // Record activity entry
     final entry = PartyActivityEntry(
       guestName: guestName,
-      songTitle: title,
-      artist: artist,
+      songTitle: song.title,
+      artist: song.artist,
       timestamp: DateTime.now(),
     );
     _activityLog.insert(0, entry);
@@ -348,10 +439,14 @@ class CollaborativeQueueService {
     await request.response.close();
   }
 
-  void _serveWebClient(HttpRequest request) {
+  Future<void> _serveWebClient(HttpRequest request) async {
     request.response.headers.contentType = ContentType.html;
+    request.response.headers.set(
+      'Content-Security-Policy',
+      "default-src 'self'; img-src https: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'",
+    );
     request.response.write(_embeddedPartyWebHtml);
-    request.response.close();
+    await request.response.close();
   }
 
   Future<String> _findLocalIpAddress() async {
@@ -380,7 +475,7 @@ class CollaborativeQueueService {
   String _generateRandomPin() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final rand = Random.secure();
-    return List.generate(4, (_) => chars[rand.nextInt(chars.length)]).join();
+    return List.generate(6, (_) => chars[rand.nextInt(chars.length)]).join();
   }
 
   static const String _embeddedPartyWebHtml = '''
@@ -461,14 +556,20 @@ class CollaborativeQueueService {
   <div id="toast" class="toast">Added to queue!</div>
 
   <script>
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('pin')) {
-      document.getElementById('guest-pin').value = urlParams.get('pin');
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    if (hashParams.get('pin')) {
+      document.getElementById('guest-pin').value = hashParams.get('pin');
+      history.replaceState(null, '', window.location.pathname);
     }
 
     async function loadSession() {
+      const pin = document.getElementById('guest-pin').value.trim();
+      if (!pin) return;
       try {
-        const res = await fetch('/api/session');
+        const res = await fetch('/api/session', {
+          headers: { 'X-Party-Pin': pin }
+        });
+        if (!res.ok) return;
         const data = await res.json();
         if (data.nowPlaying) {
           document.getElementById('np-title').innerText = data.nowPlaying.title;
