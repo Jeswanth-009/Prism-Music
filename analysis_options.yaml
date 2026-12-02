@@ -21,6 +21,11 @@ linter:
     unnecessary_underscores: false
     sort_child_properties_last: false
     use_super_parameters: false
+    avoid_print: true
+    cancel_subscriptions: true
+    close_sinks: true
+    unawaited_futures: true
+    use_build_context_synchronously: true
 
 # Additional information about this file can be found at
 # https://dart.dev/guides/language/analysis-options
