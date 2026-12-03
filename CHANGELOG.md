@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.9] - 2026-12-03
+
+### Fixed
+
+- Verify Android APK signature/version before install and harden backup schema validation
+- Unify PII sanitizer, enforce HTTPS Sentry DSN, and sanitize diagnostics output
+- Add persistent PIN lockout, require re-auth on PIN change, and fix explicit filter checks
+- Add provider consent gating, per-provider timeouts, circuit breakers, and payload caps
+- Add HTTP timeouts, handle Last.fm JSON errors, and secure Spotify credential handling
+
 ## [1.1.8] - 2026-12-02
 
 ### Fixed
@@ -2028,3 +2038,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.5]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.5
 [1.1.7]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.7
 [1.1.8]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.8
+[1.1.9]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.9
