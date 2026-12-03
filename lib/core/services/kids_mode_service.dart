@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
@@ -22,6 +23,10 @@ class KidsModeService extends ChangeNotifier {
   static const String _kMaskLyricsKey = 'kids_mask_lyrics';
   static const String _kPinHashKey = 'kids_mode_pin_hash';
   static const String _kSaltKey = 'kids_mode_salt';
+  static const String _kFailedAttemptsKey = 'kids_mode_failed_attempts';
+  static const String _kLockoutUntilKey = 'kids_mode_lockout_until';
+
+  static final RegExp _pinRegex = RegExp(r'^\d{4}$');
 
   Box? _box;
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
@@ -30,11 +35,17 @@ class KidsModeService extends ChangeNotifier {
   bool _maskExplicitLyrics = true;
   String? _pinHash;
   String? _salt;
+  int _failedAttempts = 0;
+  DateTime? _lockoutUntil;
 
   bool get isEnabled => _isEnabled;
   bool get blockExplicitTracks => _isEnabled ? _blockExplicitTracks : false;
   bool get maskExplicitLyrics => _isEnabled ? _maskExplicitLyrics : false;
   bool get hasPin => _pinHash != null && _pinHash!.isNotEmpty;
+  bool get isLockedOut =>
+      _lockoutUntil != null && DateTime.now().isBefore(_lockoutUntil!);
+  Duration get remainingLockout =>
+      isLockedOut ? _lockoutUntil!.difference(DateTime.now()) : Duration.zero;
 
   // Profanity wordlist for hard title and lyrics filtering
   static final Set<String> _explicitKeywords = {
@@ -56,15 +67,41 @@ class KidsModeService extends ChangeNotifier {
     'explicit',
   };
 
+  static final List<RegExp> _explicitPatterns = _explicitKeywords
+      .map((w) => RegExp('\\b$w\\b', caseSensitive: false))
+      .toList();
+
+  static bool _constantTimeEquals(String a, String b) {
+    final ab = utf8.encode(a);
+    final bb = utf8.encode(b);
+    if (ab.length != bb.length) return false;
+    var diff = 0;
+    for (var i = 0; i < ab.length; i++) {
+      diff |= ab[i] ^ bb[i];
+    }
+    return diff == 0;
+  }
+
   /// Initialize Kids Mode persistence
   Future<void> initialize() async {
     try {
+      _pinHash = null;
+      _salt = null;
+      _failedAttempts = 0;
+      _lockoutUntil = null;
+
       _box = await Hive.openBox(_boxName);
       _isEnabled = _box?.get(_kEnabledKey, defaultValue: false) as bool? ?? false;
       _blockExplicitTracks =
           _box?.get(_kBlockExplicitKey, defaultValue: true) as bool? ?? true;
       _maskExplicitLyrics =
           _box?.get(_kMaskLyricsKey, defaultValue: true) as bool? ?? true;
+      _failedAttempts =
+          (_box?.get(_kFailedAttemptsKey, defaultValue: 0) as num?)?.toInt() ?? 0;
+      final lockoutMs = _box?.get(_kLockoutUntilKey) as int?;
+      _lockoutUntil = lockoutMs != null
+          ? DateTime.fromMillisecondsSinceEpoch(lockoutMs)
+          : null;
 
       try {
         _pinHash = await _secureStorage.read(key: _kPinHashKey);
@@ -78,7 +115,9 @@ class KidsModeService extends ChangeNotifier {
       // Migrate legacy plaintext Hive PIN entries into secure storage
       final legacyHash = _box?.get(_kPinHashKey) as String?;
       final legacySalt = _box?.get(_kSaltKey) as String?;
-      if ((_pinHash == null || _pinHash!.isEmpty) && legacyHash != null && legacyHash.isNotEmpty) {
+      if ((_pinHash == null || _pinHash!.isEmpty) &&
+          legacyHash != null &&
+          legacyHash.isNotEmpty) {
         _pinHash = legacyHash;
         _salt = legacySalt;
         try {
@@ -95,41 +134,58 @@ class KidsModeService extends ChangeNotifier {
     }
   }
 
-  Future<void> setBlockExplicitTracks(bool enabled) async {
+  Future<void> setBlockExplicitTracks(bool enabled, {String? pin}) async {
+    if (_isEnabled && hasPin && !enabled && (pin == null || !verifyPin(pin))) {
+      throw StateError('Kids Mode PIN verification is required to weaken explicit track filter.');
+    }
     _blockExplicitTracks = enabled;
     await _box?.put(_kBlockExplicitKey, enabled);
     notifyListeners();
   }
 
-  Future<void> setMaskExplicitLyrics(bool enabled) async {
+  Future<void> setMaskExplicitLyrics(bool enabled, {String? pin}) async {
+    if (_isEnabled && hasPin && !enabled && (pin == null || !verifyPin(pin))) {
+      throw StateError('Kids Mode PIN verification is required to weaken explicit lyrics filter.');
+    }
     _maskExplicitLyrics = enabled;
     await _box?.put(_kMaskLyricsKey, enabled);
     notifyListeners();
   }
 
   /// Sets a new 4-digit PIN and enables Kids Mode
-  Future<bool> setupPinAndEnable(String pin) async {
-    if (pin.length != 4 || int.tryParse(pin) == null) return false;
+  Future<bool> setupPinAndEnable(String pin, {String? currentPin}) async {
+    if (!_pinRegex.hasMatch(pin)) return false;
+    if (hasPin) {
+      if (currentPin == null || !verifyPin(currentPin)) return false;
+    }
 
     final rand = Random.secure();
     final saltBytes = List<int>.generate(16, (_) => rand.nextInt(256));
     final salt = saltBytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     final hash = _hashPin(pin, salt);
 
-    _pinHash = hash;
-    _salt = salt;
-    _isEnabled = true;
-
     try {
       await _secureStorage.write(key: _kPinHashKey, value: hash);
       await _secureStorage.write(key: _kSaltKey, value: salt);
       await _box?.delete(_kPinHashKey);
       await _box?.delete(_kSaltKey);
-    } catch (_) {
+    } on MissingPluginException {
+      // Headless unit test environment without platform secure storage plugin
       await _box?.put(_kPinHashKey, hash);
       await _box?.put(_kSaltKey, salt);
+    } catch (e) {
+      debugPrint('KidsModeService secure storage write error: $e');
+      return false;
     }
+
+    _pinHash = hash;
+    _salt = salt;
+    _isEnabled = true;
+    _failedAttempts = 0;
+    _lockoutUntil = null;
     await _box?.put(_kEnabledKey, true);
+    await _box?.put(_kFailedAttemptsKey, 0);
+    await _box?.delete(_kLockoutUntilKey);
 
     notifyListeners();
     return true;
@@ -137,10 +193,29 @@ class KidsModeService extends ChangeNotifier {
 
   /// Disables Kids Mode after verifying 4-digit PIN
   Future<bool> verifyPinAndDisable(String pin) async {
-    if (!verifyPin(pin)) return false;
+    if (isLockedOut) return false;
+    if (!verifyPin(pin)) {
+      _failedAttempts++;
+      await _box?.put(_kFailedAttemptsKey, _failedAttempts);
+      if (_failedAttempts >= 5) {
+        final backoffSec =
+            (30 * (1 << (_failedAttempts - 5).clamp(0, 10))).clamp(30, 900);
+        _lockoutUntil = DateTime.now().add(Duration(seconds: backoffSec));
+        await _box?.put(
+          _kLockoutUntilKey,
+          _lockoutUntil!.millisecondsSinceEpoch,
+        );
+      }
+      notifyListeners();
+      return false;
+    }
 
+    _failedAttempts = 0;
+    _lockoutUntil = null;
     _isEnabled = false;
     await _box?.put(_kEnabledKey, false);
+    await _box?.put(_kFailedAttemptsKey, 0);
+    await _box?.delete(_kLockoutUntilKey);
 
     notifyListeners();
     return true;
@@ -161,9 +236,29 @@ class KidsModeService extends ChangeNotifier {
 
   /// Verifies entered PIN against stored cryptographic hash
   bool verifyPin(String pin) {
+    if (isLockedOut) return false;
     if (_pinHash == null || _salt == null) return true; // No PIN set
+    if (!_pinRegex.hasMatch(pin)) return false;
     final hash = _hashPin(pin, _salt!);
-    return hash == _pinHash || _legacyHashPin(pin, _salt!) == _pinHash;
+    if (_constantTimeEquals(hash, _pinHash!)) return true;
+
+    final legacyHash = _legacyHashPin(pin, _salt!);
+    if (_constantTimeEquals(legacyHash, _pinHash!)) {
+      _pinHash = hash;
+      unawaited(_persistUpgradedHash(hash, _salt!));
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _persistUpgradedHash(String hash, String salt) async {
+    try {
+      await _secureStorage.write(key: _kPinHashKey, value: hash);
+      await _secureStorage.write(key: _kSaltKey, value: salt);
+    } on MissingPluginException {
+      await _box?.put(_kPinHashKey, hash);
+      await _box?.put(_kSaltKey, salt);
+    } catch (_) {}
   }
 
   String _hashPin(String pin, String salt) {
@@ -181,14 +276,16 @@ class KidsModeService extends ChangeNotifier {
 
   /// Returns true if a song is safe for children (not explicit)
   bool isSongChildSafe(Song song) {
-    if (!_isEnabled) return true;
+    if (!_isEnabled || !_blockExplicitTracks) return true;
 
-    // Check explicit metadata flag
-    final title = song.title.toLowerCase();
-    final artist = song.artist.toLowerCase();
+    final title = song.title;
+    final artist = song.artist;
+    final album = song.album ?? '';
 
-    for (final word in _explicitKeywords) {
-      if (title.contains(word) || artist.contains(word)) {
+    for (final pattern in _explicitPatterns) {
+      if (pattern.hasMatch(title) ||
+          pattern.hasMatch(artist) ||
+          pattern.hasMatch(album)) {
         return false;
       }
     }
@@ -204,11 +301,10 @@ class KidsModeService extends ChangeNotifier {
 
   /// Sanitizes text (e.g. lyrics or title) by masking profanity
   String sanitizeText(String text) {
-    if (!_isEnabled) return text;
+    if (!_isEnabled || !_maskExplicitLyrics) return text;
 
     String clean = text;
-    for (final word in _explicitKeywords) {
-      final regex = RegExp('\\b$word\\b', caseSensitive: false);
+    for (final regex in _explicitPatterns) {
       clean = clean.replaceAllMapped(regex, (match) {
         final w = match.group(0)!;
         return w[0] + ('*' * (w.length - 1));
