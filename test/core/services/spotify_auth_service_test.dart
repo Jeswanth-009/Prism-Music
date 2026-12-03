@@ -180,5 +180,47 @@ void main() {
       );
       expect(bad, isFalse);
     });
+
+    test('testConnection with override credentials does not overwrite cached token', () async {
+      await settings.setSpotifyClientId('primary_id');
+      await settings.setSpotifyClientSecret('primary_secret');
+
+      adapter.handler = (options) {
+        final authHeader = options.headers['Authorization'] as String? ?? '';
+        final decoded = utf8.decode(base64Decode(authHeader.replaceFirst('Basic ', '')));
+        final token = decoded.startsWith('primary_id:') ? 'primary_token' : 'tmp_token';
+        return ResponseBody.fromString(
+          jsonEncode({'access_token': token, 'expires_in': 3600}),
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      };
+
+      expect(await authService.getValidAccessToken(), 'primary_token');
+      expect(
+        await authService.testConnection(clientId: 'tmp_id', clientSecret: 'tmp_secret'),
+        isTrue,
+      );
+      expect(await authService.getValidAccessToken(), 'primary_token');
+    });
+
+    test('expires_in <= 300 produces positive TTL so token stays cached', () async {
+      await settings.setSpotifyClientId('valid_id');
+      await settings.setSpotifyClientSecret('valid_secret');
+
+      var requests = 0;
+      adapter.handler = (_) {
+        requests++;
+        return ResponseBody.fromString(
+          jsonEncode({'access_token': 'short_ttl_token', 'expires_in': 120}),
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      };
+
+      expect(await authService.getValidAccessToken(), 'short_ttl_token');
+      expect(await authService.getValidAccessToken(), 'short_ttl_token');
+      expect(requests, 1);
+    });
   });
 }

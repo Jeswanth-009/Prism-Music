@@ -17,6 +17,35 @@ class LastFmService {
   static const String secureKeySession = 'lastfm_session_key';
   static const String secureKeyUsername = 'lastfm_username';
   static const String _baseUrl = 'https://ws.audioscrobbler.com/2.0/';
+  static const Duration _requestTimeout = Duration(seconds: 10);
+
+  Future<bool> _isLastFmSuccess(http.Response response) async {
+    if (response.statusCode != 200) return false;
+    try {
+      final decoded = json.decode(response.body);
+      if (decoded is Map && decoded['error'] != null) {
+        final errCode = (decoded['error'] as num?)?.toInt();
+        logError('Last.fm API error code: $errCode');
+        if (errCode == 9) {
+          await logout();
+        }
+        return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static String? _extractLargeImage(dynamic images) {
+    if (images is! List) return null;
+    for (final img in images.reversed) {
+      if (img is Map && img['size'] == 'large') {
+        return img['#text']?.toString();
+      }
+    }
+    return null;
+  }
 
   static String? _staticCustomApiKey;
   static String? _staticCustomApiSecret;
@@ -89,8 +118,13 @@ class LastFmService {
     required String apiKey,
     required String apiSecret,
   }) async {
-    _customApiKey = apiKey.trim();
-    _customApiSecret = apiSecret.trim();
+    final trimmedKey = apiKey.trim();
+    final trimmedSecret = apiSecret.trim();
+    if (trimmedKey.isEmpty || trimmedSecret.isEmpty) {
+      throw ArgumentError('Last.fm API key and secret must not be empty');
+    }
+    _customApiKey = trimmedKey;
+    _customApiSecret = trimmedSecret;
     _staticCustomApiKey = _customApiKey;
     _staticCustomApiSecret = _customApiSecret;
     await _secureStorage.write(key: secureKeyCustomApiKey, value: _customApiKey);
@@ -174,8 +208,12 @@ class LastFmService {
 
       final client = _httpClient;
       final response = client != null
-          ? await client.post(Uri.parse(_baseUrl), body: authParams)
-          : await http.post(Uri.parse(_baseUrl), body: authParams);
+          ? await client
+              .post(Uri.parse(_baseUrl), body: authParams)
+              .timeout(_requestTimeout)
+          : await http
+              .post(Uri.parse(_baseUrl), body: authParams)
+              .timeout(_requestTimeout);
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -191,9 +229,9 @@ class LastFmService {
         }
       }
       return false;
-    } catch (e, stack) {
+    } catch (e) {
       // Redact: Never log credentials or passwords
-      logError('Last.fm authentication error', e, stack);
+      logError('Last.fm authentication error (${e.runtimeType})');
       return false;
     }
   }
@@ -234,10 +272,14 @@ class LastFmService {
 
       final client = _httpClient;
       final response = client != null
-          ? await client.post(Uri.parse(_baseUrl), body: params)
-          : await http.post(Uri.parse(_baseUrl), body: params);
+          ? await client
+              .post(Uri.parse(_baseUrl), body: params)
+              .timeout(_requestTimeout)
+          : await http
+              .post(Uri.parse(_baseUrl), body: params)
+              .timeout(_requestTimeout);
 
-      return response.statusCode == 200;
+      return await _isLastFmSuccess(response);
     } catch (e, stack) {
       logError('Scrobble error', e, stack);
       return false;
@@ -267,10 +309,14 @@ class LastFmService {
 
       final client = _httpClient;
       final response = client != null
-          ? await client.post(Uri.parse(_baseUrl), body: params)
-          : await http.post(Uri.parse(_baseUrl), body: params);
+          ? await client
+              .post(Uri.parse(_baseUrl), body: params)
+              .timeout(_requestTimeout)
+          : await http
+              .post(Uri.parse(_baseUrl), body: params)
+              .timeout(_requestTimeout);
 
-      return response.statusCode == 200;
+      return await _isLastFmSuccess(response);
     } catch (e, stack) {
       logError('Update now playing error', e, stack);
       return false;
@@ -296,22 +342,33 @@ class LastFmService {
 
       final client = _httpClient;
       final response = client != null
-          ? await client.get(Uri.parse(_baseUrl).replace(queryParameters: params))
-          : await http.get(Uri.parse(_baseUrl).replace(queryParameters: params));
+          ? await client
+              .get(Uri.parse(_baseUrl).replace(queryParameters: params))
+              .timeout(_requestTimeout)
+          : await http
+              .get(Uri.parse(_baseUrl).replace(queryParameters: params))
+              .timeout(_requestTimeout);
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
-        if (data is Map && data.containsKey('toptracks') && data['toptracks'] is Map && data['toptracks'].containsKey('track')) {
-          final tracks = data['toptracks']['track'] as List;
-          return tracks.map((track) => {
-            'name': track['name'],
-            'artist': track['artist']['name'],
-            'playcount': track['playcount'],
-            'image': track['image']?.lastWhere(
-              (img) => img['size'] == 'large',
-              orElse: () => {'#text': ''},
-            )['#text'],
-          }).toList().cast<Map<String, dynamic>>();
+        if (data is Map &&
+            data['toptracks'] is Map &&
+            data['toptracks']['track'] != null) {
+          final rawTrack = data['toptracks']['track'];
+          final tracks = rawTrack is List
+              ? rawTrack
+              : (rawTrack is Map ? [rawTrack] : const []);
+          return tracks
+              .whereType<Map>()
+              .map((track) => <String, dynamic>{
+                    'name': track['name'],
+                    'artist': track['artist'] is Map
+                        ? track['artist']['name']
+                        : track['artist']?.toString(),
+                    'playcount': track['playcount'],
+                    'image': _extractLargeImage(track['image']),
+                  })
+              .toList();
         }
       }
       return [];
@@ -336,22 +393,35 @@ class LastFmService {
 
       final client = _httpClient;
       final response = client != null
-          ? await client.get(Uri.parse(_baseUrl).replace(queryParameters: params))
-          : await http.get(Uri.parse(_baseUrl).replace(queryParameters: params));
+          ? await client
+              .get(Uri.parse(_baseUrl).replace(queryParameters: params))
+              .timeout(_requestTimeout)
+          : await http
+              .get(Uri.parse(_baseUrl).replace(queryParameters: params))
+              .timeout(_requestTimeout);
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
-        if (data is Map && data.containsKey('recenttracks') && data['recenttracks'] is Map && data['recenttracks'].containsKey('track')) {
-          final tracks = data['recenttracks']['track'] as List;
-          return tracks.map((track) => {
-            'name': track['name'],
-            'artist': track['artist']['#text'] ?? track['artist']['name'],
-            'album': track['album']['#text'] ?? '',
-            'image': track['image']?.lastWhere(
-              (img) => img['size'] == 'large',
-              orElse: () => {'#text': ''},
-            )['#text'],
-          }).toList().cast<Map<String, dynamic>>();
+        if (data is Map &&
+            data['recenttracks'] is Map &&
+            data['recenttracks']['track'] != null) {
+          final rawTrack = data['recenttracks']['track'];
+          final tracks = rawTrack is List
+              ? rawTrack
+              : (rawTrack is Map ? [rawTrack] : const []);
+          return tracks
+              .whereType<Map>()
+              .map((track) => <String, dynamic>{
+                    'name': track['name'],
+                    'artist': track['artist'] is Map
+                        ? (track['artist']['#text'] ?? track['artist']['name'])
+                        : track['artist']?.toString(),
+                    'album': track['album'] is Map
+                        ? (track['album']['#text'] ?? '')
+                        : '',
+                    'image': _extractLargeImage(track['image']),
+                  })
+              .toList();
         }
       }
       return [];
@@ -385,10 +455,14 @@ class LastFmService {
 
       final client = _httpClient;
       final response = client != null
-          ? await client.post(Uri.parse(_baseUrl), body: params)
-          : await http.post(Uri.parse(_baseUrl), body: params);
+          ? await client
+              .post(Uri.parse(_baseUrl), body: params)
+              .timeout(_requestTimeout)
+          : await http
+              .post(Uri.parse(_baseUrl), body: params)
+              .timeout(_requestTimeout);
 
-      return response.statusCode == 200;
+      return await _isLastFmSuccess(response);
     } catch (e, stack) {
       logError('Loved tracks error', e, stack);
       return false;
@@ -415,10 +489,14 @@ class LastFmService {
 
       final client = _httpClient;
       final response = client != null
-          ? await client.post(Uri.parse(_baseUrl), body: params)
-          : await http.post(Uri.parse(_baseUrl), body: params);
+          ? await client
+              .post(Uri.parse(_baseUrl), body: params)
+              .timeout(_requestTimeout)
+          : await http
+              .post(Uri.parse(_baseUrl), body: params)
+              .timeout(_requestTimeout);
 
-      return response.statusCode == 200;
+      return await _isLastFmSuccess(response);
     } catch (e, stack) {
       logError('Unlove track error', e, stack);
       return false;

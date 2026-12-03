@@ -223,4 +223,65 @@ void main() {
       expect(storage.values.containsKey(LastFmService.secureKeyUsername), isFalse);
     });
   });
+
+  group('LastFmService error & edge-case hardening', () {
+    late FakeSecureStorage storage;
+    late FakeHttpClient httpClient;
+
+    setUp(() {
+      storage = FakeSecureStorage();
+      storage.values[LastFmService.secureKeyCustomApiKey] = 'test_api_key';
+      storage.values[LastFmService.secureKeyCustomApiSecret] = 'test_secret';
+      storage.values[LastFmService.secureKeySession] = 'session_ok';
+      storage.values[LastFmService.secureKeyUsername] = 'prism_user';
+      httpClient = FakeHttpClient();
+    });
+
+    test('scrobble returns false and clears session on HTTP 200 error 9', () async {
+      final service = LastFmService(secureStorage: storage, httpClient: httpClient);
+      await service.initialize();
+      httpClient.handler = (_) => http.Response('{"error":9,"message":"Invalid session key"}', 200);
+
+      final ok = await service.scrobble(track: 'T', artist: 'A', album: '');
+      expect(ok, isFalse);
+      expect(service.isAuthenticated, isFalse);
+      expect(storage.values.containsKey(LastFmService.secureKeySession), isFalse);
+    });
+
+    test('getTopTracks and getRecentTracks handle single-element Map track responses', () async {
+      final service = LastFmService(secureStorage: storage, httpClient: httpClient);
+      await service.initialize();
+
+      httpClient.handler = (_) => http.Response(
+            '{"toptracks":{"track":{"name":"Solo","artist":{"name":"Artist"},"playcount":"42","image":[{"size":"large","#text":"https://img/1.jpg"}]}}}',
+            200,
+          );
+      final top = await service.getTopTracks();
+      expect(top.length, 1);
+      expect(top.first['name'], 'Solo');
+      expect(top.first['artist'], 'Artist');
+
+      httpClient.handler = (_) => http.Response(
+            '{"recenttracks":{"track":{"name":"Recent","artist":{"#text":"Band"},"album":{"#text":"LP"},"image":[]}}}',
+            200,
+          );
+      final recent = await service.getRecentTracks();
+      expect(recent.length, 1);
+      expect(recent.first['name'], 'Recent');
+      expect(recent.first['artist'], 'Band');
+      expect(recent.first['album'], 'LP');
+    });
+
+    test('setCustomCredentials rejects empty values', () async {
+      final service = LastFmService(secureStorage: storage);
+      expect(
+        () => service.setCustomCredentials(apiKey: '  ', apiSecret: 'sec'),
+        throwsArgumentError,
+      );
+      expect(
+        () => service.setCustomCredentials(apiKey: 'key', apiSecret: ''),
+        throwsArgumentError,
+      );
+    });
+  });
 }

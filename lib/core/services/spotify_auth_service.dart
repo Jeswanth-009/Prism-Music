@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
+import '../utils/logger.dart';
 import 'settings_service.dart';
 
 /// Service managing Spotify Client Credentials OAuth authentication.
 /// Provides temporary Bearer access tokens to query Spotify's Web API for
 /// uncapped playlist metadata and accurate ISRC codes without user login.
 class SpotifyAuthService {
+  static const Duration _timeout = Duration(seconds: 10);
+
   final Dio _dio;
   final SettingsService _settingsService;
 
@@ -58,6 +60,7 @@ class SpotifyAuthService {
 
   /// Test whether the provided or stored credentials authenticate successfully.
   Future<bool> testConnection({String? clientId, String? clientSecret}) async {
+    final hasOverride = clientId != null || clientSecret != null;
     final id = clientId?.trim() ?? _settingsService.spotifyClientId?.trim();
     final secret =
         clientSecret?.trim() ?? _settingsService.spotifyClientSecret?.trim();
@@ -66,17 +69,23 @@ class SpotifyAuthService {
       return false;
     }
 
-    final token = await _fetchToken(id, secret);
+    final token = await _fetchToken(id, secret, updateCache: !hasOverride);
     return token != null;
   }
 
-  Future<String?> _fetchToken(String clientId, String clientSecret) async {
+  Future<String?> _fetchToken(
+    String clientId,
+    String clientSecret, {
+    bool updateCache = true,
+  }) async {
     try {
       final credentials = base64Encode(utf8.encode('$clientId:$clientSecret'));
       final response = await _dio.post<Map<String, dynamic>>(
         'https://accounts.spotify.com/api/token',
         data: 'grant_type=client_credentials',
         options: Options(
+          sendTimeout: _timeout,
+          receiveTimeout: _timeout,
           headers: {
             'Authorization': 'Basic $credentials',
             'Content-Type': 'application/x-www-form-urlencoded',
@@ -87,11 +96,9 @@ class SpotifyAuthService {
       );
 
       if (response.statusCode != 200) {
-        if (kDebugMode) {
-          debugPrint(
-            'SpotifyAuthService: Token request failed with HTTP ${response.statusCode}: ${response.data}',
-          );
-        }
+        logError(
+          'SpotifyAuthService: Token request failed (HTTP ${response.statusCode})',
+        );
         return null;
       }
 
@@ -103,14 +110,21 @@ class SpotifyAuthService {
 
       if (accessToken == null || accessToken.isEmpty) return null;
 
-      _cachedToken = accessToken;
-      // Refresh 5 minutes before expiration to avoid mid-request 401s
-      _tokenExpiry = DateTime.now().add(Duration(seconds: expiresIn - 300));
-      return _cachedToken;
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('SpotifyAuthService: Token fetch error: $e');
+      if (updateCache) {
+        final ttlSeconds = expiresIn > 300
+            ? expiresIn - 300
+            : (expiresIn ~/ 2).clamp(1, 300);
+        _cachedToken = accessToken;
+        _tokenExpiry = DateTime.now().add(Duration(seconds: ttlSeconds));
       }
+      return accessToken;
+    } on DioException catch (e) {
+      logError('SpotifyAuthService: Token fetch error (${e.type.name})');
+      return null;
+    } catch (e) {
+      logError(
+        'SpotifyAuthService: Unexpected token fetch error (${e.runtimeType})',
+      );
       return null;
     }
   }
