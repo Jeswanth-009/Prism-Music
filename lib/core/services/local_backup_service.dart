@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../utils/link_validation.dart';
 import '../utils/logger.dart';
 import '../utils/path_safety.dart';
 import 'settings_service.dart';
@@ -94,7 +95,15 @@ class LocalBackupService {
   /// Restore refuses any box with more entries than this.
   static const int _maxEntriesPerBox = 5000;
 
+  static const int _maxNestingDepth = 12;
+  static const int _maxEntryBytes = 512 * 1024;
+
   Timer? _debounce;
+
+  void dispose() {
+    _debounce?.cancel();
+    _debounce = null;
+  }
 
   /// Backup read candidates, best first: private locations, then the legacy
   /// shared Downloads location (older builds wrote there; still restorable
@@ -252,16 +261,32 @@ class LocalBackupService {
         );
       }
 
+      final bytes = utf8.encode(encoded);
       int writtenBytes = 0;
       for (final File file in targets) {
         try {
           final tempFile = File('${file.path}.tmp');
-          await tempFile.writeAsString(encoded, flush: true);
-          if (await file.exists()) {
-            await file.delete();
+          final bakFile = File('${file.path}.bak');
+          await tempFile.writeAsBytes(bytes, flush: true);
+          final hadExisting = await file.exists();
+          if (hadExisting) {
+            if (await bakFile.exists()) {
+              await bakFile.delete();
+            }
+            await file.rename(bakFile.path);
           }
-          await tempFile.rename(file.path);
-          writtenBytes = encoded.length;
+          try {
+            await tempFile.rename(file.path);
+            if (hadExisting && await bakFile.exists()) {
+              await bakFile.delete();
+            }
+            writtenBytes = bytes.length;
+          } catch (renameErr) {
+            if (hadExisting && await bakFile.exists() && !await file.exists()) {
+              await bakFile.rename(file.path);
+            }
+            rethrow;
+          }
         } catch (e) {
           logError('Failed writing backup to ${file.path}: $e');
         }
@@ -604,8 +629,13 @@ class LocalBackupService {
               final item = Map<String, dynamic>.from(entry.value as Map);
               final localPath = item['localPath'] as String?;
               if (localPath != null && File(localPath).existsSync()) {
-                await box.put(entry.key, item);
-                mergedInBox++;
+                try {
+                  final resolved = File(localPath).resolveSymbolicLinksSync();
+                  if (isPathWithinAllowedRoots(resolved, downloadRoots)) {
+                    await box.put(entry.key, item);
+                    mergedInBox++;
+                  }
+                } catch (_) {}
               }
             }
           }
@@ -851,12 +881,30 @@ class LocalBackupService {
       for (final MapEntry<dynamic, dynamic> entry in rawEntries.entries) {
         if (entry.key is! String) return null;
         if (entry.value is! Map) return null;
+        if (_exceedsDepth(entry.value, 0)) return null;
+        if (utf8.encode(jsonEncode(entry.value)).length > _maxEntryBytes) {
+          return null;
+        }
         entries[entry.key as String] =
             _sanitizeRestoredEntry(name, entry.value as Map, downloadRoots);
       }
       validated[name] = entries;
     }
     return validated;
+  }
+
+  static bool _exceedsDepth(dynamic node, int depth) {
+    if (depth > _maxNestingDepth) return true;
+    if (node is Map) {
+      for (final val in node.values) {
+        if (_exceedsDepth(val, depth + 1)) return true;
+      }
+    } else if (node is List) {
+      for (final val in node) {
+        if (_exceedsDepth(val, depth + 1)) return true;
+      }
+    }
+    return false;
   }
 
   /// Strips untrusted fields from a single restored entry.
@@ -866,6 +914,19 @@ class LocalBackupService {
     List<String> downloadRoots,
   ) {
     final map = Map<String, dynamic>.from(value);
+    for (final urlKey in const ['thumbnailUrl', 'artworkUrl', 'streamUrl', 'url']) {
+      final rawUrl = map[urlKey];
+      if (rawUrl != null && (rawUrl is! String || !isSafePublicHttpsUrl(rawUrl))) {
+        map.remove(urlKey);
+      }
+    }
+    if (map['thumbnails'] is Map) {
+      final thumbs = Map<String, dynamic>.from(map['thumbnails'] as Map);
+      thumbs.removeWhere(
+        (_, v) => v is! String || !isSafePublicHttpsUrl(v),
+      );
+      map['thumbnails'] = thumbs;
+    }
     if (boxName == 'downloads') {
       for (final pathKey in const ['localPath', 'localArtworkPath', 'localLyricsPath']) {
         final dynamic path = map[pathKey];

@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
+import '../utils/logger.dart';
 import 'settings_service.dart';
 
 /// Structured result of a settings backup/restore operation.
@@ -27,6 +27,27 @@ class SettingsBackupService {
 
   static const String backupIdentifier = 'prism_settings_backup';
   static const int currentSchemaVersion = 1;
+  static const int _maxBackupBytes = 256 * 1024;
+
+  static const Set<String> _allowedNormTargets = {'quiet', 'balanced', 'loud'};
+  static const Set<String> _allowedDownloadQualities = {
+    'low',
+    'medium',
+    'high',
+    'lossless',
+  };
+  static const Set<String> _allowedReverbs = {
+    'none',
+    'SMALLROOM',
+    'MEDIUMROOM',
+    'LARGEROOM',
+    'MEDIUMHALL',
+    'LARGEHALL',
+    'PLATE',
+  };
+  static final RegExp _localePattern = RegExp(r'^[A-Za-z]{2,5}(?:[-_][A-Za-z0-9]{2,4})?$');
+  static final RegExp _langItemPattern = RegExp(r'^[A-Za-z0-9_-]{2,16}$');
+  static final RegExp _controlChars = RegExp(r'[\x00-\x1F\x7F]');
 
   /// Serializes all persistent user preferences into a JSON string.
   /// Sensitive credentials (e.g. Spotify secrets) are excluded by default for security.
@@ -71,6 +92,9 @@ class SettingsBackupService {
 
   /// Validates a candidate JSON string without applying changes
   (bool, String?, Map<String, dynamic>?) validateSettingsJson(String jsonString) {
+    if (utf8.encode(jsonString).length > _maxBackupBytes) {
+      return (false, 'Settings backup exceeds maximum size (256 KB)', null);
+    }
     try {
       final decoded = jsonDecode(jsonString);
       if (decoded is! Map<String, dynamic>) {
@@ -79,13 +103,19 @@ class SettingsBackupService {
       if (decoded['identifier'] != backupIdentifier) {
         return (false, 'Invalid file: not a Prism Music settings backup', null);
       }
+      final version = decoded['schema_version'];
+      if (version is! int || version < 1 || version > currentSchemaVersion) {
+        return (false, 'Unsupported settings backup schema version', null);
+      }
       final rawSettings = decoded['settings'];
       if (rawSettings is! Map<String, dynamic>) {
         return (false, 'Backup contains no settings data', null);
       }
       return (true, null, rawSettings);
+    } on FormatException {
+      return (false, 'Corrupted JSON in settings backup', null);
     } catch (e) {
-      return (false, 'Corrupted JSON: $e', null);
+      return (false, 'Invalid settings backup payload', null);
     }
   }
 
@@ -137,7 +167,9 @@ class SettingsBackupService {
       }
 
       if (settings.containsKey('prefetch_lookahead')) {
-        await s.setPrefetchLookahead((settings['prefetch_lookahead'] as num?)?.toInt() ?? 2);
+        final lookahead =
+            ((settings['prefetch_lookahead'] as num?)?.toInt() ?? 2).clamp(0, 5);
+        await s.setPrefetchLookahead(lookahead);
         restoredCount++;
       }
 
@@ -147,48 +179,74 @@ class SettingsBackupService {
       }
 
       if (settings.containsKey('audio_normalization_target')) {
-        await s.setAudioNormalizationTarget(settings['audio_normalization_target']?.toString() ?? 'balanced');
+        final rawTarget = settings['audio_normalization_target']?.toString().trim().toLowerCase() ?? 'balanced';
+        final target = _allowedNormTargets.contains(rawTarget) ? rawTarget : 'balanced';
+        await s.setAudioNormalizationTarget(target);
         restoredCount++;
       }
 
       if (settings.containsKey('audio_normalization_preamp_db')) {
-        await s.setAudioNormalizationPreampDb((settings['audio_normalization_preamp_db'] as num?)?.toDouble() ?? 0.0);
+        final preamp =
+            ((settings['audio_normalization_preamp_db'] as num?)?.toDouble() ?? 0.0)
+                .clamp(-12.0, 12.0);
+        await s.setAudioNormalizationPreampDb(preamp);
         restoredCount++;
       }
 
       if (settings.containsKey('eq_preset')) {
-        await s.setEqualizerPreset(settings['eq_preset'] as String? ?? 'Normal');
+        var preset = (settings['eq_preset']?.toString() ?? 'Normal')
+            .replaceAll(_controlChars, '')
+            .trim();
+        if (preset.length > 40) preset = preset.substring(0, 40);
+        await s.setEqualizerPreset(preset.isNotEmpty ? preset : 'Normal');
         restoredCount++;
       }
 
       if (settings.containsKey('eq_bass_boost_level')) {
-        await s.setEqualizerBassBoostLevel((settings['eq_bass_boost_level'] as num?)?.toDouble() ?? 0.5);
+        final bass =
+            ((settings['eq_bass_boost_level'] as num?)?.toDouble() ?? 0.5)
+                .clamp(0.0, 1.0);
+        await s.setEqualizerBassBoostLevel(bass);
         restoredCount++;
       }
 
       if (settings.containsKey('eq_treble_level')) {
-        await s.setEqualizerTrebleLevel((settings['eq_treble_level'] as num?)?.toDouble() ?? 0.5);
+        final treble =
+            ((settings['eq_treble_level'] as num?)?.toDouble() ?? 0.5)
+                .clamp(0.0, 1.0);
+        await s.setEqualizerTrebleLevel(treble);
         restoredCount++;
       }
 
       if (settings.containsKey('eq_reverb')) {
-        await s.setEqualizerReverb(settings['eq_reverb'] as String? ?? 'none');
+        final rawReverb = settings['eq_reverb']?.toString().trim() ?? 'none';
+        final reverb = _allowedReverbs.contains(rawReverb) ? rawReverb : 'none';
+        await s.setEqualizerReverb(reverb);
         restoredCount++;
       }
 
       if (settings.containsKey('app_language')) {
-        await s.setAppLanguage(settings['app_language'] as String? ?? 'en');
+        final rawLang = settings['app_language']?.toString().trim() ?? 'en';
+        final lang = _localePattern.hasMatch(rawLang) ? rawLang : 'en';
+        await s.setAppLanguage(lang);
         restoredCount++;
       }
 
       if (settings.containsKey('preferred_music_languages')) {
-        final langs = (settings['preferred_music_languages'] as List?)?.map((e) => e.toString()).toList() ?? ['en'];
-        await s.setPreferredLanguages(langs);
+        final langs = (settings['preferred_music_languages'] as List?)
+                ?.take(20)
+                .map((e) => e.toString().trim())
+                .where((e) => _langItemPattern.hasMatch(e))
+                .toList() ??
+            <String>[];
+        await s.setPreferredLanguages(langs.isNotEmpty ? langs : ['en']);
         restoredCount++;
       }
 
       if (settings.containsKey('country_code')) {
-        await s.setCountryCode(settings['country_code'] as String? ?? 'US');
+        final rawCountry = settings['country_code']?.toString().trim() ?? 'US';
+        final country = _localePattern.hasMatch(rawCountry) ? rawCountry : 'US';
+        await s.setCountryCode(country);
         restoredCount++;
       }
 
@@ -203,12 +261,17 @@ class SettingsBackupService {
       }
 
       if (settings.containsKey('download_audio_quality')) {
-        await s.setDownloadAudioQuality(settings['download_audio_quality'] as String? ?? 'high');
+        final rawQuality = settings['download_audio_quality']?.toString().trim().toLowerCase() ?? 'high';
+        final quality = _allowedDownloadQualities.contains(rawQuality) ? rawQuality : 'high';
+        await s.setDownloadAudioQuality(quality);
         restoredCount++;
       }
 
       if (settings.containsKey('download_storage_quota_mb')) {
-        await s.setDownloadStorageQuotaMB((settings['download_storage_quota_mb'] as num?)?.toInt() ?? 2048);
+        final quota =
+            ((settings['download_storage_quota_mb'] as num?)?.toInt() ?? 2048)
+                .clamp(256, 131072);
+        await s.setDownloadStorageQuotaMB(quota);
         restoredCount++;
       }
 
@@ -238,11 +301,11 @@ class SettingsBackupService {
         settings: settings,
       );
     } catch (e) {
-      debugPrint('SettingsBackupService: Import error: $e');
+      logError('SettingsBackupService: Import error', e);
       return SettingsBackupResult(
         isSuccess: false,
         restoredCount: restoredCount,
-        error: e.toString(),
+        error: 'Failed to apply settings backup',
       );
     }
   }

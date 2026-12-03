@@ -120,6 +120,12 @@ class MainActivity : AudioServiceActivity() {
                             result.error("FILE_NOT_FOUND", "APK file does not exist", null)
                             return@setMethodCallHandler
                         }
+                        val verificationError = verifyUpdateApk(file)
+                        if (verificationError != null) {
+                            file.delete()
+                            result.error("SIGNATURE_INVALID", verificationError, null)
+                            return@setMethodCallHandler
+                        }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                             !packageManager.canRequestPackageInstalls()
                         ) {
@@ -180,7 +186,7 @@ class MainActivity : AudioServiceActivity() {
             bassBoost?.setStrength(strength)
             bassBoost?.enabled = true
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("MainActivity", "Audio effect error: ${e.javaClass.simpleName}")
         }
     }
 
@@ -219,7 +225,7 @@ class MainActivity : AudioServiceActivity() {
                 eq.setBandLevel(b.toShort(), millibels)
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("MainActivity", "Audio effect error: ${e.javaClass.simpleName}")
         }
     }
 
@@ -252,7 +258,7 @@ class MainActivity : AudioServiceActivity() {
                 .toShort()
             eq.setBandLevel(topBand, db)
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("MainActivity", "Audio effect error: ${e.javaClass.simpleName}")
         }
     }
 
@@ -283,7 +289,7 @@ class MainActivity : AudioServiceActivity() {
             reverbPreset?.preset = presetValue
             reverbPreset?.enabled = true
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("MainActivity", "Audio effect error: ${e.javaClass.simpleName}")
         }
     }
 
@@ -301,7 +307,7 @@ class MainActivity : AudioServiceActivity() {
             equalizer?.release()
             equalizer = null
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("MainActivity", "Audio effect error: ${e.javaClass.simpleName}")
         }
     }
 
@@ -316,16 +322,86 @@ class MainActivity : AudioServiceActivity() {
 
     private fun extractLinkFromIntent(intent: Intent?): String? {
         if (intent == null) return null
-        if (intent.action == Intent.ACTION_VIEW) {
-            return intent.dataString
+        val raw = when {
+            intent.action == Intent.ACTION_VIEW -> intent.dataString
+            intent.action == Intent.ACTION_SEND && intent.type == "text/plain" ->
+                intent.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        } ?: return null
+        return if (raw.length > 65536) null else raw
+    }
+
+    private fun getSigningCertDigests(pkgInfo: android.content.pm.PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pkgInfo.signingInfo ?: return emptySet()
+            if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.signatures
+        } ?: return emptySet()
+
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        return signatures.map { sig ->
+            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
+    private fun getVersionCodeCompat(pkgInfo: android.content.pm.PackageInfo): Long {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.versionCode.toLong()
         }
-        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            return intent.getStringExtra(Intent.EXTRA_TEXT)
+    }
+
+    private fun verifyUpdateApk(file: java.io.File): String? {
+        val pm = packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            android.content.pm.PackageManager.GET_SIGNATURES
+        }
+
+        val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(
+                file.absolutePath,
+                android.content.pm.PackageManager.PackageInfoFlags.of(flags.toLong())
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(file.absolutePath, flags)
+        } ?: return "Invalid or corrupted APK archive"
+
+        if (archiveInfo.packageName != applicationContext.packageName) {
+            return "APK package name mismatch"
+        }
+
+        val installedInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(
+                applicationContext.packageName,
+                android.content.pm.PackageManager.PackageInfoFlags.of(flags.toLong())
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(applicationContext.packageName, flags)
+        }
+
+        if (getVersionCodeCompat(archiveInfo) <= getVersionCodeCompat(installedInfo)) {
+            return "Refusing APK downgrade or identical versionCode"
+        }
+
+        val installedCerts = getSigningCertDigests(installedInfo)
+        val archiveCerts = getSigningCertDigests(archiveInfo)
+        if (installedCerts.isEmpty() || archiveCerts.isEmpty() || !archiveCerts.all { it in installedCerts }) {
+            return "APK signing certificate does not match installed app"
         }
         return null
     }
 
     override fun onDestroy() {
+        deepLinkChannel?.setMethodCallHandler(null)
         releaseEffects()
         wearOsBridge?.unregisterReceiver()
         super.onDestroy()
