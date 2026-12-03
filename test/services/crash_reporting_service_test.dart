@@ -33,7 +33,7 @@ void main() {
       expect(sanitized, contains('[REDACTED_EMAIL]'));
 
       expect(sanitized, isNot(contains('C:\\Users\\Developer')));
-      expect(sanitized, contains('[USER_DIR]'));
+      expect(sanitized, contains('[REDACTED_USER_PATH]'));
     });
 
     test('records local crash reports and retrieves them', () async {

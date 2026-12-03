@@ -1,8 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
+import '../utils/link_validation.dart';
+import '../utils/logger.dart';
+import '../utils/pii_sanitizer.dart';
 import 'settings_service.dart';
 
 /// Representation of an on-device sanitized crash / diagnostic log entry.
@@ -22,7 +27,7 @@ class CrashReport {
     required this.stackTrace,
     this.context,
     required this.osPlatform,
-    this.appVersion = '1.1.0+148',
+    this.appVersion = 'unknown',
   });
 
   Map<String, dynamic> toMap() => {
@@ -43,7 +48,7 @@ class CrashReport {
       stackTrace: map['stackTrace']?.toString() ?? '',
       context: map['context']?.toString(),
       osPlatform: map['osPlatform']?.toString() ?? Platform.operatingSystem,
-      appVersion: map['appVersion']?.toString() ?? '1.1.0+148',
+      appVersion: map['appVersion']?.toString() ?? 'unknown',
     );
   }
 }
@@ -57,12 +62,22 @@ class CrashReportingService {
 
   Box? _crashBox;
   bool _initialized = false;
+  String _appVersion = 'unknown';
 
   CrashReportingService._internal();
 
   Future<void> initialize() async {
     if (_initialized) return;
     try {
+      try {
+        final info = await PackageInfo.fromPlatform();
+        if (info.version.isNotEmpty) {
+          _appVersion = info.buildNumber.isNotEmpty
+              ? '${info.version}+${info.buildNumber}'
+              : info.version;
+        }
+      } catch (_) {}
+
       if (Hive.isBoxOpen(_crashBoxName)) {
         _crashBox = Hive.box(_crashBoxName);
       } else {
@@ -70,47 +85,23 @@ class CrashReportingService {
       }
       _initialized = true;
     } catch (e) {
-      debugPrint('CrashReportingService: initialization failed: $e');
+      logError('CrashReportingService: initialization failed', e);
     }
   }
 
   /// Sanitizes text to remove personally identifiable information, IPs, tokens, and file paths.
-  static String sanitizeText(String text) {
-    if (text.isEmpty) return text;
+  static String sanitizeText(String text) => PiiSanitizer.sanitize(text);
 
-    var sanitized = text;
-
-    // Redact IPv4 addresses
-    sanitized = sanitized.replaceAll(
-      RegExp(r'\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b'),
-      '[REDACTED_IP]',
-    );
-
-    // Redact URL query strings that might hold tokens or user searches
-    sanitized = sanitized.replaceAll(
-      RegExp(r'\?[a-zA-Z0-9_=&%+-]{8,}'),
-      '?[REDACTED_PARAMS]',
-    );
-
-    // Redact email addresses
-    sanitized = sanitized.replaceAll(
-      RegExp(r'[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+'),
-      '[REDACTED_EMAIL]',
-    );
-
-    // Redact Bearer auth tokens
-    sanitized = sanitized.replaceAll(
-      RegExp(r'Bearer\s+[A-Za-z0-9._-]+', caseSensitive: false),
-      'Bearer [REDACTED_TOKEN]',
-    );
-
-    // Redact local user directory paths
-    sanitized = sanitized.replaceAll(
-      RegExp(r'(/Users/[^/\s]+|/home/[^/\s]+|/data/user/\d+/[^/\s]+|C:\\Users\\[^\\\s]+)'),
-      '[USER_DIR]',
-    );
-
-    return sanitized;
+  /// Validates that a Sentry DSN is strict HTTPS, non-private/loopback, and has a public key + numeric project ID.
+  static bool isValidSentryDsn(String dsn) {
+    final uri = Uri.tryParse(dsn.trim());
+    if (uri == null || !uri.isScheme('https')) return false;
+    if (uri.host.isEmpty || isBlockedLocalOrPrivateHost(uri.host)) return false;
+    final publicKey = uri.userInfo.split(':').first.trim();
+    if (publicKey.isEmpty) return false;
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (segments.isEmpty || int.tryParse(segments.last) == null) return false;
+    return true;
   }
 
   /// Record an uncaught error locally and dispatch to remote Sentry if opted-in
@@ -134,6 +125,7 @@ class CrashReportingService {
           : Platform.isIOS
               ? 'iOS'
               : Platform.operatingSystem,
+      appVersion: _appVersion,
     );
 
     // 1. Save locally to Hive box
@@ -148,23 +140,26 @@ class CrashReportingService {
         }
       }
     } catch (e) {
-      debugPrint('CrashReportingService: failed to write local crash report: $e');
+      logError('CrashReportingService: failed to write local crash report', e);
     }
 
     // 2. Dispatch to remote Sentry if user opted in and DSN configured
     if (SettingsService.instance.crashReportingEnabled) {
       final dsn = SettingsService.instance.sentryDsn;
       if (dsn != null && dsn.isNotEmpty) {
-        _dispatchToSentry(report, dsn).catchError((e) {
-          debugPrint('CrashReportingService: Sentry dispatch error: $e');
-        });
+        unawaited(
+          _dispatchToSentry(report, dsn).catchError((Object e) {
+            logError('CrashReportingService: Sentry dispatch error', e);
+          }),
+        );
       }
     }
   }
 
   /// Send sanitized event to Sentry compatible HTTP endpoint
   Future<void> _dispatchToSentry(CrashReport report, String dsn) async {
-    final uri = Uri.tryParse(dsn);
+    if (!isValidSentryDsn(dsn)) return;
+    final uri = Uri.tryParse(dsn.trim());
     if (uri == null) return;
 
     final userInfo = uri.userInfo.split(':');

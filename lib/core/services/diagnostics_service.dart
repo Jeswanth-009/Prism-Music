@@ -11,6 +11,7 @@ import '../di/injection.dart';
 import '../../domain/entities/song.dart';
 import '../providers/audio_stream_resolver.dart';
 import '../utils/formatters.dart';
+import '../utils/pii_sanitizer.dart';
 import 'local_backup_service.dart';
 import 'settings_service.dart';
 import 'storage_service.dart';
@@ -109,7 +110,7 @@ class DiagnosticsService {
     buffer.writeln('- **Audio Features:** FastStart=${audio['fastStart']}, AutoPlay=${audio['autoPlay']}, Crossfade=${audio['crossfade']}, EQ=${audio['equalizerPreset']}, BassBoost=${audio['bassBoost']}');
     buffer.writeln('- **Storage:** Cache=${storage['cacheUsage']}, Backups=${storage['backupItems']} items (Latest: ${storage['latestBackup']})');
 
-    return buffer.toString();
+    return sanitizeText(buffer.toString());
   }
 
   /// Runs the playback benchmark matrix and returns the detailed performance report.
@@ -132,36 +133,7 @@ class DiagnosticsService {
   bool get hasTelemetryConsent => SettingsService.instance.telemetryConsent;
 
   /// Redacts Personally Identifiable Information (user directories, IP addresses, tokens) from [text].
-  static String sanitizeText(String text) {
-    if (text.isEmpty) return text;
-    var sanitized = text;
-
-    // 1. Redact Windows absolute user directory paths
-    sanitized = sanitized.replaceAll(
-      RegExp(r'[A-Za-z]:\\(?:Users|Documents|Downloads|AppData)\\[^\s"''`,)]+'),
-      '[REDACTED_USER_PATH]',
-    );
-
-    // 2. Redact Unix/Android user directory paths
-    sanitized = sanitized.replaceAll(
-      RegExp(r'/(?:data/user/\d+|home/[^/\s]+|Users/[^/\s]+)/[^\s"''`,)]+'),
-      '[REDACTED_USER_PATH]',
-    );
-
-    // 3. Redact IPv4 addresses
-    sanitized = sanitized.replaceAll(
-      RegExp(r'\b(?:\d{1,3}\.){3}\d{1,3}\b'),
-      '[REDACTED_IP]',
-    );
-
-    // 4. Redact tokens, secrets, and auth credentials
-    sanitized = sanitized.replaceAllMapped(
-      RegExp(r'(client_secret|token|bearer|key)=([a-zA-Z0-9_\-\.]{8,})', caseSensitive: false),
-      (match) => '${match[1]}=[REDACTED_SECRET]',
-    );
-
-    return sanitized;
-  }
+  static String sanitizeText(String text) => PiiSanitizer.sanitize(text);
 
   /// Generates an entirely local, privacy-sanitized diagnostics bundle.
   Future<Map<String, dynamic>> generateSanitizedLocalBundle() async {
