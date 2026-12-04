@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.12] - 2026-12-04
+
+### Fixed
+
+- Remove unused optional parameter in stream_loader_service_test
+- Align timeouts with 9s budget, respect AudioQuality.medium, harden JSON parsing, and add androidVr
+- Coalesce in-flight loads, inject InstanceHealthService, validate URLs, and stop release log leaks
+- Bound caches with LRU, enforce HTTPS SSRF guards, and fix pre-resolve invalidation race
+
 ## [1.1.11] - 2026-12-04
 
 ### Fixed
@@ -2059,3 +2068,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.9]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.9
 [1.1.10]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.10
 [1.1.11]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.11
+[1.1.12]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.12
