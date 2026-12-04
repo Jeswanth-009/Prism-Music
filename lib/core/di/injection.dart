@@ -199,6 +199,7 @@ Future<void> initializeDependencies() async {
         ),
       ],
       reliability: getIt<PlaybackReliabilityService>(),
+      healthService: getIt<InstanceHealthService>(),
     ),
   );
 

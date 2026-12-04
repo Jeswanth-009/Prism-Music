@@ -6,7 +6,17 @@ import '../../data/datasources/remote/youtube/piped_datasource.dart';
 import '../../data/datasources/remote/youtube/invidious_datasource.dart';
 import '../error/exceptions.dart';
 import '../services/instance_health_service.dart';
+import '../utils/link_validation.dart';
 import 'audio_stream_resolver.dart';
+
+bool _canResolveYouTubeTrack(Song song) {
+  if (song.source == MusicSource.jiosaavn &&
+      (song.youtubeId == null || song.youtubeId!.isEmpty)) {
+    return false;
+  }
+  final id = song.playableId.trim();
+  return id.isNotEmpty && !id.contains(RegExp(r'[\s/?#\\]'));
+}
 
 /// Audio stream resolver backed by JioSaavn catalog with match confidence evaluation.
 class JioSaavnAudioStreamResolver implements AudioStreamResolver {
@@ -48,6 +58,7 @@ class YouTubeExplodeAudioStreamResolver implements AudioStreamResolver {
     Song song, {
     AudioQuality preferredQuality = AudioQuality.high,
   }) async {
+    if (!_canResolveYouTubeTrack(song)) return null;
     try {
       final raw = await _dataSource.getStreamUrl(
         song.playableId,
@@ -99,9 +110,11 @@ class PipedAudioStreamResolver implements AudioStreamResolver {
     Song song, {
     AudioQuality preferredQuality = AudioQuality.high,
   }) async {
+    if (!_canResolveYouTubeTrack(song)) return null;
     try {
       final raw = await _dataSource.getStreamUrl(song.playableId);
-      if (raw != null && raw.streamProvenance == null) {
+      if (raw == null || !isSafePublicHttpsUrl(raw.url)) return null;
+      if (raw.streamProvenance == null) {
         return StreamInfo(
           url: raw.url,
           codec: raw.codec,
@@ -117,6 +130,8 @@ class PipedAudioStreamResolver implements AudioStreamResolver {
         );
       }
       return raw;
+    } on GeoRestrictionException {
+      rethrow;
     } catch (_) {
       return null;
     }
@@ -146,9 +161,11 @@ class InvidiousAudioStreamResolver implements AudioStreamResolver {
     Song song, {
     AudioQuality preferredQuality = AudioQuality.high,
   }) async {
+    if (!_canResolveYouTubeTrack(song)) return null;
     try {
       final raw = await _dataSource.getStreamUrl(song.playableId);
-      if (raw != null && raw.streamProvenance == null) {
+      if (raw == null || !isSafePublicHttpsUrl(raw.url)) return null;
+      if (raw.streamProvenance == null) {
         return StreamInfo(
           url: raw.url,
           codec: raw.codec,
@@ -164,6 +181,8 @@ class InvidiousAudioStreamResolver implements AudioStreamResolver {
         );
       }
       return raw;
+    } on GeoRestrictionException {
+      rethrow;
     } catch (_) {
       return null;
     }

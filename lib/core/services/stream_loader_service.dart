@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
+import 'dart:collection';
 import '../../domain/entities/stream_info.dart';
 import '../../domain/entities/song.dart';
 import '../../data/datasources/remote/youtube/youtube_music_datasource.dart';
@@ -8,6 +8,8 @@ import '../providers/audio_stream_resolver.dart';
 import '../providers/innertube/innertube_stream_resolver.dart';
 import '../providers/stream_resolvers.dart';
 import '../error/exceptions.dart';
+import '../utils/link_validation.dart';
+import '../utils/logger.dart';
 import 'instance_health_service.dart';
 import 'playback_reliability_service.dart';
 import 'stream_cache_service.dart';
@@ -56,8 +58,12 @@ class _FetchResult {
 /// Production-ready stream loader with caching, circuit breakers, and
 /// staggered hedging race resolution across audio providers.
 class StreamLoaderService {
+  static const int _maxInvalidationEntries = 200;
+  static const int _maxExcludedSongs = 100;
+
   final StreamCacheService _cache;
   final List<AudioStreamResolver> _resolvers;
+  final InstanceHealthService _healthService;
 
   static const Duration _streamFetchTimeout = Duration(milliseconds: 9000);
   static const Duration _overallResolutionBudget = Duration(seconds: 22);
@@ -77,37 +83,78 @@ class StreamLoaderService {
   Stream<GeoRestrictionException> get onGeoRestrictionDetected =>
       _geoRestrictionController.stream;
 
-  // Set of videoIds invalidated while prefetching was in-flight
-  final Set<String> _invalidatedVideoIds = {};
+  // Bounded generation counters per videoId so stale prefetches/in-flight loads
+  // after invalidateCache() are discarded cleanly.
+  final LinkedHashMap<String, int> _invalidationGen = LinkedHashMap();
 
-  // Prefetch queue to load next songs in background
+  // Prefetch queue keyed by "${videoId}_${quality.name}"
   final Map<String, Future<StreamInfo?>> _prefetchQueue = {};
+
+  // Coalesced active loadStream() calls keyed by "${videoId}_${quality.name}"
+  final Map<String, Future<StreamInfo>> _inflightLoads = {};
 
   // Track fetch attempts for analytics
   final List<_FetchResult> _recentAttempts = [];
   static const int _maxRecentAttempts = 20;
 
-  // Per-song resolvers that already failed during playback and should be skipped
-  // on failover retries so playback switches to healthy alternatives (e.g. InnerTube).
-  final Map<String, Set<String>> _excludedResolversBySong = {};
+  // Bounded LRU of per-song resolvers that failed during playback.
+  final LinkedHashMap<String, Set<String>> _excludedResolversBySong =
+      LinkedHashMap();
 
-  StreamLoaderService(
+  StreamLoaderService._({
+    required StreamCacheService cache,
+    required List<AudioStreamResolver> resolvers,
+    required PlaybackReliabilityService reliability,
+    required InstanceHealthService healthService,
+    required Duration hedgeDelay,
+  }) : _cache = cache,
+       _resolvers = resolvers,
+       _reliability = reliability,
+       _healthService = healthService,
+       _hedgeDelay = hedgeDelay;
+
+  factory StreamLoaderService(
     YouTubeMusicDataSource datasource,
-    this._cache, {
+    StreamCacheService cache, {
     JioSaavnDataSource? jioSaavn,
     List<AudioStreamResolver>? resolvers,
     PlaybackReliabilityService? reliability,
+    InstanceHealthService? healthService,
     Duration hedgeDelay = defaultHedgeDelay,
-  }) : _reliability = reliability ?? PlaybackReliabilityService(),
-       _hedgeDelay = hedgeDelay,
-       _resolvers = resolvers ??
-           [
-             JioSaavnAudioStreamResolver(dataSource: jioSaavn ?? JioSaavnDataSourceImpl()),
-             YouTubeExplodeAudioStreamResolver(dataSource: datasource),
-             InnerTubeStreamResolver(),
-             PipedAudioStreamResolver(),
-             InvidiousAudioStreamResolver(),
-           ];
+  }) {
+    final resolvedHealth = healthService ?? InstanceHealthService();
+    return StreamLoaderService._(
+      cache: cache,
+      reliability: reliability ?? PlaybackReliabilityService(),
+      healthService: resolvedHealth,
+      hedgeDelay: hedgeDelay,
+      resolvers: resolvers ??
+          [
+            JioSaavnAudioStreamResolver(
+              dataSource: jioSaavn ?? JioSaavnDataSourceImpl(),
+            ),
+            YouTubeExplodeAudioStreamResolver(dataSource: datasource),
+            InnerTubeStreamResolver(),
+            PipedAudioStreamResolver(healthService: resolvedHealth),
+            InvidiousAudioStreamResolver(healthService: resolvedHealth),
+          ],
+    );
+  }
+
+  String _flightKey(String videoId, AudioQuality quality) =>
+      '${videoId}_${quality.name}';
+
+  bool _isUsableStream(StreamInfo? stream) {
+    if (stream == null || stream.url.trim().isEmpty) return false;
+    if (!isSafePublicHttpsUrl(stream.url)) return false;
+    if (StreamCacheService.isUrlExpired(
+      stream.url,
+      safetyBuffer: const Duration(seconds: 30),
+    )) {
+      return false;
+    }
+    return true;
+  }
 
   List<AudioStreamResolver> get resolvers => List.unmodifiable(_resolvers);
 
@@ -146,10 +193,16 @@ class StreamLoaderService {
   void markResolverFailedForPlayback(String videoId, String? streamProvenance) {
     final resolverName = resolverNameForProvenance(streamProvenance);
     if (resolverName == null || resolverName.isEmpty) return;
-    (_excludedResolversBySong[videoId] ??= <String>{}).add(resolverName);
+    final set = _excludedResolversBySong.remove(videoId) ?? <String>{};
+    set.add(resolverName);
+    while (_excludedResolversBySong.length >= _maxExcludedSongs &&
+        _excludedResolversBySong.isNotEmpty) {
+      _excludedResolversBySong.remove(_excludedResolversBySong.keys.first);
+    }
+    _excludedResolversBySong[videoId] = set;
     _recordSourceFailure(_mapResolverToSource(resolverName));
     invalidateCache(videoId);
-    debugPrint(
+    logDebug(
       'StreamLoader: Excluded resolver "$resolverName" for $videoId after playback failure',
     );
   }
@@ -230,33 +283,33 @@ class StreamLoaderService {
       final cached = _cache.getCached(videoId, preferredQuality);
       if (cached != null && isAllowedCached(cached)) {
         overallStopwatch.stop();
-        debugPrint(
+        logDebug(
           'StreamLoader: Cache HIT for ${song.title} '
           '(${overallStopwatch.elapsedMilliseconds}ms)',
         );
         return cached;
       }
     }
-    debugPrint('StreamLoader: Cache MISS for ${song.title}');
+    logDebug('StreamLoader: Cache MISS for ${song.title}');
+
+    final flightKey = _flightKey(videoId, preferredQuality);
 
     // Check if already prefetching - wait for that instead of starting new fetch
-    final existingPrefetch = _prefetchQueue[videoId];
+    final existingPrefetch = _prefetchQueue[flightKey];
     if (existingPrefetch != null && preferredResolverName == null) {
-      debugPrint('StreamLoader: Waiting for prefetch result for ${song.title}');
+      logDebug('StreamLoader: Waiting for prefetch result for ${song.title}');
+      final genBefore = _invalidationGen[videoId] ?? 0;
       try {
         final result = await existingPrefetch;
         if (result != null && isAllowedCached(result)) {
-          // The stream may have been invalidated (e.g. a 403 expiry recovery)
-          // while the prefetch was in flight; serving that result here would
-          // hand back exactly the stale URL the invalidation tried to drop.
-          if (_invalidatedVideoIds.contains(videoId)) {
-            debugPrint(
+          if ((_invalidationGen[videoId] ?? 0) != genBefore) {
+            logDebug(
               'StreamLoader: Prefetch result for ${song.title} was '
               'invalidated while waiting; fetching fresh',
             );
           } else {
             overallStopwatch.stop();
-            debugPrint(
+            logDebug(
               'StreamLoader: Using prefetched stream for ${song.title} '
               '(${overallStopwatch.elapsedMilliseconds}ms)',
             );
@@ -264,16 +317,34 @@ class StreamLoaderService {
           }
         }
       } catch (e) {
-        debugPrint('StreamLoader: Prefetch failed, fetching fresh: $e');
+        logDebug('StreamLoader: Prefetch failed, fetching fresh: $e');
+      }
+    }
+
+    final canCoalesce =
+        preferredResolverName == null &&
+        (explicitExcludedResolvers == null || explicitExcludedResolvers.isEmpty);
+
+    if (canCoalesce) {
+      final existingLoad = _inflightLoads[flightKey];
+      if (existingLoad != null) {
+        final genBefore = _invalidationGen[videoId] ?? 0;
+        final coalesced = await existingLoad;
+        if ((_invalidationGen[videoId] ?? 0) == genBefore &&
+            isAllowedCached(coalesced) &&
+            _isUsableStream(coalesced)) {
+          return coalesced;
+        }
       }
     }
 
     // Fetch with bounded overall resolution budget
-    debugPrint(
+    logDebug(
       'StreamLoader: Loading stream for ${song.title} '
       '(preferred: $preferredResolverName, excluded: $excluded)',
     );
-    final streamInfo = await _fetchOptimized(
+    final loadGen = _invalidationGen[videoId] ?? 0;
+    final fetchFuture = _fetchOptimized(
       song,
       preferredQuality,
       preferredResolverName: preferredResolverName,
@@ -284,11 +355,26 @@ class StreamLoaderService {
           throw TimeoutException('Overall stream resolution budget (22s) exceeded for $videoId'),
     );
 
-    // Cache the result
-    _cache.cache(videoId, streamInfo, quality: preferredQuality);
+    if (canCoalesce) {
+      _inflightLoads[flightKey] = fetchFuture;
+    }
+
+    late final StreamInfo streamInfo;
+    try {
+      streamInfo = await fetchFuture;
+    } finally {
+      if (canCoalesce && identical(_inflightLoads[flightKey], fetchFuture)) {
+        _inflightLoads.remove(flightKey);
+      }
+    }
+
+    // Cache the result only if not invalidated while in flight
+    if ((_invalidationGen[videoId] ?? 0) == loadGen) {
+      _cache.cache(videoId, streamInfo, quality: preferredQuality);
+    }
 
     overallStopwatch.stop();
-    debugPrint(
+    logDebug(
       'StreamLoader: Stream resolved for ${song.title} '
       'in ${overallStopwatch.elapsedMilliseconds}ms',
     );
@@ -341,7 +427,7 @@ class StreamLoaderService {
         if (!resolver.isAvailable) continue;
         final source = _mapResolverToSource(resolver.resolverName);
         if (_isCircuitOpen(source)) {
-          debugPrint('StreamLoader: ${resolver.resolverName} circuit is OPEN; skipping.');
+          logDebug('StreamLoader: ${resolver.resolverName} circuit is OPEN; skipping.');
           continue;
         }
         eligible.add(resolver);
@@ -358,15 +444,15 @@ class StreamLoaderService {
       final isExplicitUserChoice = resolver.resolverName == preferredResolverName;
 
       if (!isExplicitUserChoice && _isCircuitOpen(source)) {
-        debugPrint('StreamLoader: ${resolver.resolverName} circuit is OPEN; skipping.');
+        logDebug('StreamLoader: ${resolver.resolverName} circuit is OPEN; skipping.');
         continue;
       }
 
-      debugPrint('StreamLoader: Trying ${resolver.resolverName} resolver...');
+      logDebug('StreamLoader: Trying ${resolver.resolverName} resolver...');
       final stream = await _attemptResolver(resolver, song, preferredQuality);
 
       if (stream != null) {
-        debugPrint(
+        logDebug(
           'StreamLoader: ${resolver.resolverName} succeeded in ${stopwatch.elapsedMilliseconds}ms',
         );
         _recordSourceSuccess(source);
@@ -398,37 +484,31 @@ class StreamLoaderService {
     AudioQuality preferredQuality,
   ) async {
     try {
-      return await resolver
+      final stream = await resolver
           .resolveStream(song, preferredQuality: preferredQuality)
           .timeout(_streamFetchTimeout);
+      if (stream != null && !_isUsableStream(stream)) {
+        logDebug(
+          'StreamLoader: ${resolver.resolverName} returned unsafe or expired URL; rejecting',
+        );
+        return null;
+      }
+      return stream;
     } catch (e) {
       if (e is GeoRestrictionException) {
-        debugPrint('StreamLoader: ${resolver.resolverName} hit geo-restriction: $e');
+        logDebug('StreamLoader: ${resolver.resolverName} hit geo-restriction: $e');
         // A resolver that loses a race can fail after dispose().
         if (!_geoRestrictionController.isClosed) {
           _geoRestrictionController.add(e);
         }
       }
-      debugPrint('StreamLoader: ${resolver.resolverName} failed or timed out: $e');
+      logDebug('StreamLoader: ${resolver.resolverName} failed or timed out: $e');
       return null;
     }
   }
 
   /// Starts [candidates] in priority order, staggered by [_hedgeDelay], and
   /// completes with the first stream any of them resolves.
-  ///
-  /// The best-ranked resolver runs alone for [_hedgeDelay]. If it has neither
-  /// answered nor failed by then, the next one is started alongside it, and so
-  /// on down the list. A resolver that fails or finds no match starts the next
-  /// one immediately. A healthy primary therefore behaves exactly like a
-  /// sequential loop (the others are never contacted), while a slow or hung one
-  /// no longer costs its full timeout before the fallback even begins.
-  ///
-  /// Resolvers that lose the race keep running until they finish or time out.
-  /// Their streams are discarded, but their outcomes still feed the circuit
-  /// breakers: a primary that is persistently too slow to win must still get
-  /// its circuit opened, otherwise every track would keep paying the hedge
-  /// delay for it.
   Future<StreamInfo> _raceResolvers(
     Song song,
     AudioQuality preferredQuality,
@@ -437,8 +517,20 @@ class StreamLoaderService {
   ) {
     final completer = Completer<StreamInfo>();
     Timer? hedgeTimer;
+    Timer? budgetTimer;
     var launched = 0;
     var failures = 0;
+
+    budgetTimer = Timer(_overallResolutionBudget, () {
+      hedgeTimer?.cancel();
+      if (!completer.isCompleted) {
+        completer.completeError(
+          TimeoutException(
+            'Overall stream resolution budget (22s) exceeded for ${song.playableId}',
+          ),
+        );
+      }
+    });
 
     void launchNext() {
       if (completer.isCompleted || launched >= candidates.length) return;
@@ -446,44 +538,48 @@ class StreamLoaderService {
 
       final resolver = candidates[launched++];
       final source = _mapResolverToSource(resolver.resolverName);
-      debugPrint('StreamLoader: Trying ${resolver.resolverName} resolver...');
+      logDebug('StreamLoader: Trying ${resolver.resolverName} resolver...');
 
-      _attemptResolver(resolver, song, preferredQuality).then((stream) {
-        // Health tracking covers every resolver, winner or not.
-        if (stream != null) {
-          _recordSourceSuccess(source);
-        } else {
-          _recordSourceFailure(source);
-        }
-        if (completer.isCompleted) return; // another resolver already won
+      unawaited(
+        _attemptResolver(resolver, song, preferredQuality).then((stream) {
+          // Health tracking covers every resolver, winner or not.
+          if (stream != null) {
+            _recordSourceSuccess(source);
+          } else {
+            _recordSourceFailure(source);
+          }
+          if (completer.isCompleted) return; // another resolver already won
 
-        if (stream != null) {
-          hedgeTimer?.cancel();
-          debugPrint(
-            'StreamLoader: ${resolver.resolverName} succeeded in ${stopwatch.elapsedMilliseconds}ms',
-          );
-          _recordAttempt(
-            _FetchResult(
-              source: source,
-              streamInfo: stream,
-              error: null,
-              fetchTime: stopwatch.elapsed,
-            ),
-          );
-          completer.complete(stream);
-          return;
-        }
+          if (stream != null) {
+            hedgeTimer?.cancel();
+            budgetTimer?.cancel();
+            logDebug(
+              'StreamLoader: ${resolver.resolverName} succeeded in ${stopwatch.elapsedMilliseconds}ms',
+            );
+            _recordAttempt(
+              _FetchResult(
+                source: source,
+                streamInfo: stream,
+                error: null,
+                fetchTime: stopwatch.elapsed,
+              ),
+            );
+            completer.complete(stream);
+            return;
+          }
 
-        failures++;
-        if (launched < candidates.length) {
-          launchNext(); // fail over right away instead of waiting for the hedge
-        } else if (failures >= candidates.length) {
-          hedgeTimer?.cancel();
-          completer.completeError(
-            Exception('All stream sources failed to fetch ${song.playableId}'),
-          );
-        }
-      });
+          failures++;
+          if (launched < candidates.length) {
+            launchNext(); // fail over right away instead of waiting for the hedge
+          } else if (failures >= candidates.length) {
+            hedgeTimer?.cancel();
+            budgetTimer?.cancel();
+            completer.completeError(
+              Exception('All stream sources failed to fetch ${song.playableId}'),
+            );
+          }
+        }),
+      );
 
       if (launched < candidates.length) {
         hedgeTimer = Timer(_hedgeDelay, launchNext);
@@ -516,38 +612,43 @@ class StreamLoaderService {
     Song song, {
     AudioQuality preferredQuality = AudioQuality.high,
   }) {
-    final videoId = song.playableId; // Use playableId (youtubeId ?? id)
-    _invalidatedVideoIds.remove(videoId);
+    final videoId = song.playableId;
+    final flightKey = _flightKey(videoId, preferredQuality);
 
     // Skip if already cached or prefetching
     if (_cache.isCached(videoId, preferredQuality) ||
-        _prefetchQueue.containsKey(videoId)) {
-      debugPrint(
+        _prefetchQueue.containsKey(flightKey)) {
+      logDebug(
         'StreamLoader: Skip prefetch for ${song.title} (already cached/queued)',
       );
       return;
     }
 
-    debugPrint('StreamLoader: Prefetching ${song.title}');
-    _prefetchQueue[videoId] = _fetchOptimized(song, preferredQuality)
+    final gen = _invalidationGen[videoId] ?? 0;
+    logDebug('StreamLoader: Prefetching ${song.title}');
+    late final Future<StreamInfo?> prefetchFuture;
+    prefetchFuture = _fetchOptimized(song, preferredQuality)
         .then<StreamInfo?>((streamInfo) {
-          if (!_invalidatedVideoIds.contains(videoId)) {
+          if ((_invalidationGen[videoId] ?? 0) == gen) {
             _cache.cache(videoId, streamInfo, quality: preferredQuality);
-            debugPrint('StreamLoader: Prefetch complete for ${song.title}');
+            logDebug('StreamLoader: Prefetch complete for ${song.title}');
           } else {
-            debugPrint(
+            logDebug(
               'StreamLoader: Discarding late prefetch for invalidated $videoId',
             );
           }
           return streamInfo;
         })
         .catchError((error) {
-          debugPrint('StreamLoader: Prefetch failed for ${song.title}: $error');
+          logDebug('StreamLoader: Prefetch failed for ${song.title}: $error');
           return null as StreamInfo?;
         })
         .whenComplete(() {
-          _prefetchQueue.remove(videoId);
+          if (identical(_prefetchQueue[flightKey], prefetchFuture)) {
+            _prefetchQueue.remove(flightKey);
+          }
         });
+    _prefetchQueue[flightKey] = prefetchFuture;
   }
 
   /// Check if cached stream for [song] is fresh (both TTL and URL expiry).
@@ -558,10 +659,19 @@ class StreamLoaderService {
 
   /// Invalidate cached stream for a song
   void invalidateCache(String videoId) {
-    _invalidatedVideoIds.add(videoId);
+    final nextGen = (_invalidationGen[videoId] ?? 0) + 1;
+    _invalidationGen.remove(videoId);
+    while (_invalidationGen.length >= _maxInvalidationEntries &&
+        _invalidationGen.isNotEmpty) {
+      _invalidationGen.remove(_invalidationGen.keys.first);
+    }
+    _invalidationGen[videoId] = nextGen;
+
     _cache.invalidate(videoId);
-    _prefetchQueue.remove(videoId);
-    debugPrint('StreamLoader: Invalidated cache and prefetch for $videoId');
+    final prefix = '${videoId}_';
+    _prefetchQueue.removeWhere((k, _) => k == videoId || k.startsWith(prefix));
+    _inflightLoads.removeWhere((k, _) => k == videoId || k.startsWith(prefix));
+    logDebug('StreamLoader: Invalidated cache and prefetch for $videoId');
   }
 
 
@@ -645,7 +755,7 @@ class StreamLoaderService {
           .timeout(_streamFetchTimeout);
       stopwatch.stop();
 
-      if (stream != null) {
+      if (stream != null && _isUsableStream(stream)) {
         _recordSourceSuccess(source);
         _recordAttempt(
           _FetchResult(
@@ -655,24 +765,24 @@ class StreamLoaderService {
             fetchTime: stopwatch.elapsed,
           ),
         );
+        return stream;
       } else {
         _recordSourceFailure(source);
+        return null;
       }
-      return stream;
     } catch (e) {
-      if (e is GeoRestrictionException) {
+      if (e is GeoRestrictionException && !_geoRestrictionController.isClosed) {
         _geoRestrictionController.add(e);
       }
       _recordSourceFailure(source);
-      debugPrint('StreamLoader: Candidate resolution for $resolverName failed: $e');
+      logDebug('StreamLoader: Candidate resolution for $resolverName failed: $e');
       return null;
     }
   }
 
   /// Returns current diagnostics and health metrics for each registered audio provider.
   Map<String, ProviderHealthStatus> getProviderHealthSummary() {
-    final healthService = InstanceHealthService();
-    final instanceStats = healthService.getStats();
+    final instanceStats = _healthService.getStats();
     final latencies = instanceStats['latencies'] as Map<String, int>? ?? {};
     final summary = <String, ProviderHealthStatus>{};
 
@@ -705,11 +815,11 @@ class StreamLoaderService {
           break;
         case 'piped':
           displayName = 'Piped Audio Proxy Pool';
-          isQuarantined = !healthService.hasHealthyPipedApi;
+          isQuarantined = !_healthService.hasHealthyPipedApi;
           break;
         case 'invidious':
           displayName = 'Invidious Instance Network';
-          isQuarantined = !healthService.hasHealthyInvidious;
+          isQuarantined = !_healthService.hasHealthyInvidious;
           break;
         default:
           displayName = name;
@@ -738,6 +848,10 @@ class StreamLoaderService {
   }
 
   void dispose() {
-    _geoRestrictionController.close();
+    _prefetchQueue.clear();
+    _inflightLoads.clear();
+    if (!_geoRestrictionController.isClosed) {
+      unawaited(_geoRestrictionController.close());
+    }
   }
 }
