@@ -186,18 +186,22 @@ class PlayerState extends Equatable {
 
   /// Progress as percentage (0.0 to 1.0)
   double get progress {
-    if (duration.inMilliseconds == 0) return 0.0;
-    return position.inMilliseconds / duration.inMilliseconds;
+    if (duration.inMilliseconds <= 0) return 0.0;
+    return (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
   }
 
   /// Buffered progress as percentage (0.0 to 1.0)
   double get bufferedProgress {
-    if (duration.inMilliseconds == 0) return 0.0;
-    return bufferedPosition.inMilliseconds / duration.inMilliseconds;
+    if (duration.inMilliseconds <= 0) return 0.0;
+    return (bufferedPosition.inMilliseconds / duration.inMilliseconds)
+        .clamp(0.0, 1.0);
   }
 
   /// Remaining time
-  Duration get remaining => duration - position;
+  Duration get remaining {
+    final diff = duration - position;
+    return diff.isNegative ? Duration.zero : diff;
+  }
 
   /// Formatted position string (MM:SS)
   String get positionFormatted => _formatDuration(position);
@@ -209,8 +213,9 @@ class PlayerState extends Equatable {
   String get remainingFormatted => _formatDuration(remaining);
 
   String _formatDuration(Duration d) {
-    final minutes = d.inMinutes;
-    final seconds = d.inSeconds % 60;
+    final safe = d.isNegative ? Duration.zero : d;
+    final minutes = safe.inMinutes;
+    final seconds = safe.inSeconds % 60;
     return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
   }
 
@@ -222,6 +227,7 @@ class PlayerState extends Equatable {
       case 'jiosaavn_matched':
         return 'JioSaavn';
       case 'youtube_explode':
+      case 'innertube':
         return 'YouTube';
       case 'piped_proxy':
         return 'Piped';

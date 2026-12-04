@@ -14,7 +14,7 @@ mixin SleepTimerMixin {
   /// Start a sleep timer with optional gradual volume fade (bedtime mode).
   void startSleepTimer(
     Duration duration, {
-    required VoidCallback onElapsed,
+    required FutureOr<void> Function() onElapsed,
     bool bedtimeMode = false,
     Duration fadeDuration = const Duration(seconds: 60),
     void Function(double factor)? onVolumeFade,
@@ -38,14 +38,14 @@ mixin SleepTimerMixin {
       }
     }
 
-    _sleepTimer = Timer(duration, () {
+    _sleepTimer = Timer(duration, () async {
       _sleepTimer = null;
       _fadeDelayTimer?.cancel();
       _fadeDelayTimer = null;
       _fadeTimer?.cancel();
       _fadeTimer = null;
       // Pause playback BEFORE restoring pre-fade volume to avoid a bedtime volume spike
-      onElapsed();
+      await onElapsed();
       onRestoreVolume?.call();
     });
   }

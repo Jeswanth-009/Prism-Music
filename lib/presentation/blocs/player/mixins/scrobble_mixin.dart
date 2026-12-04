@@ -9,9 +9,9 @@ import '../../../../domain/repositories/repositories.dart';
 /// Mixin encapsulating Last.fm now playing, scrobbling, and history persistence.
 mixin ScrobbleMixin {
   LastFmService? _lastFmServiceOverride;
-  LastFmService get _lastFmService =>
+  LastFmService? get _lastFmService =>
       _lastFmServiceOverride ??
-      (getIt.isRegistered<LastFmService>() ? getIt<LastFmService>() : LastFmService());
+      (getIt.isRegistered<LastFmService>() ? getIt<LastFmService>() : null);
 
   bool _hasScrobbled = false;
   bool _hasUpdatedNowPlaying = false;
@@ -33,14 +33,18 @@ mixin ScrobbleMixin {
 
   /// Update Now Playing status on Last.fm once per track if authenticated.
   Future<void> updateNowPlaying(Song song) async {
-    if (!_hasUpdatedNowPlaying && _lastFmService.isAuthenticated) {
-      _hasUpdatedNowPlaying = true;
-      await _lastFmService.updateNowPlaying(
+    final service = _lastFmService;
+    if (_hasUpdatedNowPlaying || service == null || !service.isAuthenticated) {
+      return;
+    }
+    _hasUpdatedNowPlaying = true;
+    try {
+      await service.updateNowPlaying(
         track: song.title,
         artist: song.artist,
         album: song.album ?? '',
       );
-    }
+    } catch (_) {}
   }
 
   /// Submit scrobble to Last.fm once track exceeds 4 minutes or 50% completion.
@@ -49,7 +53,8 @@ mixin ScrobbleMixin {
     Duration position,
     Duration duration,
   ) async {
-    if (_hasScrobbled || !_lastFmService.isAuthenticated) return;
+    final service = _lastFmService;
+    if (_hasScrobbled || service == null || !service.isAuthenticated) return;
 
     final shouldScrobble = position.inSeconds > 240 ||
         (duration.inSeconds > 0 &&
@@ -57,11 +62,13 @@ mixin ScrobbleMixin {
 
     if (shouldScrobble) {
       _hasScrobbled = true;
-      await _lastFmService.scrobble(
-        track: song.title,
-        artist: song.artist,
-        album: song.album ?? '',
-      );
+      try {
+        await service.scrobble(
+          track: song.title,
+          artist: song.artist,
+          album: song.album ?? '',
+        );
+      } catch (_) {}
     }
   }
 
