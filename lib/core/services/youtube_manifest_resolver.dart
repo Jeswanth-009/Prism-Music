@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
+import '../utils/logger.dart';
 
 /// Shared helper that resolves YouTube audio stream manifests using a multi-client fallback chain.
 ///
@@ -72,54 +72,72 @@ class YouTubeManifestResolver {
 
     final completer = Completer<yt.StreamManifest>();
     Timer? staggerTimer;
+    Timer? totalBudgetTimer;
     var launched = 0;
     var completedAttempts = 0;
     Object? lastError;
+
+    totalBudgetTimer = Timer(const Duration(seconds: 10), () {
+      staggerTimer?.cancel();
+      if (!completer.isCompleted) {
+        completer.completeError(
+          lastError ??
+              TimeoutException(
+                'YouTubeManifestResolver total budget (10s) exceeded for $videoId',
+              ),
+        );
+      }
+    });
 
     void launchNext() {
       if (completer.isCompleted || launched >= clientsToTry.length) return;
       staggerTimer?.cancel();
 
       final candidate = clientsToTry[launched++];
-      ytExplode.videos.streamsClient
-          .getManifest(
-            videoId,
-            ytClients: [candidate.client],
-            requireWatchPage: false,
-          )
-          .timeout(candidate.timeout)
-          .then((manifest) {
-        completedAttempts++;
-        if (completer.isCompleted) return;
-        if (manifest.audioOnly.isNotEmpty) {
-          staggerTimer?.cancel();
-          completer.complete(manifest);
-          return;
-        }
-        lastError = Exception('${candidate.name} returned empty audioOnly streams');
-        _reportFailure(candidate.name, lastError!, onClientFailure);
-        if (launched < clientsToTry.length) {
-          launchNext();
-        } else if (completedAttempts >= clientsToTry.length) {
-          staggerTimer?.cancel();
-          completer.completeError(
-            lastError ?? Exception('All YouTube API clients failed for video: $videoId'),
-          );
-        }
-      }).catchError((Object e) {
-        completedAttempts++;
-        lastError = e;
-        if (completer.isCompleted) return;
-        _reportFailure(candidate.name, e, onClientFailure);
-        if (launched < clientsToTry.length) {
-          launchNext();
-        } else if (completedAttempts >= clientsToTry.length) {
-          staggerTimer?.cancel();
-          completer.completeError(
-            lastError ?? Exception('All YouTube API clients failed for video: $videoId'),
-          );
-        }
-      });
+      unawaited(
+        ytExplode.videos.streamsClient
+            .getManifest(
+              videoId,
+              ytClients: [candidate.client],
+              requireWatchPage: false,
+            )
+            .timeout(candidate.timeout)
+            .then((manifest) {
+          completedAttempts++;
+          if (completer.isCompleted) return;
+          if (manifest.audioOnly.isNotEmpty) {
+            staggerTimer?.cancel();
+            totalBudgetTimer?.cancel();
+            completer.complete(manifest);
+            return;
+          }
+          lastError = Exception('${candidate.name} returned empty audioOnly streams');
+          _reportFailure(candidate.name, lastError!, onClientFailure);
+          if (launched < clientsToTry.length) {
+            launchNext();
+          } else if (completedAttempts >= clientsToTry.length) {
+            staggerTimer?.cancel();
+            totalBudgetTimer?.cancel();
+            completer.completeError(
+              lastError ?? Exception('All YouTube API clients failed for video: $videoId'),
+            );
+          }
+        }).catchError((Object e) {
+          completedAttempts++;
+          lastError = e;
+          if (completer.isCompleted) return;
+          _reportFailure(candidate.name, e, onClientFailure);
+          if (launched < clientsToTry.length) {
+            launchNext();
+          } else if (completedAttempts >= clientsToTry.length) {
+            staggerTimer?.cancel();
+            totalBudgetTimer?.cancel();
+            completer.completeError(
+              lastError ?? Exception('All YouTube API clients failed for video: $videoId'),
+            );
+          }
+        }),
+      );
 
       if (launched < clientsToTry.length) {
         staggerTimer = Timer(staggerDelay, launchNext);
@@ -138,7 +156,7 @@ class YouTubeManifestResolver {
     if (onClientFailure != null) {
       onClientFailure(clientName, error);
     } else {
-      debugPrint('YouTubeManifestResolver: $clientName client failed ($error), falling back...');
+      logDebug('YouTubeManifestResolver: $clientName client failed ($error), falling back...');
     }
   }
 }

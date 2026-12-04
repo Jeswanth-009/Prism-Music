@@ -1,9 +1,26 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../../utils/link_validation.dart';
 
 /// Client persona context for InnerTube player requests.
 enum InnerTubeClientContext {
+  androidVr(
+    clientId: 28,
+    clientName: 'ANDROID_VR',
+    clientVersion: '1.61.48',
+    userAgent:
+        'com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip',
+    isMobile: true,
+    extraClientFields: {
+      'deviceMake': 'Oculus',
+      'deviceModel': 'Quest 3',
+      'osName': 'Android',
+      'osVersion': '12L',
+      'androidSdkVersion': 32,
+    },
+  ),
   android(
+    clientId: 3,
     clientName: 'ANDROID',
     clientVersion: '20.10.38',
     userAgent:
@@ -14,6 +31,7 @@ enum InnerTubeClientContext {
     },
   ),
   ios(
+    clientId: 5,
     clientName: 'IOS',
     clientVersion: '20.10.4',
     userAgent:
@@ -27,22 +45,26 @@ enum InnerTubeClientContext {
     },
   ),
   webRemix(
+    clientId: 67,
     clientName: 'WEB_REMIX',
-    clientVersion: '1.20240101.01.00',
+    clientVersion: '1.20260101.01.00',
     userAgent:
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
   ),
   visionOS(
+    clientId: 5,
     clientName: 'APPLE_VISION_PRO',
     clientVersion: '1.0.0',
     userAgent: 'Mozilla/5.0 (VisionOS; Mobile/21N307) AppleWebKit/605.1.15',
   ),
   tvSamsung(
+    clientId: 7,
     clientName: 'TV_SAMSUNG',
     clientVersion: '2.1.2',
     userAgent: 'Mozilla/5.0 (SMART-TV; Linux; Tizen 5.0) AppleWebKit/538.1',
   );
 
+  final int clientId;
   final String clientName;
   final String clientVersion;
   final String userAgent;
@@ -50,6 +72,7 @@ enum InnerTubeClientContext {
   final Map<String, Object> extraClientFields;
 
   const InnerTubeClientContext({
+    required this.clientId,
     required this.clientName,
     required this.clientVersion,
     required this.userAgent,
@@ -96,15 +119,29 @@ class InnerTubeClient {
       'https://www.youtube.com/youtubei/v1/player';
 
   final http.Client _httpClient;
+  final bool _ownsClient;
 
   InnerTubeClient({http.Client? httpClient})
-      : _httpClient = httpClient ?? http.Client();
+      : _httpClient = httpClient ?? http.Client(),
+        _ownsClient = httpClient == null;
+
+  void dispose() {
+    if (_ownsClient) {
+      _httpClient.close();
+    }
+  }
 
   /// Requests playback stream formats for a video ID using specified [context].
   Future<List<InnerTubeAudioFormat>> fetchAudioFormats(
     String videoId, {
     InnerTubeClientContext context = InnerTubeClientContext.android,
+    Duration timeout = const Duration(milliseconds: 3500),
   }) async {
+    final cleanId = videoId.trim();
+    if (cleanId.isEmpty || cleanId.contains(RegExp(r'[\s/?#\\]'))) {
+      return const [];
+    }
+
     final payload = <String, dynamic>{
       'context': {
         'client': {
@@ -115,7 +152,7 @@ class InnerTubeClient {
           ...context.extraClientFields,
         },
       },
-      'videoId': videoId,
+      'videoId': cleanId,
       'contentCheckOk': true,
       'racyCheckOk': true,
       if (!context.isMobile)
@@ -131,6 +168,8 @@ class InnerTubeClient {
     final headers = <String, String>{
       'Content-Type': 'application/json',
       'User-Agent': context.userAgent,
+      'X-YouTube-Client-Name': '${context.clientId}',
+      'X-YouTube-Client-Version': context.clientVersion,
       if (!context.isMobile) ...{
         'Origin': 'https://www.youtube.com',
         'Referer': 'https://www.youtube.com/',
@@ -143,7 +182,7 @@ class InnerTubeClient {
           headers: headers,
           body: json.encode(payload),
         )
-        .timeout(const Duration(seconds: 6));
+        .timeout(timeout);
 
     if (response.statusCode != 200) {
       throw Exception(
@@ -151,18 +190,22 @@ class InnerTubeClient {
       );
     }
 
-    final data = json.decode(response.body) as Map<String, dynamic>;
-    final streamingData = data['streamingData'] as Map<String, dynamic>?;
-    if (streamingData == null) {
-      final playability = data['playabilityStatus'] as Map<String, dynamic>?;
-      final status = playability?['status']?.toString();
-      final reason = playability?['reason']?.toString();
+    final decoded = json.decode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('InnerTube returned unexpected payload type');
+    }
+    final streamingData = decoded['streamingData'];
+    if (streamingData is! Map<String, dynamic>) {
+      final playability = decoded['playabilityStatus'];
+      final status = playability is Map ? playability['status']?.toString() : null;
+      final reason = playability is Map ? playability['reason']?.toString() : null;
       throw Exception('InnerTube streamingData unavailable: $status ($reason)');
     }
 
     final adaptiveFormats =
-        (streamingData['adaptiveFormats'] as List?)?.cast<Map<String, dynamic>>() ??
-            [];
+        (streamingData['adaptiveFormats'] as List?)
+            ?.whereType<Map<String, dynamic>>() ??
+        const <Map<String, dynamic>>[];
 
     final results = <InnerTubeAudioFormat>[];
     for (final fmt in adaptiveFormats) {
@@ -170,18 +213,17 @@ class InnerTubeClient {
       if (!mime.startsWith('audio/')) continue;
 
       final url = fmt['url']?.toString();
-      if (url == null || url.isEmpty) {
-        // Formats requiring JS signature deciphering are skipped in raw TV context
-        // in favor of direct stream formats
+      if (url == null || url.isEmpty || !isSafePublicHttpsUrl(url)) {
+        // Formats requiring JS signature deciphering or unsafe URLs are skipped.
         continue;
       }
 
-      final itag = fmt['itag'] as int? ?? 0;
-      final bitrate = fmt['bitrate'] as int? ?? 0;
+      final itag = (fmt['itag'] as num?)?.toInt() ?? 0;
+      final bitrate = (fmt['bitrate'] as num?)?.toInt() ?? 0;
       final contentLength = int.tryParse(fmt['contentLength']?.toString() ?? '');
       final audioQuality = fmt['audioQuality']?.toString();
       final sampleRate = int.tryParse(fmt['audioSampleRate']?.toString() ?? '');
-      final channels = fmt['audioChannels'] as int?;
+      final channels = (fmt['audioChannels'] as num?)?.toInt();
 
       results.add(
         InnerTubeAudioFormat(

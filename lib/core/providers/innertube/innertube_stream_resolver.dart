@@ -1,21 +1,25 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import '../../../domain/entities/song.dart';
 import '../../../domain/entities/stream_info.dart';
 import '../../error/exceptions.dart';
 import '../../services/stream_cache_service.dart';
+import '../../utils/logger.dart';
 import '../audio_stream_resolver.dart';
 import 'innertube_client.dart';
 import 'network_resolver_memory.dart';
 
-/// Audio stream resolver using InnerTube client context ladder (Android / iOS / Web Remix)
-/// with fallback to secondary resolvers and network memory tracking.
+/// Audio stream resolver using InnerTube client context ladder
+/// (Android VR / Android / iOS / Web Remix) with fallback to secondary resolvers.
 class InnerTubeStreamResolver implements AudioStreamResolver {
   static const List<InnerTubeClientContext> defaultContexts = [
+    InnerTubeClientContext.androidVr,
     InnerTubeClientContext.android,
     InnerTubeClientContext.ios,
     InnerTubeClientContext.webRemix,
   ];
+
+  static const Duration _perContextTimeout = Duration(milliseconds: 2800);
+  static const Duration _ladderBudget = Duration(seconds: 8);
 
   final InnerTubeClient _client;
   final NetworkResolverMemory _memory;
@@ -43,19 +47,32 @@ class InnerTubeStreamResolver implements AudioStreamResolver {
     Song song, {
     AudioQuality preferredQuality = AudioQuality.high,
   }) async {
+    if (song.source == MusicSource.jiosaavn &&
+        (song.youtubeId == null || song.youtubeId!.isEmpty)) {
+      return null;
+    }
+
     final videoId = song.playableId;
     final stopwatch = Stopwatch()..start();
     bool sawGeoRestriction = false;
     String? geoReason;
 
     for (final ctx in _contexts) {
+      if (stopwatch.elapsed >= _ladderBudget) {
+        logDebug(
+          'InnerTubeStreamResolver: Ladder budget reached (${stopwatch.elapsedMilliseconds}ms); stopping context loop',
+        );
+        break;
+      }
+
       try {
-        final formats = await _client.fetchAudioFormats(videoId, context: ctx);
+        final formats = await _client.fetchAudioFormats(
+          videoId,
+          context: ctx,
+          timeout: _perContextTimeout,
+        );
         if (formats.isNotEmpty) {
-          // Select format matching quality
-          final selected = preferredQuality == AudioQuality.low
-              ? formats.last
-              : formats.first;
+          final selected = _selectFormatForQuality(formats, preferredQuality);
 
           stopwatch.stop();
           unawaited(
@@ -96,7 +113,7 @@ class InnerTubeStreamResolver implements AudioStreamResolver {
           sawGeoRestriction = true;
           geoReason = e.toString();
         }
-        debugPrint(
+        logDebug(
           'InnerTubeStreamResolver: Context ${ctx.name} failed for $videoId: $e',
         );
       }
@@ -122,7 +139,7 @@ class InnerTubeStreamResolver implements AudioStreamResolver {
           return fallbackStream;
         }
       } catch (e) {
-        debugPrint(
+        logDebug(
           'InnerTubeStreamResolver: Fallback ${_fallbackResolver.resolverName} failed: $e',
         );
       }
@@ -147,5 +164,22 @@ class InnerTubeStreamResolver implements AudioStreamResolver {
     }
 
     return null;
+  }
+
+  InnerTubeAudioFormat _selectFormatForQuality(
+    List<InnerTubeAudioFormat> formats,
+    AudioQuality preferredQuality,
+  ) {
+    // formats is sorted descending by bitrate
+    switch (preferredQuality) {
+      case AudioQuality.low:
+        return formats.last;
+      case AudioQuality.medium:
+        return formats.reduce((a, b) =>
+            (a.bitrateKbps - 128).abs() <= (b.bitrateKbps - 128).abs() ? a : b);
+      case AudioQuality.high:
+      case AudioQuality.ultra:
+        return formats.first;
+    }
   }
 }
