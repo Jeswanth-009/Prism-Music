@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show File;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -16,8 +15,6 @@ import '../../../core/services/download_service.dart';
 import '../../../core/services/offline_mode_service.dart';
 import '../../../core/services/permission_service.dart';
 import '../../../core/services/settings_service.dart';
-import '../../../core/services/widget_service.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import '../../../core/services/artwork_prefetch_service.dart';
 import '../../../core/services/verified_recording_verifier.dart';
 import '../../../core/services/queue_persistence_service.dart';
@@ -33,6 +30,9 @@ import 'mixins/scrobble_mixin.dart';
 import 'mixins/sleep_timer_mixin.dart';
 import 'controllers/playback_progress_controller.dart';
 import 'controllers/player_queue_controller.dart';
+import 'controllers/player_recovery_controller.dart';
+import 'controllers/player_recommendation_controller.dart';
+import 'controllers/player_widget_sync_controller.dart';
 
 
 /// BLoC for managing audio player state
@@ -50,6 +50,10 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   final PlaybackProgressController _progressController =
       PlaybackProgressController();
   final PlayerQueueController _queueController = const PlayerQueueController();
+  final PlayerWidgetSyncController _widgetSyncController =
+      PlayerWidgetSyncController();
+  late final PlayerRecoveryController _recoveryController;
+  late final PlayerRecommendationController _recommendationController;
 
   /// High-frequency playback progress stream (position, buffered, duration)
   /// exposed separately so seekbars can rebuild without full [PlayerState] diffs.
@@ -95,7 +99,6 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   /// Whether audio should resume after video mode ends.
   bool _resumeAudioAfterVideo = false;
   RecommendationService? _recommendationService;
-  int _recommendationGeneration = 0;
 
   StreamSubscription<Duration>? _positionSubscription;
   StreamSubscription<Duration>? _bufferedSubscription;
@@ -107,16 +110,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   StreamSubscription<int?>? _indexSubscription;
   StreamSubscription<bool>? _crossfadeSubscription;
   AppLifecycleState _lastLifecycleState = AppLifecycleState.resumed;
-  int _consecutiveFailureSkips = 0;
-  final Set<String> _attemptedFreshResolutions = {};
   Timer? _prefetchTimer;
-  Timer? _recommendationTimer;
-  Timer? _recoveryTimer;
-  final Map<String, String> _widgetArtworkPathCache = {};
-  static const int _maxWidgetArtworkCacheSize = 50;
-  String? _lastWidgetSongKey;
-  bool? _lastWidgetIsPlaying;
-  String? _lastWidgetArtworkPath;
 
   void _log(String message) {
     logDebug(message);
@@ -146,12 +140,22 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
        _downloadService = downloadService,
        _recommendationService = recommendationService,
        _settingsService = settingsService ?? SettingsService.instance,
-       _trackStartWatchdogTimeout = trackStartWatchdogTimeout,
        super(PlayerState(autoPlay: (settingsService ?? SettingsService.instance).autoPlay)) {
     if (_recommendationService == null &&
         getIt.isRegistered<RecommendationService>()) {
       _recommendationService = getIt<RecommendationService>();
     }
+    _recoveryController = PlayerRecoveryController(
+      reliability: _reliability,
+      mediaResolver: _mediaResolver,
+      streamLoader: _streamLoader,
+      trackStartWatchdogTimeout: trackStartWatchdogTimeout,
+    );
+    _recommendationController = PlayerRecommendationController(
+      recommendationService: _recommendationService,
+      musicRepository: _musicRepository,
+      settingsService: _settingsService,
+    );
 
     // Expose queue controls to the media notification. The audio_service
     // handler's next/previous buttons call these closures, which read the
@@ -289,91 +293,16 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   }
 
   void _syncWidgetState(Song? song, bool isPlaying) {
-    if (song == null) {
-      if (_lastWidgetSongKey == null && _lastWidgetIsPlaying == false) return;
-      _lastWidgetSongKey = null;
-      _lastWidgetIsPlaying = false;
-      _lastWidgetArtworkPath = null;
-      unawaited(WidgetService.instance.updateWidget(
-        title: 'Prism Music',
-        artist: 'No song playing',
-        isPlaying: false,
-      ));
-      return;
-    }
-
-    final localPath = _downloadedPathFor(song);
-    String? knownArtwork;
-
-    // 1. Check in-memory cache
-    if (song.thumbnailUrl.isNotEmpty) {
-      final cached = _widgetArtworkPathCache[song.thumbnailUrl];
-      if (cached != null) {
-        if (File(cached).existsSync()) {
-          knownArtwork = cached;
-        } else {
-          _widgetArtworkPathCache.remove(song.thumbnailUrl);
-        }
-      }
-    }
-
-    // 2. Check if local audio file directory has artwork or if local file exists
-    if (knownArtwork == null && localPath != null && localPath.isNotEmpty) {
-      final localArtwork = '$localPath.art';
-      if (File(localArtwork).existsSync()) {
-        knownArtwork = localArtwork;
-      }
-    }
-
-    // 3. Skip update if exact state was already sent
-    if (_lastWidgetSongKey == song.playableId &&
-        _lastWidgetIsPlaying == isPlaying &&
-        _lastWidgetArtworkPath == knownArtwork) {
-      return;
-    }
-
-    _lastWidgetSongKey = song.playableId;
-    _lastWidgetIsPlaying = isPlaying;
-    _lastWidgetArtworkPath = knownArtwork;
-
-    // Single-call dispatch if artwork is already known
-    unawaited(WidgetService.instance.updateWidget(
-      title: song.title,
-      artist: song.artist,
-      isPlaying: isPlaying,
-      artworkPath: knownArtwork,
-    ));
-
-    // If artwork not yet in cache, fetch it asynchronously once
-    if (knownArtwork == null && song.thumbnailUrl.isNotEmpty) {
-      unawaited(_fetchAndSyncWidgetArtwork(song, isPlaying));
-    }
-  }
-
-  Future<void> _fetchAndSyncWidgetArtwork(Song song, bool isPlaying) async {
-    try {
-      final fileInfo = await DefaultCacheManager().getFileFromCache(song.thumbnailUrl);
-      if (fileInfo != null && await fileInfo.file.exists()) {
-        final path = fileInfo.file.path;
-        if (_widgetArtworkPathCache.length >= _maxWidgetArtworkCacheSize) {
-          _widgetArtworkPathCache.remove(_widgetArtworkPathCache.keys.first);
-        }
-        _widgetArtworkPathCache[song.thumbnailUrl] = path;
-
-        // If the same song is still current, push artwork update
-        if (state.currentSong?.playableId == song.playableId) {
-          _lastWidgetArtworkPath = path;
-          await WidgetService.instance.updateWidget(
-            title: song.title,
-            artist: song.artist,
-            isPlaying: state.isPlaying,
-            artworkPath: path,
-          );
-        }
-      }
-    } catch (_) {
-      // Best-effort artwork sync
-    }
+    unawaited(
+      _widgetSyncController.sync(
+        song,
+        isPlaying,
+        downloadedPathFor: _downloadedPathFor,
+        currentSongGetter: () => state.currentSong,
+        isPlayingGetter: () => state.isPlaying,
+        isClosedGetter: () => isClosed,
+      ),
+    );
   }
 
   void _initAudioPlayerStreams() {
@@ -593,8 +522,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   /// or skip). Unlike [_onPlaySong] they have no timeout of their own, so a
   /// track whose source never loads would leave the player silent forever.
   /// See [_armTrackStartWatchdog].
-  final Duration _trackStartWatchdogTimeout;
-  Timer? _trackStartWatchdog;
+  /// Watchdog timeout is owned by [_recoveryController.trackStartWatchdogTimeout].
 
   /// A track counts as started once its position has moved past this.
   static const Duration _trackStartMinProgress = Duration(seconds: 1);
@@ -735,7 +663,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     }
 
     if (event.userInitiated) {
-      _attemptedFreshResolutions.remove(songToPlay.playableId);
+      _recoveryController.clearFreshResolutionAttempts(songToPlay.playableId);
       final isSameFailedSong =
           state.currentSong?.playableId == songToPlay.playableId &&
           state.status == PlayerStatus.error;
@@ -776,8 +704,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       ),
     );
     _lastNearEndPrefetchIndex = -1; // reset for new track
-    _lastRecommendationSongId =
-        null; // allow fresh recommendations for new track or queue
+    _recommendationController.resetForNewTrack();
 
     // Reset scrobbling and history recording flags for new song
     resetScrobbleState();
@@ -956,11 +883,11 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
         );
 
         _reliability.registerSuccess(songToPlay.playableId);
-        _attemptedFreshResolutions.remove(songToPlay.playableId);
+        _recoveryController.clearFreshResolutionAttempts(songToPlay.playableId);
         try {
           _streamLoader.clearExcludedResolvers(songToPlay.playableId);
         } catch (_) {}
-        _consecutiveFailureSkips = 0;
+        _recoveryController.resetConsecutiveSkips();
         unawaited(updateNowPlaying(songToPlay));
         try {
           _libraryRepository.isSongLiked(songToPlay.id).then((liked) {
@@ -1106,7 +1033,9 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
           'Proactively invalidating cache and re-resolving stream.',
         );
         _mediaResolver.invalidate(state.currentSong!.playableId);
-        _attemptedFreshResolutions.remove(state.currentSong!.playableId);
+        _recoveryController.clearFreshResolutionAttempts(
+          state.currentSong!.playableId,
+        );
         add(
           PlaySongEvent(
             song: state.currentSong!,
@@ -1587,10 +1516,8 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     _cancelTrackStartWatchdog();
     _prefetchTimer?.cancel();
     _prefetchTimer = null;
-    _recommendationTimer?.cancel();
-    _recommendationTimer = null;
-    _recoveryTimer?.cancel();
-    _recoveryTimer = null;
+    _recommendationController.cancelPending();
+    _recoveryController.cancelAll();
     cancelSleepTimer();
     await _audioPlayer.stop();
     await _audioFocus.deactivate();
@@ -1739,8 +1666,8 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     // Auto-play next song if available
     if (state.repeatMode == RepeatMode.one) {
       if (state.currentSong != null) {
-        if (_consecutiveFailureSkips >= 3) {
-          _consecutiveFailureSkips = 0;
+        if (_recoveryController.consecutiveFailureSkips >= 3) {
+          _recoveryController.resetConsecutiveSkips();
           emit(
             state.copyWith(status: PlayerStatus.paused, position: Duration.zero),
           );
@@ -1766,8 +1693,8 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       // Use NextEvent which now has optimized prefetching
       add(const NextEvent());
     } else if (state.repeatMode == RepeatMode.all && state.queue.isNotEmpty) {
-      if (_consecutiveFailureSkips >= state.queue.length) {
-        _consecutiveFailureSkips = 0;
+      if (_recoveryController.consecutiveFailureSkips >= state.queue.length) {
+        _recoveryController.resetConsecutiveSkips();
         emit(
           state.copyWith(status: PlayerStatus.paused, position: Duration.zero),
         );
@@ -1860,319 +1787,135 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     StackTrace? stackTrace,
     int? generation,
   }) {
-    _reliability.registerFailure(failedSong.playableId);
-    _mediaResolver.invalidate(failedSong.playableId);
-
-    // Do NOT delete offline downloaded files on transient codec/playback errors;
-    // preserve user's offline library and surface playback failure cleanly.
-
-    // A stale attempt (user already skipped to another song) must not
-    // schedule retries or advance the queue.
     bool isStale() => generation != null && generation != _playbackGeneration;
 
-    final songId = failedSong.playableId;
-    final failedProvenance = (state.currentSong?.playableId == songId)
-        ? state.currentStreamInfo?.streamProvenance
-        : null;
-    bool canFailoverToAlternateResolver = false;
-    if (!isOffline && failedProvenance != null && failedProvenance.isNotEmpty) {
-      try {
-        _streamLoader.markResolverFailedForPlayback(songId, failedProvenance);
-        canFailoverToAlternateResolver = _streamLoader.hasUntriedResolvers(songId);
-      } catch (_) {
-        // Fake/mock StreamLoader implementations in tests may omit failover helpers.
-      }
-    }
-
-    final is403 = _is403OrForbidden(error);
-    final hasAttemptedFresh = _attemptedFreshResolutions.contains(songId);
-
-    // Source failover or stale/expired stream recovery:
-    // If playback failed on a specific provider (e.g. JioSaavn stream rejected
-    // by ExoPlayer) and untried resolvers remain (e.g. YouTube/InnerTube),
-    // immediately fail over to them instead of retrying the same failing source.
-    if ((canFailoverToAlternateResolver || is403) &&
-        !isOffline &&
-        (canFailoverToAlternateResolver || !hasAttemptedFresh) &&
-        !isStale() &&
-        (!_reliability.isCircuitOpen || canFailoverToAlternateResolver)) {
-      if (!canFailoverToAlternateResolver) {
-        _attemptedFreshResolutions.add(songId);
-      } else {
-        _reliability.registerRetry(songId);
-      }
-      _log(
-        'PlayerBloc: Failing over stream for "${failedSong.title}" '
-        '(failedProvenance=$failedProvenance, canFailover=$canFailoverToAlternateResolver).',
-      );
-      emit(
-        state.copyWith(
-          status: PlayerStatus.loading,
-          errorMessage: canFailoverToAlternateResolver
-              ? 'Switching audio source...'
-              : 'Refreshing expired stream...',
-        ),
-      );
-      _recoveryTimer?.cancel();
-      _recoveryTimer = Timer(const Duration(milliseconds: 120), () {
-        if (isClosed || isStale()) return;
-        add(
-          PlaySongEvent(
-            song: failedSong,
-            queue: queue,
-            queueIndex: queueIndex,
-            userInitiated: false,
-          ),
-        );
-      });
-      return;
-    }
-
-    final isFatalError = _isFatalPlaybackError(error);
-    if (isFatalError) {
-      _log(
-        'PlayerBloc: Fatal playback error detected for "${failedSong.title}"; skipping retry.',
-      );
-    }
-
-    final canRetry =
-        !isFatalError &&
-        !isStale() &&
-        _reliability.shouldRetry(failedSong.playableId, isOffline: isOffline);
-
-    if (canRetry) {
-      _reliability.registerRetry(failedSong.playableId);
-      final waitFor = _reliability.nextRetryDelay(failedSong.playableId);
-      _log(
-        'PlayerBloc: Retry ${_reliability.attemptsForSong(failedSong.playableId)} '
-        'for "${failedSong.title}" in ${waitFor.inMilliseconds}ms',
-      );
-      emit(
-        state.copyWith(
-          status: PlayerStatus.loading,
-          errorMessage: 'Retrying playback...',
-        ),
-      );
-      _recoveryTimer?.cancel();
-      _recoveryTimer = Timer(waitFor, () {
-        if (isClosed || isStale()) return;
-        add(
-          PlaySongEvent(
-            song: failedSong,
-            queue: queue,
-            queueIndex: queueIndex,
-            // Programmatic retry: still subject to the circuit breaker.
-            userInitiated: false,
-          ),
-        );
-      });
-      return;
-    }
-
-    _log(
-      '!!! PlayerBloc: Terminal playback failure for "${failedSong.title}": $error',
+    final action = _recoveryController.evaluateFailure(
+      failedSong: failedSong,
+      error: error,
+      queue: queue,
+      queueIndex: queueIndex,
+      fallbackQueue: state.queue,
+      currentSongPlayableId: state.currentSong?.playableId,
+      currentStreamProvenance: state.currentStreamInfo?.streamProvenance,
+      isOffline: isOffline,
+      isStale: isStale(),
     );
-    if (stackTrace != null) _log('Stack trace: $stackTrace');
 
-    final effectiveQueue = queue.isNotEmpty ? queue : state.queue;
-    final effectiveIndex = queueIndex;
-    final nextIndex = effectiveIndex + 1;
-    final hasNextSong =
-        effectiveQueue.isNotEmpty && nextIndex < effectiveQueue.length;
-
-    _consecutiveFailureSkips++;
-
-    // Auto-advance to next song if available, capped at 5 skips or queue length to prevent runaway loops
-    final shouldAutoAdvance =
-        hasNextSong &&
-        !isStale() &&
-        _consecutiveFailureSkips <= 5 &&
-        _consecutiveFailureSkips < effectiveQueue.length;
-
-    if (shouldAutoAdvance) {
-      final nextSong = effectiveQueue[nextIndex];
-      _log(
-        'PlayerBloc: Auto-advancing from unplayable "${failedSong.title}" '
-        'to next track [${nextIndex + 1}/${effectiveQueue.length}]: "${nextSong.title}" '
-        '(consecutive skips: $_consecutiveFailureSkips)',
-      );
-
-      emit(
-        state.copyWith(
-          status: PlayerStatus.loading,
-          loadingStage: PlayerLoadingStage.resolving,
-          currentSong: nextSong,
-          queue: effectiveQueue,
-          queueIndex: nextIndex,
-          position: Duration.zero,
-          duration: Duration.zero,
-          errorMessage: 'Skipping unplayable track: "${failedSong.title}"',
-          playbackNotification: "Couldn't play '${failedSong.title}' — skipped",
-        ),
-      );
-
-      _recoveryTimer?.cancel();
-      _recoveryTimer = Timer(const Duration(milliseconds: 300), () {
-        if (isClosed || isStale()) return;
-        add(
-          PlaySongEvent(
-            song: nextSong,
-            queue: effectiveQueue,
-            queueIndex: nextIndex,
-            // Programmatic skip: still subject to the circuit breaker.
-            userInitiated: false,
+    switch (action) {
+      case RecoveryStaleIgnored():
+        return;
+      case RecoveryFailover():
+        _log(
+          'PlayerBloc: Failing over stream for "${failedSong.title}" '
+          '(failedProvenance=${action.failedProvenance}, canFailover=${action.canFailoverToAlternateResolver}).',
+        );
+        emit(
+          state.copyWith(
+            status: PlayerStatus.loading,
+            errorMessage: action.statusMessage,
           ),
         );
-      });
-      return;
+        _recoveryController.scheduleAction(action.delay, () {
+          if (isClosed || isStale()) return;
+          add(
+            PlaySongEvent(
+              song: action.failedSong,
+              queue: action.queue,
+              queueIndex: action.queueIndex,
+              userInitiated: false,
+            ),
+          );
+        });
+        return;
+      case RecoveryRetry():
+        _log(
+          'PlayerBloc: Retry ${action.attemptNumber} '
+          'for "${failedSong.title}" in ${action.delay.inMilliseconds}ms',
+        );
+        emit(
+          state.copyWith(
+            status: PlayerStatus.loading,
+            errorMessage: 'Retrying playback...',
+          ),
+        );
+        _recoveryController.scheduleAction(action.delay, () {
+          if (isClosed || isStale()) return;
+          add(
+            PlaySongEvent(
+              song: action.failedSong,
+              queue: action.queue,
+              queueIndex: action.queueIndex,
+              userInitiated: false,
+            ),
+          );
+        });
+        return;
+      case RecoveryAutoAdvance():
+        _log(
+          '!!! PlayerBloc: Terminal playback failure for "${failedSong.title}": $error',
+        );
+        if (stackTrace != null) _log('Stack trace: $stackTrace');
+        _log(
+          'PlayerBloc: Auto-advancing from unplayable "${failedSong.title}" '
+          'to next track [${action.nextIndex + 1}/${action.queue.length}]: "${action.nextSong.title}" '
+          '(consecutive skips: ${action.consecutiveSkips})',
+        );
+        emit(
+          state.copyWith(
+            status: PlayerStatus.loading,
+            loadingStage: PlayerLoadingStage.resolving,
+            currentSong: action.nextSong,
+            queue: action.queue,
+            queueIndex: action.nextIndex,
+            position: Duration.zero,
+            duration: Duration.zero,
+            errorMessage: 'Skipping unplayable track: "${failedSong.title}"',
+            playbackNotification: "Couldn't play '${failedSong.title}' — skipped",
+          ),
+        );
+        _recoveryController.scheduleAction(action.delay, () {
+          if (isClosed || isStale()) return;
+          add(
+            PlaySongEvent(
+              song: action.nextSong,
+              queue: action.queue,
+              queueIndex: action.nextIndex,
+              userInitiated: false,
+            ),
+          );
+        });
+        return;
+      case RecoveryTerminalError():
+        _log(
+          '!!! PlayerBloc: Terminal playback failure for "${failedSong.title}": $error',
+        );
+        if (stackTrace != null) _log('Stack trace: $stackTrace');
+        unawaited(_audioPlayer.stop());
+        emit(
+          state.copyWith(
+            status: PlayerStatus.error,
+            loadingStage: PlayerLoadingStage.none,
+            errorMessage: action.errorMessage,
+            playbackNotification: action.notificationMessage,
+          ),
+        );
+        return;
     }
-
-    // No next track or max consecutive skips reached. Capture the skip count
-    // before resetting so the user gets a meaningful message.
-    final consecutiveSkips = _consecutiveFailureSkips;
-    _consecutiveFailureSkips = 0;
-    unawaited(_audioPlayer.stop());
-    final errorMsg = effectiveQueue.length > 1 && consecutiveSkips >= 3
-        ? 'Multiple songs failed to play. Please check your connection and try again.'
-        : 'Playback error: $error';
-    emit(
-      state.copyWith(
-        status: PlayerStatus.error,
-        loadingStage: PlayerLoadingStage.none,
-        errorMessage: errorMsg,
-        playbackNotification: "Couldn't play '${failedSong.title}'",
-      ),
-    );
   }
 
-  bool _isFatalPlaybackError(Object error) {
-    final message = error.toString().toLowerCase();
-    // 403/404/forbidden mean the source is (currently) gone for good; a
-    // transient resolution outage or a decode failure of a stale URL is not:
-    // those flow through the bounded retry path below (PlaybackReliabilityService
-    // caps attempts per song, the circuit breaker caps consecutive failures,
-    // and auto-advance is capped separately), which recovers playback instead
-    // of failing the song on the first transient resolver hiccup.
-    if (message.contains('403') ||
-        message.contains('404') ||
-        message.contains('forbidden') ||
-        message.contains('not found')) {
-      return true;
-    }
-    return _isVideoStream403(error);
-  }
-
-  bool _isFetchingRecommendations = false;
-  String?
-  _lastRecommendationSongId; // Track which song we last fetched recommendations for
-
-  /// Songs that may remain after the current one (exclusive) before we top up
-  /// the queue with recommendations. Keeps finite queues (search results,
-  /// playlists) from ending abruptly or re-serving the same list forever.
-  static const int _recommendTopUpRemaining = 3;
-  static const int _recommendationBatchSize = 10;
-
-  /// Check if queue is running low and add recommendations (BlackHole + BloomeeTunes approach)
+  /// Check if queue is running low and add recommendations
   void _checkAndAddRecommendations() {
-    if (_isFetchingRecommendations || _recommendationService == null) return;
-    if (state.currentSong == null || state.queue.isEmpty) return;
-    if (!state.autoPlay || !_settingsService.autoPlay) return;
-    // Do not append recommendations when looping track or full queue
-    if (state.repeatMode != RepeatMode.off) return;
-    if (state.queue.length >= 50) return;
-
-    final currentSong = state.currentSong!;
-    final int currentIndex = state.queueIndex;
-    final int queueLength = state.queue.length;
-
-    // Calculate songs remaining AFTER current song (not including current)
-    final int songsRemaining = queueLength - currentIndex - 1;
-
-    // Only fetch when the queue is running low AND we haven't already fetched
-    // for this song.
-    if (songsRemaining >= _recommendTopUpRemaining ||
-        _lastRecommendationSongId == currentSong.playableId) {
-      return;
-    }
-
-    _log(
-      'Only $songsRemaining songs remaining after "${currentSong.title}", adding recommendations',
+    _recommendationController.maybeScheduleTopUp(
+      currentSong: state.currentSong,
+      queueIndex: state.queueIndex,
+      queueLength: state.queue.length,
+      autoPlay: state.autoPlay,
+      repeatMode: state.repeatMode,
+      isClosed: () => isClosed,
+      currentSongGetter: () => state.currentSong,
+      onRecommendations: (songs) => add(_AddRecommendationsEvent(songs)),
+      log: _log,
     );
-    _lastRecommendationSongId =
-        currentSong.playableId; // Mark this song as processed
-
-    final requestGen = ++_recommendationGeneration;
-
-    // If queue is empty after current song, fetch immediately so Up Next is ready.
-    // Otherwise use a short delay to avoid rapid calls.
-    final delay = songsRemaining == 0
-        ? Duration.zero
-        : const Duration(milliseconds: 500);
-
-    _recommendationTimer?.cancel();
-    _recommendationTimer = Timer(delay, () async {
-      // Skip if closed, user moved on, or generation changed
-      if (isClosed ||
-          requestGen != _recommendationGeneration ||
-          state.currentSong?.playableId != currentSong.playableId) {
-        return;
-      }
-
-      _log('Fetching recommendations for: ${currentSong.title}');
-      await _fetchAndAppendRecommendations(currentSong, requestGen);
-    });
-  }
-
-  /// Fetch recommendations for [seedSong] and append them to the queue.
-  /// Falls back to the repository's own recommendation feed when the
-  /// recommendation service returns nothing (e.g. algorithmic sources down).
-  Future<void> _fetchAndAppendRecommendations(Song seedSong, int requestGen) async {
-    final recommendationService = _recommendationService;
-    if (recommendationService == null || _isFetchingRecommendations) return;
-
-    _isFetchingRecommendations = true;
-    try {
-      final recommendations = await recommendationService.getRecommendations(
-        currentSong: seedSong,
-        limit: _recommendationBatchSize,
-      );
-
-      if (isClosed || requestGen != _recommendationGeneration) return;
-
-      if (recommendations.isNotEmpty) {
-        // Use batch event for single state emission (add() instead of emit()
-        // properly routes through the bloc event system)
-        add(_AddRecommendationsEvent(recommendations));
-        return;
-      }
-
-      _log('RecommendationService returned 0, trying repository fallback');
-      final fallback = await _musicRepository.getRecommendations(
-        limit: _recommendationBatchSize,
-      );
-
-      if (isClosed || requestGen != _recommendationGeneration) return;
-
-      fallback.fold(
-        (failure) => _log(
-          'Repository recommendation fallback failed: ${failure.message}',
-        ),
-        (songs) {
-          if (!isClosed &&
-              songs.isNotEmpty &&
-              requestGen == _recommendationGeneration) {
-            _log(
-              'Repository recommendation fallback returned ${songs.length} songs',
-            );
-            add(_AddRecommendationsEvent(songs));
-          }
-        },
-      );
-    } catch (e) {
-      _log('✗ Error adding recommendations: $e');
-    } finally {
-      _isFetchingRecommendations = false;
-    }
   }
 
   /// Handle batch recommendation additions (single state emission)
@@ -2347,17 +2090,15 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   /// deliberately ignores errors while loading (it assumes [_onPlaySong] is
   /// handling them), but nothing is handling a native auto-advance.
   void _armTrackStartWatchdog(Song song, int index) {
-    _trackStartWatchdog?.cancel();
     final generation = _playbackGeneration;
-    _trackStartWatchdog = Timer(_trackStartWatchdogTimeout, () {
+    _recoveryController.armWatchdog(() {
       if (isClosed) return;
       add(_TrackStalledEvent(song: song, index: index, generation: generation));
     });
   }
 
   void _cancelTrackStartWatchdog() {
-    _trackStartWatchdog?.cancel();
-    _trackStartWatchdog = null;
+    _recoveryController.cancelWatchdog();
   }
 
   void _onTrackStalled(_TrackStalledEvent event, Emitter<PlayerState> emit) {
@@ -2388,7 +2129,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
 
       _log(
         'PlayerBloc: "${current.title}" made no progress within '
-        '${_trackStartWatchdogTimeout.inSeconds}s of becoming the active queue '
+        '${_recoveryController.trackStartWatchdogTimeout.inSeconds}s of becoming the active queue '
         'track; recovering',
       );
       _handlePlaybackError(
@@ -2506,23 +2247,6 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       case AudioQuality.lossless:
         return 'lossless';
     }
-  }
-
-  bool _is403OrForbidden(Object error) {
-    final message = error.toString().toLowerCase();
-    return message.contains('403') || message.contains('forbidden');
-  }
-
-  bool _isVideoStream403(Object error) {
-    final message = error.toString().toLowerCase();
-    if (!message.contains('403')) return false;
-
-    final streamMatch = RegExp(r'stream:\s*(\d+)').firstMatch(message);
-    if (streamMatch == null) return false;
-
-    final streamId = streamMatch.group(1);
-    const audioItags = {'139', '140', '141', '171', '172', '249', '250', '251'};
-    return streamId != null && !audioItags.contains(streamId);
   }
 
   Future<void> _onSwitchStreamSource(
@@ -2751,10 +2475,8 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     _cancelTrackStartWatchdog();
     _prefetchTimer?.cancel();
     _prefetchTimer = null;
-    _recommendationTimer?.cancel();
-    _recommendationTimer = null;
-    _recoveryTimer?.cancel();
-    _recoveryTimer = null;
+    _recommendationController.dispose();
+    _recoveryController.dispose();
     await _positionSubscription?.cancel();
     await _bufferedSubscription?.cancel();
     await _durationSubscription?.cancel();
