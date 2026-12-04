@@ -1,8 +1,10 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
-
 import '../../domain/entities/entities.dart';
+import '../utils/link_validation.dart';
+import '../utils/logger.dart';
 import 'download_service.dart';
 import 'offline_mode_service.dart';
 import 'stream_cache_service.dart';
@@ -33,9 +35,10 @@ class _PreResolvedEntry {
   static const maxAge = Duration(minutes: 30);
 
   final ResolvedMediaSource source;
+  final AudioQuality quality;
   final DateTime resolvedAt;
 
-  _PreResolvedEntry(this.source) : resolvedAt = DateTime.now();
+  _PreResolvedEntry(this.source, this.quality) : resolvedAt = DateTime.now();
 
   bool get isStale {
     if (DateTime.now().difference(resolvedAt) > maxAge) return true;
@@ -47,13 +50,25 @@ class _PreResolvedEntry {
 
 /// Central resolver that keeps PlayerBloc backend-agnostic.
 class MediaResolverService {
+  static const int maxPreResolved = 25;
+  static const int maxInvalidationGenEntries = 200;
+
   final StreamLoaderService _streamLoader;
   final DownloadService _downloadService;
-  final Map<String, _PreResolvedEntry> _preResolved = {};
-  final Set<String> _inflightPreResolve = {};
+  final LinkedHashMap<String, _PreResolvedEntry> _preResolved = LinkedHashMap();
+  final Map<String, Future<ResolvedMediaSource>> _inflightPreResolve = {};
+  final LinkedHashMap<String, int> _invalidationGen = LinkedHashMap();
 
   void _log(String message) {
-    if (kDebugMode) debugPrint(message);
+    logDebug(message);
+  }
+
+  String _cacheKey(String songId, AudioQuality quality) =>
+      '${songId}_${quality.name}';
+
+  void _removePreResolvedForSong(String songId) {
+    final prefix = '${songId}_';
+    _preResolved.removeWhere((k, _) => k == songId || k.startsWith(prefix));
   }
 
   MediaResolverService({
@@ -70,13 +85,13 @@ class MediaResolverService {
     final songId = song.playableId;
 
     if (preferredResolverName != null) {
-      _preResolved.remove(songId);
+      _removePreResolvedForSong(songId);
     }
 
     // Prefer local file when available for offline-safe playback.
     if (_downloadService.isDownloaded(songId) && preferredResolverName == null) {
       final localPath = _downloadService.getLocalPath(songId);
-      if (localPath != null && File(localPath).existsSync()) {
+      if (localPath != null && await File(localPath).exists()) {
         _log('MediaResolver: Offline HIT for ${song.title}');
         return ResolvedMediaSource(
           uri: localPath,
@@ -99,6 +114,19 @@ class MediaResolverService {
 
     if (OfflineModeService.instance.isOffline) {
       throw const SocketException('App is in offline mode and track is not downloaded');
+    }
+
+    final key = _cacheKey(songId, preferredQuality);
+    if (preferredResolverName == null) {
+      final inflight = _inflightPreResolve[key];
+      if (inflight != null) {
+        final genBefore = _invalidationGen[songId] ?? 0;
+        final coalesced = await inflight;
+        if ((_invalidationGen[songId] ?? 0) == genBefore &&
+            (coalesced.isOffline || !StreamCacheService.isUrlExpired(coalesced.uri))) {
+          return coalesced;
+        }
+      }
     }
 
     final streamResolveStopwatch = Stopwatch()..start();
@@ -127,26 +155,67 @@ class MediaResolverService {
     AudioQuality preferredQuality = AudioQuality.high,
   }) {
     final songId = song.playableId;
-    if (_preResolved.containsKey(songId) ||
-        _inflightPreResolve.contains(songId)) {
+    final key = _cacheKey(songId, preferredQuality);
+    if (_preResolved.containsKey(key) ||
+        _inflightPreResolve.containsKey(key)) {
       return;
     }
 
-    _inflightPreResolve.add(songId);
-    resolveForPlayback(song, preferredQuality: preferredQuality)
-        .then((resolved) {
-          _preResolved[songId] = _PreResolvedEntry(resolved);
-        })
-        .catchError((_) {
-          // Keep preloading failures non-fatal.
-        })
-        .whenComplete(() {
-          _inflightPreResolve.remove(songId);
-        });
+    final gen = _invalidationGen[songId] ?? 0;
+    final future = resolveForPlayback(song, preferredQuality: preferredQuality);
+    _inflightPreResolve[key] = future;
+
+    unawaited(
+      future
+          .then((resolved) {
+            if ((_invalidationGen[songId] ?? 0) != gen) {
+              _log(
+                'MediaResolver: Discarding pre-resolve result for $songId (invalidated while in flight)',
+              );
+              return;
+            }
+            while (_preResolved.length >= maxPreResolved &&
+                _preResolved.isNotEmpty) {
+              _preResolved.remove(_preResolved.keys.first);
+            }
+            _preResolved.remove(key);
+            _preResolved[key] = _PreResolvedEntry(resolved, preferredQuality);
+          })
+          .catchError((_) {
+            // Keep preloading failures non-fatal.
+          })
+          .whenComplete(() {
+            if (identical(_inflightPreResolve[key], future)) {
+              _inflightPreResolve.remove(key);
+            }
+          }),
+    );
   }
 
   ResolvedMediaSource? takePreResolved(String songId) {
-    final entry = _preResolved.remove(songId);
+    final prefix = '${songId}_';
+    final matchKey = _preResolved.keys.cast<String?>().firstWhere(
+      (k) => k == songId || (k != null && k.startsWith(prefix)),
+      orElse: () => null,
+    );
+    final entry = matchKey != null ? _preResolved.remove(matchKey) : null;
+    if (entry == null) return null;
+    if (entry.isStale) {
+      _log('MediaResolver: Discarding stale pre-resolved source for $songId');
+      _streamLoader.invalidateCache(songId);
+      return null;
+    }
+    return entry.source;
+  }
+
+  ResolvedMediaSource? takePreResolvedForQuality(
+    String songId,
+    AudioQuality preferredQuality,
+  ) {
+    final key = _cacheKey(songId, preferredQuality);
+    final entry = _preResolved.remove(key);
+    // Discard any mismatched-quality pre-resolved entry for the same song.
+    _removePreResolvedForSong(songId);
     if (entry == null) return null;
     if (entry.isStale) {
       _log('MediaResolver: Discarding stale pre-resolved source for $songId');
@@ -157,7 +226,15 @@ class MediaResolverService {
   }
 
   void invalidate(String songId) {
-    _preResolved.remove(songId);
+    final nextGen = (_invalidationGen[songId] ?? 0) + 1;
+    _invalidationGen.remove(songId);
+    while (_invalidationGen.length >= maxInvalidationGenEntries &&
+        _invalidationGen.isNotEmpty) {
+      _invalidationGen.remove(_invalidationGen.keys.first);
+    }
+    _invalidationGen[songId] = nextGen;
+
+    _removePreResolvedForSong(songId);
     _streamLoader.invalidateCache(songId);
     YouTubeAudioSource.invalidate(songId);
   }
@@ -165,7 +242,7 @@ class MediaResolverService {
   bool _hasDirectStream(Song song) {
     final url = song.streamUrl?.trim();
     if (url == null || url.isEmpty) return false;
-    if (!url.startsWith('http://') && !url.startsWith('https://')) return false;
+    if (!isSafePublicHttpsUrl(url)) return false;
 
     // A URL that carries an `expire` timestamp in the past (minus the usual
     // safety buffer) would only produce a 403/decode failure downstream.

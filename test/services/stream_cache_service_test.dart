@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_music/core/services/stream_cache_service.dart';
+import 'package:prism_music/domain/entities/song.dart';
 
 import '../helpers/fakes.dart';
 
@@ -93,6 +94,37 @@ void main() {
 
       expect(cache.isFresh('yt_fresh'), isTrue);
       expect(cache.getCached('yt_fresh'), isNotNull);
+    });
+
+    test('refuses to cache already-expired URLs', () {
+      final pastSec = (DateTime.now().millisecondsSinceEpoch ~/ 1000) - 60;
+      final expiredInfo = streamInfo('https://googlevideo.com/videoplayback?expire=$pastSec');
+      cache.cache('yt_already_expired', expiredInfo);
+
+      expect(cache.getCached('yt_already_expired'), isNull);
+      expect(cache.getStats()['total'], 0);
+    });
+
+    test('evicts least-recently-used entry when exceeding maxEntries (150)', () {
+      for (var i = 0; i < StreamCacheService.maxEntries; i++) {
+        cache.cache('v_$i', streamInfo('https://stream.example.com/$i'));
+      }
+      // Touch v_0 so v_1 becomes the LRU entry
+      expect(cache.getCached('v_0'), isNotNull);
+
+      cache.cache('v_new', streamInfo('https://stream.example.com/new'));
+
+      expect(cache.getStats()['total'], StreamCacheService.maxEntries);
+      expect(cache.getCached('v_0'), isNotNull);
+      expect(cache.getCached('v_1'), isNull);
+      expect(cache.getCached('v_new'), isNotNull);
+    });
+
+    test('getCached matches quality-agnostic fallback like isCached', () {
+      cache.cache('v_any', streamInfo('https://stream.example.com/any'));
+
+      expect(cache.isCached('v_any', AudioQuality.high), isTrue);
+      expect(cache.getCached('v_any', AudioQuality.high)?.url, 'https://stream.example.com/any');
     });
   });
 }

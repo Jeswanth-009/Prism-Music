@@ -1,6 +1,8 @@
-import 'package:flutter/foundation.dart';
+import 'dart:collection';
+
 import '../../domain/entities/song.dart';
 import '../../domain/entities/stream_info.dart';
+import '../utils/logger.dart';
 
 /// Cache entry for stream URLs with expiration
 class _CacheEntry {
@@ -20,8 +22,10 @@ class _CacheEntry {
 
 /// Production-ready stream cache service with TTL, quality-awareness, and prefetching
 class StreamCacheService {
-  final Map<String, _CacheEntry> _cache = {};
-  
+  static const int maxEntries = 150;
+
+  final LinkedHashMap<String, _CacheEntry> _cache = LinkedHashMap();
+
   // Conservative baseline TTL
   static const Duration _defaultTTL = Duration(minutes: 45);
 
@@ -74,21 +78,34 @@ class StreamCacheService {
   /// Get cached stream if available and not expired
   StreamInfo? getCached(String videoId, [AudioQuality? quality]) {
     final key = _buildKey(videoId, quality);
-    final entry = _cache[key];
-    if (entry == null) {
+    String? hitKey;
+    _CacheEntry? entry = _cache[key];
+    if (entry != null) {
+      hitKey = key;
+    } else if (quality != null) {
+      entry = _cache[videoId];
+      if (entry != null) {
+        hitKey = videoId;
+      }
+    }
+    if (entry == null || hitKey == null) {
       return null;
     }
-    
+
     if (entry.isExpired) {
-      debugPrint('StreamCache: Proactively removing expired cache for $key');
+      logDebug('StreamCache: Proactively removing expired cache for $hitKey');
       invalidate(videoId);
       return null;
     }
-    
-    debugPrint('StreamCache: HIT for $key (expires in ${entry.remainingTime.inMinutes}m)');
+
+    // Touch LRU order on hit.
+    _cache.remove(hitKey);
+    _cache[hitKey] = entry;
+
+    logDebug('StreamCache: HIT for $hitKey (expires in ${entry.remainingTime.inMinutes}m)');
     return entry.streamInfo;
   }
-  
+
   /// Cache a stream URL with quality and parsed expiry
   void cache(
     String videoId,
@@ -96,19 +113,32 @@ class StreamCacheService {
     AudioQuality? quality,
     Duration? ttl,
   }) {
+    if (isUrlExpired(streamInfo.url)) {
+      logDebug('StreamCache: Refusing to cache already-expired URL for $videoId');
+      return;
+    }
+
+    if (_cache.length >= maxEntries) {
+      clearExpired();
+      while (_cache.length >= maxEntries && _cache.isNotEmpty) {
+        _cache.remove(_cache.keys.first);
+      }
+    }
+
     final actualTtl = _resolveTTL(streamInfo.url, ttl);
     final entry = _CacheEntry(streamInfo, actualTtl);
     final key = _buildKey(videoId, quality);
+    _cache.remove(key);
     _cache[key] = entry;
-    debugPrint('StreamCache: Cached $key (TTL: ${actualTtl.inMinutes}m)');
+    logDebug('StreamCache: Cached $key (TTL: ${actualTtl.inMinutes}m)');
   }
-  
+
   /// Invalidate cached stream for a specific videoId and all its quality variants
   void invalidate(String videoId) {
     _cache.remove(videoId);
     final prefix = '${videoId}_';
     _cache.removeWhere((k, _) => k.startsWith(prefix));
-    debugPrint('StreamCache: Invalidated $videoId and variants');
+    logDebug('StreamCache: Invalidated $videoId and variants');
   }
 
   /// Check if stream is cached and valid
@@ -137,34 +167,34 @@ class StreamCacheService {
     if (entry.isExpired ||
         entry.remainingTime <= threshold ||
         isUrlExpired(entry.streamInfo.url, safetyBuffer: threshold)) {
-      debugPrint('StreamCache: Proactively invalidating stale cache for $key');
+      logDebug('StreamCache: Proactively invalidating stale cache for $key');
       invalidate(videoId);
       return false;
     }
     return true;
   }
-  
+
   /// Clear expired entries
   void clearExpired() {
     final expiredKeys = _cache.entries
         .where((e) => e.value.isExpired)
         .map((e) => e.key)
         .toList();
-    
+
     for (final key in expiredKeys) {
       _cache.remove(key);
     }
-    
+
     if (expiredKeys.isNotEmpty) {
-      debugPrint('StreamCache: Cleared ${expiredKeys.length} expired entries');
+      logDebug('StreamCache: Cleared ${expiredKeys.length} expired entries');
     }
   }
-  
+
   /// Clear all cache
   void clearAll() {
     final count = _cache.length;
     _cache.clear();
-    debugPrint('StreamCache: Cleared all $count entries');
+    logDebug('StreamCache: Cleared all $count entries');
   }
   
   /// Get cache statistics
