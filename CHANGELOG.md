@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.10] - 2026-12-04
+
+### Changed
+
+- Downsample artwork, offload median-cut to isolate, fix ImageInfo leak, and expose WCAG helpers
+- Fix SettingsService init order, defer eager DI graph, and stop rebuilding DesktopShortcutsService
+
 ## [1.1.9] - 2026-12-03
 
 ### Fixed
@@ -2039,3 +2046,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.7]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.7
 [1.1.8]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.8
 [1.1.9]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.9
+[1.1.10]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.10
