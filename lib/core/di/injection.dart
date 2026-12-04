@@ -39,6 +39,7 @@ import '../services/smart_playlist_service.dart';
 import '../services/app_update_service.dart';
 import '../services/audio_recognition_service.dart';
 import '../services/deep_link_service.dart';
+import '../services/desktop_shortcuts_service.dart';
 import '../services/dj_sequencer_service.dart';
 import '../services/kids_mode_service.dart';
 import '../services/lastfm_service.dart';
@@ -49,13 +50,15 @@ final GetIt getIt = GetIt.instance;
 
 /// Initialize all dependencies
 Future<void> initializeDependencies() async {
+  if (getIt.isRegistered<Dio>()) return;
+
   // ============ CORE ============
   
   // Dio HTTP Client
   getIt.registerLazySingleton<Dio>(() {
     final dio = Dio(BaseOptions(
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 30),
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 20),
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       },
@@ -74,9 +77,30 @@ Future<void> initializeDependencies() async {
   });
   
   // Audio Player Service
-  getIt.registerLazySingleton<AudioPlayerService>(
-    () => AudioPlayerService(),
-  );
+  getIt.registerLazySingleton<AudioPlayerService>(() {
+    final service = AudioPlayerService();
+    service.configureQueueResolvers(
+      streamCache: getIt<StreamCacheService>(),
+      deferredResolver: (songId, title, artist, quality) async {
+        final resolver = getIt<MediaResolverService>();
+        final pre = resolver.takePreResolved(songId);
+        if (pre != null) return pre;
+        final placeholder = Song(
+          id: songId,
+          title: title,
+          artist: artist,
+          duration: Duration.zero,
+          thumbnails: const Thumbnails(),
+          youtubeId: RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(songId) ? songId : null,
+        );
+        return resolver.resolveForPlayback(
+          placeholder,
+          preferredQuality: quality,
+        );
+      },
+    );
+    return service;
+  });
 
   // Playback reliability policy (retry + circuit breaker)
   getIt.registerLazySingleton<PlaybackReliabilityService>(
@@ -207,40 +231,43 @@ getIt.registerLazySingleton<LibraryRepository>(
       ),
     );
 
-   // Download Service (singleton) depends on MusicRepository
-   {
-     final downloadService = DownloadService(
-       getIt<StreamLoaderService>(),
-       settingsService: SettingsService.instance,
-       lyricsDataSource: getIt<LyricsDataSource>(),
-     );
-     await downloadService.initialize();
-     getIt.registerSingleton<DownloadService>(downloadService);
-   }
+  // Download Service (lazy singleton; initialized post-frame)
+  getIt.registerLazySingleton<DownloadService>(
+    () => DownloadService(
+      getIt<StreamLoaderService>(),
+      settingsService: SettingsService.instance,
+      lyricsDataSource: getIt<LyricsDataSource>(),
+    ),
+  );
 
-   // Offline Mode Service (singleton)
-   {
-     final offlineModeService = OfflineModeService.instance;
-     await offlineModeService.initialize();
-     getIt.registerSingleton<OfflineModeService>(offlineModeService);
-   }
+  // Offline Mode Service (lazy singleton; initialized post-frame)
+  getIt.registerLazySingleton<OfflineModeService>(
+    () => OfflineModeService.instance,
+  );
 
-// Recommendation Service (singleton) depends on MusicRepository and LibraryRepository
-    {
-      final recommendationService = RecommendationService(
-        getIt<MusicRepository>(),
-        getIt<LibraryRepository>(),
-      );
-      await recommendationService.initialize();
-      getIt.registerSingleton<RecommendationService>(recommendationService);
-    }
+  // Recommendation Service (lazy singleton; initialized post-frame)
+  getIt.registerLazySingleton<RecommendationService>(
+    () => RecommendationService(
+      getIt<MusicRepository>(),
+      getIt<LibraryRepository>(),
+    ),
+  );
 
-    // Media Resolver Service - central playback resolver (offline/local/online)
-    final mediaResolverService = MediaResolverService(
+  // Media Resolver Service - central playback resolver (offline/local/online)
+  getIt.registerLazySingleton<MediaResolverService>(
+    () => MediaResolverService(
       streamLoader: getIt<StreamLoaderService>(),
       downloadService: getIt<DownloadService>(),
-    );
-    getIt.registerSingleton<MediaResolverService>(mediaResolverService);
+    ),
+  );
+
+  // Desktop keyboard shortcuts handler (reused across ThemeBloc rebuilds)
+  getIt.registerLazySingleton<DesktopShortcutsService>(
+    () => DesktopShortcutsService(
+      playerService: getIt<AudioPlayerService>(),
+      libraryRepository: getIt<LibraryRepository>(),
+    ),
+  );
 
     AudioQuality mapQuality(String q) {
       switch (q.toLowerCase()) {
@@ -255,26 +282,6 @@ getIt.registerLazySingleton<LibraryRepository>(
           return AudioQuality.high;
       }
     }
-
-    getIt<AudioPlayerService>().configureQueueResolvers(
-      streamCache: getIt<StreamCacheService>(),
-      deferredResolver: (songId, title, artist, quality) async {
-        final pre = mediaResolverService.takePreResolved(songId);
-        if (pre != null) return pre;
-        final placeholder = Song(
-          id: songId,
-          title: title,
-          artist: artist,
-          duration: Duration.zero,
-          thumbnails: const Thumbnails(),
-          youtubeId: RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(songId) ? songId : null,
-        );
-        return mediaResolverService.resolveForPlayback(
-          placeholder,
-          preferredQuality: quality,
-        );
-      },
-    );
 
     YouTubeAudioSource.streamFallbackResolver = (videoId, quality) async {
       final placeholder = Song(

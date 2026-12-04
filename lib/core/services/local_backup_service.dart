@@ -797,10 +797,10 @@ class LocalBackupService {
   /// Backup files live in storage other parties may be able to modify, so
   /// every candidate is size-capped and schema-validated *before* anything
   /// is written; a corrupt or hostile file is rejected wholesale.
-  Future<void> restoreIfNeeded() async {
+  Future<bool> restoreIfNeeded() async {
     try {
       final candidates = await _existingBackupFiles();
-      if (candidates.isEmpty) return;
+      if (candidates.isEmpty) return false;
 
       final List<(DateTime, Map<String, Map<String, dynamic>>)> validBackups = [];
       final downloadRoots = await DownloadPathGuard.allowedRoots();
@@ -835,15 +835,16 @@ class LocalBackupService {
         }
       }
 
-      if (validBackups.isEmpty) return;
+      if (validBackups.isEmpty) return false;
 
       // Sort newest first
       validBackups.sort((a, b) => b.$1.compareTo(a.$1));
 
       // Restore from the newest valid backup
-      await _writeValidatedBoxes(validBackups.first.$2);
+      return await _writeValidatedBoxes(validBackups.first.$2);
     } catch (_) {
       // If the backup is corrupt or unreadable, ignore it.
+      return false;
     }
   }
 
@@ -941,7 +942,9 @@ class LocalBackupService {
   }
 
   /// Writes validated entries into currently-empty boxes only.
-  Future<void> _writeValidatedBoxes(Map<String, Map<String, dynamic>> boxes) async {
+  /// Returns true if at least one box was restored.
+  Future<bool> _writeValidatedBoxes(Map<String, Map<String, dynamic>> boxes) async {
+    var restoredAny = false;
     for (final String name in _boxes) {
       final Map<String, dynamic>? entries = boxes[name];
       if (entries == null || entries.isEmpty) continue;
@@ -952,6 +955,8 @@ class LocalBackupService {
       for (final MapEntry<String, dynamic> entry in entries.entries) {
         await box.put(entry.key, entry.value);
       }
+      restoredAny = true;
     }
+    return restoredAny;
   }
 }

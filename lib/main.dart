@@ -14,24 +14,31 @@ import 'core/di/injection.dart';
 import 'core/services/chart_service.dart';
 import 'core/services/crash_reporting_service.dart';
 import 'core/services/audio_player_service.dart';
+import 'core/services/download_service.dart';
 import 'core/services/kids_mode_service.dart';
 import 'core/services/lastfm_service.dart';
 import 'core/services/media_session_coordinator.dart';
 import 'core/services/local_backup_service.dart';
+import 'core/services/offline_mode_service.dart';
 import 'core/services/prism_audio_handler.dart';
+import 'core/services/recommendation_service.dart';
 import 'core/services/settings_service.dart';
 import 'core/services/user_profile_service.dart';
 import 'core/services/wear_os_service.dart';
 import 'core/services/desktop_window_service.dart';
 import 'core/services/desktop_media_controls_service.dart';
 import 'core/services/desktop_shortcuts_service.dart';
-import 'domain/repositories/library_repository.dart';
+import 'core/utils/logger.dart';
+import 'core/utils/pii_sanitizer.dart';
 import 'presentation/blocs/player/player.dart';
 import 'presentation/blocs/search/search.dart';
 import 'presentation/blocs/library/library.dart';
 import 'presentation/blocs/theme/theme.dart';
 import 'presentation/pages/home_page.dart';
 import 'presentation/pages/onboarding_page.dart';
+
+bool _loggerAttached = false;
+final ValueNotifier<int> _backupRestoreEpoch = ValueNotifier<int>(0);
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -40,14 +47,16 @@ void main() async {
   // Global uncaught crash & error reporting (privacy-first on-device logs & optional Sentry)
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
-    CrashReportingService.instance.recordError(
-      details.exception,
-      details.stack ?? StackTrace.empty,
-      context: details.context?.toString(),
+    unawaited(
+      CrashReportingService.instance.recordError(
+        details.exception,
+        details.stack ?? StackTrace.empty,
+        context: details.context?.toString(),
+      ),
     );
   };
   PlatformDispatcher.instance.onError = (error, stack) {
-    CrashReportingService.instance.recordError(error, stack);
+    unawaited(CrashReportingService.instance.recordError(error, stack));
     return true;
   };
 
@@ -55,17 +64,20 @@ void main() async {
   // search queries, stream URLs, or internal state in release logcat.
   if (kDebugMode) {
     Logger.root.level = Level.ALL;
-    Logger.root.onRecord.listen((record) {
-      debugPrint(
-        '[${record.level.name}] ${record.loggerName}: ${record.message}',
-      );
-      if (record.error != null) {
-        debugPrint('  error: ${record.error}');
-      }
-      if (record.stackTrace != null) {
-        debugPrint('  stack: ${record.stackTrace}');
-      }
-    });
+    if (!_loggerAttached) {
+      _loggerAttached = true;
+      Logger.root.onRecord.listen((record) {
+        debugPrint(
+          '[${record.level.name}] ${record.loggerName}: ${record.message}',
+        );
+        if (record.error != null) {
+          debugPrint('  error: ${record.error}');
+        }
+        if (record.stackTrace != null) {
+          debugPrint('  stack: ${record.stackTrace}');
+        }
+      });
+    }
   } else {
     Logger.root.level = Level.OFF;
   }
@@ -73,14 +85,15 @@ void main() async {
   try {
     // Initialize Hive FIRST, before any services that depend on it
     await Hive.initFlutter();
-    await CrashReportingService.instance.initialize();
 
-    // 1. Initialize dependencies so we can access AudioPlayerService
+    // Settings & crash reporting must be ready BEFORE DI / first frame
+    await Future.wait([
+      CrashReportingService.instance.initialize(),
+      SettingsService.instance.initialize().timeout(const Duration(seconds: 5)),
+    ]);
+
+    // Pure/fast DI registration (SettingsService is now guaranteed ready)
     await initializeDependencies().timeout(const Duration(seconds: 8));
-
-    // Settings must be ready before the app builds so the persisted theme
-    // mode is available to ThemeBloc on first frame.
-    await SettingsService.instance.initialize().timeout(const Duration(seconds: 5));
 
     // Set preferred orientations: allow all orientations on tablets/large screens,
     // while defaulting to portrait on compact phone devices.
@@ -109,8 +122,16 @@ void main() async {
       unawaited(_initializeBackgroundServices());
     });
   } catch (e, stack) {
-    debugPrint('Fatal initialization error: $e\n$stack');
-    runApp(StartupErrorApp(errorMessage: e.toString()));
+    logError('Fatal initialization error', e, stack);
+    runApp(StartupErrorApp(errorMessage: PiiSanitizer.sanitize(e.toString())));
+  }
+}
+
+Future<void> _safeInit(String name, Future<void> Function() task) async {
+  try {
+    await task().timeout(const Duration(seconds: 8));
+  } catch (e, stack) {
+    logError('Background init failed ($name)', e, stack);
   }
 }
 
@@ -137,32 +158,44 @@ Future<void> _initializeBackgroundServices() async {
       ).timeout(const Duration(seconds: 8));
       MediaSessionCoordinator.instance.attachHandler(audioHandler);
     } catch (e) {
-      debugPrint('AudioService init bypassed or unhandled on this platform: $e');
+      logDebug('AudioService init bypassed or unhandled on this platform: $e');
     }
 
     WearOsService.instance.initialize(playerService: audioPlayerService);
 
     await Future.wait([
-      KidsModeService.instance.initialize(),
-      UserProfileService.instance.initialize(),
-      getIt<LastFmService>().initialize(),
-      ChartService.instance.init(),
+      _safeInit('DownloadService', () => getIt<DownloadService>().initialize()),
+      _safeInit('OfflineModeService', () => getIt<OfflineModeService>().initialize()),
+      _safeInit('RecommendationService', () => getIt<RecommendationService>().initialize()),
+      _safeInit('KidsModeService', () => KidsModeService.instance.initialize()),
+      _safeInit('UserProfileService', () => UserProfileService.instance.initialize()),
+      _safeInit('LastFmService', () => getIt<LastFmService>().initialize()),
+      _safeInit('ChartService', () => ChartService.instance.init()),
     ]);
 
-    ChartService.instance.startAutoSync(
-      getRegionCode: () => SettingsService.instance.countryCode,
-      getRegionName: () => SettingsService.instance.selectedCountry.name,
-      getPreferredLanguages: () => SettingsService.instance.preferredLanguages,
-    );
+    try {
+      ChartService.instance.startAutoSync(
+        getRegionCode: () => SettingsService.instance.countryCode,
+        getRegionName: () => SettingsService.instance.selectedCountry.name,
+        getPreferredLanguages: () => SettingsService.instance.preferredLanguages,
+      );
+    } catch (e, stack) {
+      logError('ChartService.startAutoSync failed', e, stack);
+    }
 
     // Restore user library from the on-device backup (survives uninstall).
     try {
-      await LocalBackupService.instance.restoreIfNeeded().timeout(const Duration(seconds: 5));
+      final restored = await LocalBackupService.instance
+          .restoreIfNeeded()
+          .timeout(const Duration(seconds: 5));
+      if (restored) {
+        _backupRestoreEpoch.value++;
+      }
     } catch (e) {
-      debugPrint('Backup restore skipped due to timeout or error: $e');
+      logDebug('Backup restore skipped due to timeout or error: $e');
     }
-  } catch (e) {
-    debugPrint('Background services initialization error: $e');
+  } catch (e, stack) {
+    logError('Background services initialization error', e, stack);
   }
 }
 
@@ -276,7 +309,12 @@ class PrismMusicApp extends StatelessWidget {
         BlocProvider<PlayerBloc>.value(value: getIt<PlayerBloc>()),
         BlocProvider<SearchBloc>(create: (_) => getIt<SearchBloc>()),
         BlocProvider<LibraryBloc>(
-          create: (_) => getIt<LibraryBloc>()..add(const LoadLibraryEvent()),
+          create: (_) {
+            final bloc = getIt<LibraryBloc>()..add(const LoadLibraryEvent());
+            void onRestore() => bloc.add(const LoadLibraryEvent());
+            _backupRestoreEpoch.addListener(onRestore);
+            return bloc;
+          },
         ),
       ],
       child: BlocListener<PlayerBloc, PlayerState>(
@@ -307,12 +345,7 @@ class PrismMusicApp extends StatelessWidget {
               themeMode: themeState.themeMode,
               builder: (context, child) {
                 return DesktopShortcutsWrapper(
-                  service: DesktopShortcutsService(
-                    playerService: getIt<AudioPlayerService>(),
-                    libraryRepository: getIt.isRegistered<LibraryRepository>()
-                        ? getIt<LibraryRepository>()
-                        : null,
-                  ),
+                  service: getIt<DesktopShortcutsService>(),
                   child: child ?? const SizedBox.shrink(),
                 );
               },
