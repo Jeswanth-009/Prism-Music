@@ -31,6 +31,8 @@ import 'player_event.dart';
 import 'player_state.dart';
 import 'mixins/scrobble_mixin.dart';
 import 'mixins/sleep_timer_mixin.dart';
+import 'controllers/playback_progress_controller.dart';
+import 'controllers/player_queue_controller.dart';
 
 
 /// BLoC for managing audio player state
@@ -45,6 +47,14 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   final StreamLoaderService _streamLoader;
   final DownloadService _downloadService;
   final SettingsService _settingsService;
+  final PlaybackProgressController _progressController =
+      PlaybackProgressController();
+  final PlayerQueueController _queueController = const PlayerQueueController();
+
+  /// High-frequency playback progress stream (position, buffered, duration)
+  /// exposed separately so seekbars can rebuild without full [PlayerState] diffs.
+  ValueListenable<PlaybackProgress> get progressListenable =>
+      _progressController.listenable;
   bool _fastStartEnabled = true;
   double _preSleepTimerVolume = 1.0;
 
@@ -1200,31 +1210,20 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       return;
     }
 
-    if (state.hasNext) {
+    if (state.hasNext ||
+        (state.repeatMode == RepeatMode.all && state.queue.isNotEmpty)) {
+      final nextIndex = _queueController.resolveNextIndex(
+        queue: state.queue,
+        queueIndex: state.queueIndex,
+        repeatMode: state.repeatMode,
+        isOffline: OfflineModeService.instance.isOffline,
+        isDownloaded: _downloadService.isDownloaded,
+      );
+      if (nextIndex == null) return;
+
       // A manual skip is explicit user intent: clear any open circuit and
       // per-song retry budgets so the target song always gets a real attempt.
       _reliability.resetCircuitBreaker();
-      int nextIndex = state.queueIndex + 1;
-      if (OfflineModeService.instance.isOffline) {
-        int found = -1;
-        for (int i = state.queueIndex + 1; i < state.queue.length; i++) {
-          if (_downloadService.isDownloaded(state.queue[i].playableId)) {
-            found = i;
-            break;
-          }
-        }
-        if (found != -1) {
-          nextIndex = found;
-        } else if (state.repeatMode == RepeatMode.all) {
-          for (int i = 0; i < state.queue.length; i++) {
-            if (_downloadService.isDownloaded(state.queue[i].playableId)) {
-              found = i;
-              break;
-            }
-          }
-          if (found != -1) nextIndex = found;
-        }
-      }
       final nextSong = state.queue[nextIndex];
 
       // Immediately update queue index to show responsiveness
@@ -1237,17 +1236,6 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
           song: nextSong,
           queue: state.queue,
           queueIndex: nextIndex,
-        ),
-      );
-    } else if (state.repeatMode == RepeatMode.all && state.queue.isNotEmpty) {
-      // Loop back to first song
-      _reliability.resetCircuitBreaker();
-      emit(state.copyWith(queueIndex: 0, status: PlayerStatus.loading));
-      add(
-        PlaySongEvent(
-          song: state.queue.first,
-          queue: state.queue,
-          queueIndex: 0,
         ),
       );
     }
@@ -1274,20 +1262,19 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       return;
     }
 
-    if (state.hasPrevious) {
+    if (state.hasPrevious ||
+        (state.repeatMode == RepeatMode.all && state.queue.isNotEmpty)) {
+      final prevIndex = _queueController.resolvePreviousIndex(
+        queue: state.queue,
+        queueIndex: state.queueIndex,
+        repeatMode: state.repeatMode,
+        isOffline: OfflineModeService.instance.isOffline,
+        isDownloaded: _downloadService.isDownloaded,
+      );
+      if (prevIndex == null) return;
+
       // Same as _onNext: user intent overrides the circuit breaker.
       _reliability.resetCircuitBreaker();
-      int prevIndex = state.queueIndex - 1;
-      if (OfflineModeService.instance.isOffline) {
-        int found = -1;
-        for (int i = state.queueIndex - 1; i >= 0; i--) {
-          if (_downloadService.isDownloaded(state.queue[i].playableId)) {
-            found = i;
-            break;
-          }
-        }
-        if (found != -1) prevIndex = found;
-      }
       final prevSong = state.queue[prevIndex];
 
       emit(state.copyWith(queueIndex: prevIndex, status: PlayerStatus.loading));
@@ -1300,25 +1287,16 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
           queueIndex: prevIndex,
         ),
       );
-    } else if (state.repeatMode == RepeatMode.all && state.queue.isNotEmpty) {
-      _reliability.resetCircuitBreaker();
-      final lastIndex = state.queue.length - 1;
-      emit(state.copyWith(queueIndex: lastIndex, status: PlayerStatus.loading));
-      add(
-        PlaySongEvent(
-          song: state.queue[lastIndex],
-          queue: state.queue,
-          queueIndex: lastIndex,
-        ),
-      );
     } else {
       await _audioPlayer.seek(Duration.zero);
+      _progressController.updatePosition(Duration.zero);
       emit(state.copyWith(position: Duration.zero));
     }
   }
 
   Future<void> _onSeek(SeekEvent event, Emitter<PlayerState> emit) async {
     await _audioPlayer.seek(event.position);
+    _progressController.updatePosition(event.position);
     emit(state.copyWith(position: event.position));
     _persistCurrentSession(customPosition: event.position);
   }
@@ -1346,55 +1324,30 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     Emitter<PlayerState> emit,
   ) async {
     if (event.enabled && !state.isShuffleEnabled) {
-      // Enable shuffle - preserve the active track pointer
-      final current = state.currentSong;
-      final currentIdx = state.queueIndex;
-      final original = List<Song>.from(
-        state.originalQueue.isNotEmpty ? state.originalQueue : state.queue,
+      final result = _queueController.enableShuffle(
+        queue: state.queue,
+        originalQueue: state.originalQueue,
+        queueIndex: state.queueIndex,
+        currentSong: state.currentSong,
       );
-
-      final shuffled = List<Song>.from(state.queue);
-      if (current != null && currentIdx >= 0 && currentIdx < shuffled.length) {
-        final activeSong = shuffled.removeAt(currentIdx);
-        shuffled.shuffle();
-        shuffled.insert(0, activeSong);
-        emit(state.copyWith(
-          isShuffleEnabled: true,
-          queue: shuffled,
-          originalQueue: original,
-          queueIndex: 0,
-        ));
-      } else {
-        shuffled.shuffle();
-        emit(state.copyWith(
-          isShuffleEnabled: true,
-          queue: shuffled,
-          originalQueue: original,
-        ));
-      }
+      emit(state.copyWith(
+        isShuffleEnabled: true,
+        queue: result.queue,
+        originalQueue: result.originalQueue,
+        queueIndex: result.queueIndex,
+      ));
       MediaSessionCoordinator.instance.notifyQueueChanged();
     } else if (!event.enabled && state.isShuffleEnabled) {
-      // Disable shuffle - restore original queue while preserving active track
-      final restored = List<Song>.from(
-        state.originalQueue.isNotEmpty ? state.originalQueue : state.queue,
+      final result = _queueController.disableShuffle(
+        queue: state.queue,
+        originalQueue: state.originalQueue,
+        queueIndex: state.queueIndex,
+        currentSong: state.currentSong,
       );
-      int originalIndex = -1;
-      if (state.currentSong != null) {
-        originalIndex = restored.indexWhere(
-          (s) => s.playableId == state.currentSong!.playableId,
-        );
-      }
-      if (originalIndex == -1) {
-        originalIndex = state.queueIndex.clamp(
-          0,
-          (restored.length - 1).clamp(0, 999999),
-        );
-      }
-
       emit(state.copyWith(
         isShuffleEnabled: false,
-        queue: restored,
-        queueIndex: originalIndex,
+        queue: result.queue,
+        queueIndex: result.queueIndex,
       ));
       MediaSessionCoordinator.instance.notifyQueueChanged();
     }
@@ -1428,18 +1381,13 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     AddToQueueEvent event,
     Emitter<PlayerState> emit,
   ) async {
-    final updatedQueue = List<Song>.from(state.queue);
-    final updatedOriginal = List<Song>.from(
-      state.originalQueue.isNotEmpty ? state.originalQueue : state.queue,
+    final result = _queueController.addToQueue(
+      queue: state.queue,
+      originalQueue: state.originalQueue,
+      queueIndex: state.queueIndex,
+      song: event.song,
+      playNext: event.playNext,
     );
-    if (event.playNext) {
-      final insertIndex = (state.queueIndex + 1).clamp(0, updatedQueue.length);
-      updatedQueue.insert(insertIndex, event.song);
-      updatedOriginal.add(event.song);
-    } else {
-      updatedQueue.add(event.song);
-      updatedOriginal.add(event.song);
-    }
 
     // The native queue only supports appending (no insert API), so "Play
     // Next" inserts and already-diverged queues leave the native side alone;
@@ -1447,7 +1395,10 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     final canAppendNatively =
         !event.playNext && _audioPlayer.isQueueMode && _isNativeQueueInSync;
 
-    emit(state.copyWith(queue: updatedQueue, originalQueue: updatedOriginal));
+    emit(state.copyWith(
+      queue: result.queue,
+      originalQueue: result.originalQueue,
+    ));
     MediaSessionCoordinator.instance.notifyQueueChanged();
     _persistCurrentSession();
 
@@ -1458,34 +1409,23 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     _safePrefetchSongArtwork(event.song);
     final preferredQuality = _startupQuality(state.audioQuality);
     _streamLoader.prefetch(event.song, preferredQuality: preferredQuality);
-    _prefetchAhead(updatedQueue, state.queueIndex, quality: preferredQuality);
+    _prefetchAhead(result.queue, state.queueIndex, quality: preferredQuality);
   }
 
   Future<void> _onRemoveFromQueue(
     RemoveFromQueueEvent event,
     Emitter<PlayerState> emit,
   ) async {
-    if (event.index < 0 || event.index >= state.queue.length) return;
-
-    final removedSong = state.queue[event.index];
-    final updatedQueue = List<Song>.from(state.queue)..removeAt(event.index);
-
-    final updatedOriginal = List<Song>.from(
-      state.originalQueue.isNotEmpty ? state.originalQueue : state.queue,
+    final result = _queueController.removeFromQueue(
+      queue: state.queue,
+      originalQueue: state.originalQueue,
+      queueIndex: state.queueIndex,
+      removeIndex: event.index,
     );
-    final origIdx = updatedOriginal.indexWhere(
-      (s) => s.playableId == removedSong.playableId,
-    );
-    if (origIdx != -1) {
-      updatedOriginal.removeAt(origIdx);
-    }
+    if (result == null) return;
 
-    int newIndex = state.queueIndex;
-    if (event.index < state.queueIndex) {
-      newIndex--;
-    } else if (event.index == state.queueIndex) {
-      // Removing the currently active track
-      if (updatedQueue.isEmpty) {
+    if (result.removedActiveTrack) {
+      if (result.queueEmpty) {
         await _onStop(const StopEvent(), emit);
         emit(state.copyWith(
           queue: const [],
@@ -1495,28 +1435,20 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
         ));
         MediaSessionCoordinator.instance.notifyQueueChanged();
         return;
-      } else {
-        if (newIndex >= updatedQueue.length) {
-          newIndex = updatedQueue.length - 1;
-        }
-        final nextSong = updatedQueue[newIndex];
-        add(PlaySongEvent(
-          song: nextSong,
-          queue: updatedQueue,
-          queueIndex: newIndex,
-        ));
-        return;
       }
-    }
-
-    if (updatedQueue.isNotEmpty && newIndex >= updatedQueue.length) {
-      newIndex = updatedQueue.length - 1;
+      final nextSong = result.queue[result.queueIndex];
+      add(PlaySongEvent(
+        song: nextSong,
+        queue: result.queue,
+        queueIndex: result.queueIndex,
+      ));
+      return;
     }
 
     emit(state.copyWith(
-      queue: updatedQueue,
-      originalQueue: updatedOriginal,
-      queueIndex: newIndex,
+      queue: result.queue,
+      originalQueue: result.originalQueue,
+      queueIndex: result.queueIndex,
     ));
     MediaSessionCoordinator.instance.notifyQueueChanged();
     _persistCurrentSession();
@@ -1526,33 +1458,19 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     ReorderQueueEvent event,
     Emitter<PlayerState> emit,
   ) async {
-    if (event.oldIndex < 0 ||
-        event.oldIndex >= state.queue.length ||
-        event.newIndex < 0 ||
-        event.newIndex >= state.queue.length ||
-        event.oldIndex == event.newIndex) {
-      return;
-    }
+    final result = _queueController.reorderQueue(
+      queue: state.queue,
+      originalQueue: state.originalQueue,
+      queueIndex: state.queueIndex,
+      oldIndex: event.oldIndex,
+      newIndex: event.newIndex,
+    );
+    if (result == null) return;
 
-    final updatedQueue = List<Song>.from(state.queue);
-    final song = updatedQueue.removeAt(event.oldIndex);
-    updatedQueue.insert(event.newIndex, song);
-
-    int newIndex = state.queueIndex;
-    if (state.queueIndex == event.oldIndex) {
-      newIndex = event.newIndex;
-    } else if (event.oldIndex < state.queueIndex &&
-        event.newIndex >= state.queueIndex) {
-      newIndex--;
-    } else if (event.oldIndex > state.queueIndex &&
-        event.newIndex <= state.queueIndex) {
-      newIndex++;
-    }
-
-    emit(state.copyWith(queue: updatedQueue, queueIndex: newIndex));
+    emit(state.copyWith(queue: result.queue, queueIndex: result.queueIndex));
     MediaSessionCoordinator.instance.notifyQueueChanged();
     _persistCurrentSession();
-    _safePrefetchUpcomingArtwork(updatedQueue, newIndex);
+    _safePrefetchUpcomingArtwork(result.queue, result.queueIndex);
   }
 
   Future<void> _onClearQueue(
@@ -1677,6 +1595,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     await _audioPlayer.stop();
     await _audioFocus.deactivate();
     _reliability.resetCircuitBreaker();
+    _progressController.reset();
     emit(PlayerState(
       autoPlay: state.autoPlay,
       audioQuality: state.audioQuality,
@@ -1690,7 +1609,10 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   }
 
   void _onPositionUpdate(PositionUpdateEvent event, Emitter<PlayerState> emit) {
-    emit(state.copyWith(position: event.position));
+    _progressController.updatePosition(event.position);
+    if (event.position != state.position) {
+      emit(state.copyWith(position: event.position));
+    }
 
     if (state.sleepTimerEndOfTrack &&
         state.duration > Duration.zero &&
@@ -1738,11 +1660,17 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     BufferedPositionUpdateEvent event,
     Emitter<PlayerState> emit,
   ) {
-    emit(state.copyWith(bufferedPosition: event.bufferedPosition));
+    _progressController.updateBuffered(event.bufferedPosition);
+    if (event.bufferedPosition != state.bufferedPosition) {
+      emit(state.copyWith(bufferedPosition: event.bufferedPosition));
+    }
   }
 
   void _onDurationUpdate(DurationUpdateEvent event, Emitter<PlayerState> emit) {
-    emit(state.copyWith(duration: event.duration));
+    _progressController.updateDuration(event.duration);
+    if (event.duration != state.duration) {
+      emit(state.copyWith(duration: event.duration));
+    }
   }
 
   void _onPlayerStateChanged(
@@ -2252,45 +2180,22 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     _AddRecommendationsEvent event,
     Emitter<PlayerState> emit,
   ) {
-    final availableCapacity = 50 - state.queue.length;
-    if (availableCapacity <= 0) return;
+    final result = _queueController.mergeRecommendations(
+      queue: state.queue,
+      candidates: event.songs,
+    );
 
-    final uniqueSongs = <Song>[];
-    final seenKeys = state.queue
-        .map(
-          (s) =>
-              '${s.title.toLowerCase().trim()}|${s.artist.toLowerCase().trim()}',
-        )
-        .toSet();
-    final seenIds = state.queue
-        .map((s) => s.playableId)
-        .where((id) => id.isNotEmpty)
-        .toSet();
-
-    for (final song in event.songs) {
-      if (uniqueSongs.length >= availableCapacity) break;
-      final key =
-          '${song.title.toLowerCase().trim()}|${song.artist.toLowerCase().trim()}';
-      if (seenKeys.contains(key)) continue;
-      // Same underlying track can surface with slightly different metadata —
-      // dedupe by playable id as well so it isn't queued twice.
-      if (song.playableId.isNotEmpty && !seenIds.add(song.playableId)) continue;
-      seenKeys.add(key);
-      uniqueSongs.add(song);
-    }
-
-    if (uniqueSongs.isNotEmpty) {
-      final updatedQueue = [...state.queue, ...uniqueSongs];
-      emit(state.copyWith(queue: updatedQueue));
+    if (result.addedSongs.isNotEmpty) {
+      emit(state.copyWith(queue: result.queue));
       _log(
-        'Added ${uniqueSongs.length} recommendations to queue (total: ${updatedQueue.length})',
+        'Added ${result.addedSongs.length} recommendations to queue (total: ${result.queue.length})',
       );
       // Keep the native ConcatenatingAudioSource in lock-step with the bloc
       // queue. Without this the native queue ends early, completion handling
       // has to rebuild the whole queue from scratch, and playback stalls or
       // jumps instead of simply advancing to the next track.
       if (_audioPlayer.isQueueMode) {
-        final payload = uniqueSongs.map((s) => _queueEntryFor(s)).toList();
+        final payload = result.addedSongs.map((s) => _queueEntryFor(s)).toList();
         unawaited(_audioPlayer.appendToQueue(payload));
       }
       // Next button in the media notification may now be usable.
@@ -2416,46 +2321,21 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   /// Returns null when the song cannot be identified at all, in which case
   /// the index change is ignored rather than applied to the wrong entry.
   int? _blocIndexForNativeIndex(int nativeIndex) {
-    final mediaId = _audioPlayer.mediaIdAt(nativeIndex);
-
-    if (mediaId == null) {
-      // No identity available: positional mapping is all we have.
-      return (nativeIndex < state.queue.length) ? nativeIndex : null;
-    }
-
-    // Positional hit first - the common, in-sync case.
-    if (nativeIndex < state.queue.length &&
-        state.queue[nativeIndex].playableId == mediaId) {
-      return nativeIndex;
-    }
-
-    // The queues have drifted: take the nearest identity match, forward then
-    // backward, so duplicate ids resolve to the closest position.
-    for (var offset = 1; offset < state.queue.length; offset++) {
-      final forward = nativeIndex + offset;
-      if (forward < state.queue.length &&
-          state.queue[forward].playableId == mediaId) {
-        return forward;
-      }
-      final backward = nativeIndex - offset;
-      if (backward >= 0 && state.queue[backward].playableId == mediaId) {
-        return backward;
-      }
-    }
-    return null;
+    return _queueController.blocIndexForNativeIndex(
+      queue: state.queue,
+      nativeIndex: nativeIndex,
+      mediaId: _audioPlayer.mediaIdAt(nativeIndex),
+    );
   }
 
   /// Whether the native playback queue currently matches the bloc queue's
   /// order (same length, same song sequence). Only then can the native
   /// auto-advance order be trusted for manual skips and extended by appends.
   bool get _isNativeQueueInSync {
-    final nativeIds = _audioPlayer.queueMediaIds;
-    final queue = state.queue;
-    if (nativeIds.length != queue.length) return false;
-    for (var i = 0; i < queue.length; i++) {
-      if (nativeIds[i] != queue[i].playableId) return false;
-    }
-    return true;
+    return _queueController.isNativeQueueInSync(
+      queue: state.queue,
+      nativeMediaIds: _audioPlayer.queueMediaIds,
+    );
   }
 
   /// Arms a one-shot timer for a track the native queue advanced to on its
@@ -2884,6 +2764,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     await _errorSubscription?.cancel();
     await _indexSubscription?.cancel();
     await _crossfadeSubscription?.cancel();
+    _progressController.dispose();
     await super.close();
   }
 }
