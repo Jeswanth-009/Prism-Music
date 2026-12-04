@@ -18,14 +18,13 @@ class _StubResolver implements AudioStreamResolver {
   @override
   final String resolverName;
   @override
-  final bool isAvailable;
+  bool get isAvailable => true;
 
   int calls = 0;
   Future<StreamInfo?> Function(Song song, AudioQuality quality)? onResolve;
 
   _StubResolver(
     this.resolverName, {
-    this.isAvailable = true,
     this.onResolve,
   });
 
