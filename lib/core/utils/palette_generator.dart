@@ -7,6 +7,7 @@
 
 import 'dart:async';
 import 'dart:collection';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:ui' show Color, ImageByteFormat;
@@ -150,13 +151,50 @@ class PaletteGenerator with Diagnosticable {
       'The encoding must be RGBA with 8 bits per channel.',
     );
 
-    final _ColorCutQuantizer quantizer = _ColorCutQuantizer(
-      encodedImage,
-      maxColors: maximumColorCount,
-      filters: filters,
-      region: region,
-    );
-    final List<PaletteColor> colors = await quantizer.quantizedColors;
+    final bool canUseWorkerIsolate = filters.isEmpty ||
+        (filters.length == 1 &&
+            identical(filters.first, avoidRedBlackWhitePaletteFilter));
+
+    final List<PaletteColor> colors;
+    if (canUseWorkerIsolate) {
+      final Uint8List rawBytes = encodedImage.byteData.buffer.asUint8List(
+        encodedImage.byteData.offsetInBytes,
+        encodedImage.byteData.lengthInBytes,
+      );
+      final int width = encodedImage.width;
+      final int height = encodedImage.height;
+      final int rowStart = region != null ? region.top.floor() : 0;
+      final int rowEnd = region != null ? region.bottom.floor() : height;
+      final int colStart = region != null ? region.left.floor() : 0;
+      final int colEnd = region != null ? region.right.floor() : width;
+      final bool applyDefaultFilter = filters.isNotEmpty;
+
+      // Copy into a standalone Uint8List so Isolate.run can transfer cleanly.
+      final Uint8List bytesCopy = Uint8List.fromList(rawBytes);
+      final List<(int, int)> rawSwatches = await Isolate.run(
+        () => _quantizeInIsolate(
+          bytesCopy,
+          width: width,
+          rowStart: rowStart,
+          rowEnd: rowEnd,
+          colStart: colStart,
+          colEnd: colEnd,
+          maxColors: maximumColorCount,
+          applyDefaultFilter: applyDefaultFilter,
+        ),
+      );
+      colors = rawSwatches
+          .map((e) => PaletteColor(Color(e.$1), e.$2))
+          .toList();
+    } else {
+      final _ColorCutQuantizer quantizer = _ColorCutQuantizer(
+        encodedImage,
+        maxColors: maximumColorCount,
+        filters: filters,
+        region: region,
+      );
+      colors = await quantizer.quantizedColors;
+    }
     return PaletteGenerator.fromColors(
       colors,
       targets: targets,
@@ -189,7 +227,8 @@ class PaletteGenerator with Diagnosticable {
     ],
     List<PaletteTarget> targets = const <PaletteTarget>[],
   }) async {
-    final ByteData? imageData = await image.toByteData();
+    final ByteData? imageData =
+        await image.toByteData(format: ImageByteFormat.rawRgba);
     if (imageData == null) {
       throw StateError('Failed to encode the image.');
     }
@@ -232,6 +271,8 @@ class PaletteGenerator with Diagnosticable {
   /// The [timeout] describes how long to wait for the image to load before
   /// giving up on it. A value of Duration.zero implies waiting forever. The
   /// default timeout is 15 seconds.
+  static const int _maxAnalysisDimension = 64;
+
   static Future<PaletteGenerator> fromImageProvider(
     ImageProvider imageProvider, {
     Size? size,
@@ -256,46 +297,83 @@ class PaletteGenerator with Diagnosticable {
             (region.bottomRight.dx <= size!.width &&
                 region.bottomRight.dy <= size.height),
         'Region $region is outside the image $size');
-    final ImageStream stream = imageProvider.resolve(
+
+    // Downsample full-res network/file artwork before decoding so we never
+    // copy megabytes of RGBA pixels across the GPU/CPU boundary.
+    final int targetWidth = size != null
+        ? size.width.round().clamp(16, _maxAnalysisDimension)
+        : _maxAnalysisDimension;
+    final int targetHeight = size != null
+        ? size.height.round().clamp(16, _maxAnalysisDimension)
+        : _maxAnalysisDimension;
+
+    final ImageProvider effectiveProvider = region == null
+        ? ResizeImage.resizeIfNeeded(targetWidth, targetHeight, imageProvider)
+        : imageProvider;
+
+    final ImageStream stream = effectiveProvider.resolve(
       ImageConfiguration(size: size, devicePixelRatio: 1.0),
     );
-    final Completer<ui.Image> imageCompleter = Completer<ui.Image>();
+    final Completer<ImageInfo> imageCompleter = Completer<ImageInfo>();
     Timer? loadFailureTimeout;
     late ImageStreamListener listener;
-    listener = ImageStreamListener((ImageInfo info, bool synchronousCall) {
-      loadFailureTimeout?.cancel();
-      stream.removeListener(listener);
-      imageCompleter.complete(info.image);
-    });
+    listener = ImageStreamListener(
+      (ImageInfo info, bool synchronousCall) {
+        loadFailureTimeout?.cancel();
+        stream.removeListener(listener);
+        if (!imageCompleter.isCompleted) {
+          imageCompleter.complete(info);
+        } else {
+          info.dispose();
+        }
+      },
+      onError: (Object exception, StackTrace? stackTrace) {
+        loadFailureTimeout?.cancel();
+        stream.removeListener(listener);
+        if (!imageCompleter.isCompleted) {
+          imageCompleter.completeError(exception, stackTrace);
+        }
+      },
+    );
 
     if (timeout != Duration.zero) {
       loadFailureTimeout = Timer(timeout, () {
         stream.removeListener(listener);
-        imageCompleter.completeError(
-          TimeoutException(
-              'Timeout occurred trying to load from $imageProvider'),
-        );
+        if (!imageCompleter.isCompleted) {
+          imageCompleter.completeError(
+            TimeoutException(
+                'Timeout occurred trying to load from $imageProvider'),
+          );
+        }
       });
     }
     stream.addListener(listener);
-    final ui.Image image = await imageCompleter.future;
-    ui.Rect? newRegion = region;
-    if (size != null && region != null) {
-      final double scale = image.width / size.width;
-      newRegion = Rect.fromLTRB(
-        region.left * scale,
-        region.top * scale,
-        region.right * scale,
-        region.bottom * scale,
+
+    final ImageInfo imageInfo = await imageCompleter.future;
+    try {
+      final ui.Image image = imageInfo.image;
+      ui.Rect? newRegion = region;
+      if (size != null && region != null) {
+        final double scaleX = image.width / size.width;
+        final double scaleY = image.height / size.height;
+        newRegion = Rect.fromLTRB(
+          region.left * scaleX,
+          region.top * scaleY,
+          region.right * scaleX,
+          region.bottom * scaleY,
+        );
+      }
+      return await PaletteGenerator.fromImage(
+        image,
+        region: newRegion,
+        maximumColorCount: maximumColorCount,
+        filters: filters,
+        targets: targets,
       );
+    } finally {
+      // Release the cloned GPU texture reference immediately.
+      imageInfo.dispose();
     }
-    return PaletteGenerator.fromImage(
-      image,
-      region: newRegion,
-      maximumColorCount: maximumColorCount,
-      filters: filters,
-      targets: targets,
-    );
   }
 
   static const int _defaultCalculateNumberColors = 16;
@@ -369,7 +447,6 @@ class PaletteGenerator with Diagnosticable {
         Set<PaletteTarget>.from(targets + PaletteTarget.baseTargets);
     final Set<Color> usedColors = <Color>{};
     for (final PaletteTarget target in allTargets) {
-      target._normalizeWeights();
       final PaletteColor? targetScore =
           _generateScoredTarget(target, usedColors);
       if (targetScore != null) {
@@ -421,20 +498,24 @@ class PaletteGenerator with Diagnosticable {
   double _generateScore(PaletteColor paletteColor, PaletteTarget target) {
     final HSLColor hslColor = HSLColor.fromColor(paletteColor.color);
 
+    final double weightSum =
+        target.saturationWeight + target.lightnessWeight + target.populationWeight;
+    final double invSum = weightSum > 0.0 ? (1.0 / weightSum) : 0.0;
+
     double saturationScore = 0.0;
     double valueScore = 0.0;
     double populationScore = 0.0;
 
     if (target.saturationWeight > 0.0) {
-      saturationScore = target.saturationWeight *
+      saturationScore = (target.saturationWeight * invSum) *
           (1.0 - (hslColor.saturation - target.targetSaturation).abs());
     }
     if (target.lightnessWeight > 0.0) {
-      valueScore = target.lightnessWeight *
+      valueScore = (target.lightnessWeight * invSum) *
           (1.0 - (hslColor.lightness - target.targetLightness).abs());
     }
     if (_dominantColor != null && target.populationWeight > 0.0) {
-      populationScore = target.populationWeight *
+      populationScore = (target.populationWeight * invSum) *
           (paletteColor.population / _dominantColor!.population);
     }
 
@@ -604,15 +685,6 @@ class PaletteTarget with Diagnosticable {
     darkMuted,
   ];
 
-  void _normalizeWeights() {
-    final double sum = saturationWeight + lightnessWeight + populationWeight;
-    if (sum != 0.0) {
-      saturationWeight /= sum;
-      lightnessWeight /= sum;
-      populationWeight /= sum;
-    }
-  }
-
   @override
   bool operator ==(Object other) {
     return other is PaletteTarget &&
@@ -751,6 +823,40 @@ class PaletteColor with Diagnosticable {
           ? white.withAlpha(lightTitleAlpha)
           : black.withAlpha(darkTitleAlpha ?? 255);
     }
+  }
+
+  /// Public WCAG 2.1 contrast ratio between [foreground] and opaque [background].
+  static double calculateContrast(Color foreground, Color background) =>
+      _calculateContrast(foreground, background);
+
+  /// Returns [preferred] if it meets [minContrast] against opaque [background],
+  /// otherwise adjusts lightness toward white or black until WCAG AA is met.
+  static Color ensureAccessibleForeground(
+    Color preferred,
+    Color background, {
+    double minContrast = _minContrastBodyText,
+  }) {
+    final opaqueBg = background.withAlpha(0xff);
+    if (_calculateContrast(preferred, opaqueBg) >= minContrast) {
+      return preferred;
+    }
+    final useLight = _calculateContrast(const Color(0xffffffff), opaqueBg) >=
+        _calculateContrast(const Color(0xff000000), opaqueBg);
+    final hsl = HSLColor.fromColor(preferred);
+    for (int step = 1; step <= 10; step++) {
+      final t = step / 10.0;
+      final candidate = hsl
+          .withLightness(
+            useLight
+                ? hsl.lightness + (1.0 - hsl.lightness) * t
+                : hsl.lightness * (1.0 - t),
+          )
+          .toColor();
+      if (_calculateContrast(candidate, opaqueBg) >= minContrast) {
+        return candidate;
+      }
+    }
+    return useLight ? const Color(0xffffffff) : const Color(0xff000000);
   }
 
   /// Returns the contrast ratio between [foreground] and [background].
@@ -1053,7 +1159,7 @@ class _ColorVolumeBox {
     colorSubset.sort(compareColors);
     colors.replaceRange(_lowerIndex, _upperIndex + 1, colorSubset);
     final int median = (_population / 2).round();
-    for (int i = 0, count = 0; i <= colorSubset.length; i++) {
+    for (int i = 0, count = 0; i < colorSubset.length; i++) {
       count += histogram[colorSubset[i]]!.value;
       if (count >= median) {
         // We never want to split on the upperIndex, as this will result in the
@@ -1346,5 +1452,227 @@ class _ColorCutQuantizer {
       }
     }
     return colors;
+  }
+}
+
+/// Top-level worker-isolate quantizer using a flat 15-bit RGB histogram.
+/// Returns `(argb, population)` pairs with zero `dart:ui` or `Color` allocations.
+List<(int, int)> _quantizeInIsolate(
+  Uint8List rgbaBytes, {
+  required int width,
+  required int rowStart,
+  required int rowEnd,
+  required int colStart,
+  required int colEnd,
+  required int maxColors,
+  required bool applyDefaultFilter,
+}) {
+  final histogram = Int32List(1 << 15);
+  final int rowStride = width * 4;
+
+  for (int row = rowStart; row < rowEnd; row++) {
+    final int rowOffset = row * rowStride;
+    for (int col = colStart; col < colEnd; col++) {
+      final int pos = rowOffset + col * 4;
+      final int a = rgbaBytes[pos + 3];
+      if ((a & 0xf8) == 0) continue; // Skip transparent pixels (matching 5-bit alpha == 0)
+      final int r5 = rgbaBytes[pos] >> 3;
+      final int g5 = rgbaBytes[pos + 1] >> 3;
+      final int b5 = rgbaBytes[pos + 2] >> 3;
+      histogram[(r5 << 10) | (g5 << 5) | b5]++;
+    }
+  }
+
+  bool isAllowedRgb(int r8, int g8, int b8) {
+    if (!applyDefaultFilter) return true;
+    final double rf = r8 / 255.0;
+    final double gf = g8 / 255.0;
+    final double bf = b8 / 255.0;
+    final double maxC = math.max(rf, math.max(gf, bf));
+    final double minC = math.min(rf, math.min(gf, bf));
+    final double delta = maxC - minC;
+    final double l = (maxC + minC) / 2.0;
+    if (l <= 0.05 || l >= 0.95) return false;
+    double s = 0.0;
+    double h = 0.0;
+    if (delta != 0.0) {
+      s = delta / (1.0 - (2.0 * l - 1.0).abs());
+      if (maxC == rf) {
+        h = 60.0 * (((gf - bf) / delta) % 6.0);
+      } else if (maxC == gf) {
+        h = 60.0 * (((bf - rf) / delta) + 2.0);
+      } else {
+        h = 60.0 * (((rf - gf) / delta) + 4.0);
+      }
+      if (h < 0.0) h += 360.0;
+    }
+    if (h >= 10.0 && h <= 37.0 && s <= 0.82) return false;
+    return true;
+  }
+
+  int expand5To8(int c5) => (c5 << 3) | (c5 >> 2);
+
+  final List<int> bins = <int>[];
+  for (int idx = 0; idx < histogram.length; idx++) {
+    final int pop = histogram[idx];
+    if (pop == 0) continue;
+    final int r8 = expand5To8((idx >> 10) & 0x1f);
+    final int g8 = expand5To8((idx >> 5) & 0x1f);
+    final int b8 = expand5To8(idx & 0x1f);
+    if (!isAllowedRgb(r8, g8, b8)) {
+      histogram[idx] = 0;
+      continue;
+    }
+    bins.add(idx);
+  }
+
+  if (bins.isEmpty) return const [];
+
+  if (bins.length <= maxColors) {
+    return bins.map((idx) {
+      final int r8 = (idx >> 10) << 3;
+      final int g8 = ((idx >> 5) & 0x1f) << 3;
+      final int b8 = (idx & 0x1f) << 3;
+      final int argb = (0xff << 24) | (r8 << 16) | (g8 << 8) | b8;
+      return (argb, histogram[idx]);
+    }).toList();
+  }
+
+  final PriorityQueue<_IsolateVolumeBox> queue =
+      HeapPriorityQueue<_IsolateVolumeBox>(
+    (a, b) => b.volume.compareTo(a.volume),
+  );
+  queue.add(_IsolateVolumeBox(0, bins.length - 1, histogram, bins));
+
+  while (queue.length < maxColors) {
+    final _IsolateVolumeBox box = queue.removeFirst();
+    if (box.canSplit) {
+      queue.add(box.splitBox());
+      queue.add(box);
+    } else {
+      queue.add(box);
+      break;
+    }
+  }
+
+  final List<(int, int)> out = <(int, int)>[];
+  for (final _IsolateVolumeBox box in queue.toList()) {
+    final (int argb, int pop) = box.averageColor();
+    final int r8 = (argb >> 16) & 0xff;
+    final int g8 = (argb >> 8) & 0xff;
+    final int b8 = argb & 0xff;
+    if (isAllowedRgb(r8, g8, b8)) {
+      out.add((argb, pop));
+    }
+  }
+  return out;
+}
+
+class _IsolateVolumeBox {
+  _IsolateVolumeBox(this._lowerIndex, this._upperIndex, this.histogram, this.bins) {
+    _fitMinimumBox();
+  }
+
+  final Int32List histogram;
+  final List<int> bins;
+  final int _lowerIndex;
+  int _upperIndex;
+
+  late int _population;
+  late int _minR;
+  late int _maxR;
+  late int _minG;
+  late int _maxG;
+  late int _minB;
+  late int _maxB;
+
+  int get volume =>
+      (_maxR - _minR + 1) * (_maxG - _minG + 1) * (_maxB - _minB + 1);
+
+  bool get canSplit => (1 + _upperIndex - _lowerIndex) > 1;
+
+  void _fitMinimumBox() {
+    int minR = 256, minG = 256, minB = 256;
+    int maxR = -1, maxG = -1, maxB = -1;
+    int count = 0;
+    for (int i = _lowerIndex; i <= _upperIndex; i++) {
+      final int idx = bins[i];
+      count += histogram[idx];
+      final int r = ((idx >> 10) & 0x1f) << 3;
+      final int g = ((idx >> 5) & 0x1f) << 3;
+      final int b = (idx & 0x1f) << 3;
+      if (r > maxR) maxR = r;
+      if (r < minR) minR = r;
+      if (g > maxG) maxG = g;
+      if (g < minG) minG = g;
+      if (b > maxB) maxB = b;
+      if (b < minB) minB = b;
+    }
+    _minR = minR;
+    _maxR = maxR;
+    _minG = minG;
+    _maxG = maxG;
+    _minB = minB;
+    _maxB = maxB;
+    _population = count;
+  }
+
+  _IsolateVolumeBox splitBox() {
+    final int rLen = _maxR - _minR;
+    final int gLen = _maxG - _minG;
+    final int bLen = _maxB - _minB;
+    final int dim = (rLen >= gLen && rLen >= bLen)
+        ? 0
+        : (gLen >= rLen && gLen >= bLen)
+            ? 1
+            : 2;
+
+    int keyFor(int idx) {
+      final int r = (idx >> 10) & 0x1f;
+      final int g = (idx >> 5) & 0x1f;
+      final int b = idx & 0x1f;
+      return switch (dim) {
+        0 => (r << 10) | (g << 5) | b,
+        1 => (g << 10) | (r << 5) | b,
+        _ => (b << 10) | (g << 5) | r,
+      };
+    }
+
+    final List<int> subset = bins.sublist(_lowerIndex, _upperIndex + 1);
+    subset.sort((a, b) => keyFor(a).compareTo(keyFor(b)));
+    bins.replaceRange(_lowerIndex, _upperIndex + 1, subset);
+
+    final int median = (_population / 2).round();
+    int splitPoint = _lowerIndex;
+    for (int i = 0, count = 0; i < subset.length; i++) {
+      count += histogram[subset[i]];
+      if (count >= median) {
+        splitPoint = math.min(_upperIndex - 1, i + _lowerIndex);
+        break;
+      }
+    }
+
+    final _IsolateVolumeBox newBox =
+        _IsolateVolumeBox(splitPoint + 1, _upperIndex, histogram, bins);
+    _upperIndex = splitPoint;
+    _fitMinimumBox();
+    return newBox;
+  }
+
+  (int, int) averageColor() {
+    int rSum = 0, gSum = 0, bSum = 0, totalPop = 0;
+    for (int i = _lowerIndex; i <= _upperIndex; i++) {
+      final int idx = bins[i];
+      final int pop = histogram[idx];
+      totalPop += pop;
+      rSum += pop * (((idx >> 10) & 0x1f) << 3);
+      gSum += pop * (((idx >> 5) & 0x1f) << 3);
+      bSum += pop * ((idx & 0x1f) << 3);
+    }
+    final int rMean = (rSum / totalPop).round();
+    final int gMean = (gSum / totalPop).round();
+    final int bMean = (bSum / totalPop).round();
+    final int argb = (0xff << 24) | (rMean << 16) | (gMean << 8) | bMean;
+    return (argb, totalPop);
   }
 }
