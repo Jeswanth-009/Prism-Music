@@ -18,20 +18,16 @@ class _FakeAudioOnlyStreamInfo implements yt.AudioOnlyStreamInfo {
   @override
   final yt.FileSize size;
 
-  final String codecSubtype;
-
   _FakeAudioOnlyStreamInfo({
     required String url,
     required int kbps,
-    this.codecSubtype = 'opus',
-    yt.StreamContainer? container,
   }) : url = Uri.parse(url),
        bitrate = yt.Bitrate(kbps * 1000),
-       container = container ?? yt.StreamContainer.webM,
+       container = yt.StreamContainer.webM,
        size = const yt.FileSize(1024 * 1024);
 
   @override
-  MediaType get codec => MediaType('audio', codecSubtype);
+  MediaType get codec => MediaType('audio', 'opus');
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
