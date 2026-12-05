@@ -8,6 +8,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.16] - 2026-12-05
+
+### Added
+
+- Smooth 16s CustomPaint mesh backdrop, swipe-down dismiss, centered header, and live cast status
+
+### Fixed
+
+- Enforce WCAG error/tertiary contrast, memoize ThemeData, wire PrismLookPreset, and support high contrast
+
+### Changed
+
+- Use PrismRadius.pill token in PlayerPage and MiniPlayer
+- Eliminate persistent mini-player rebuilds, wire progressListenable, and add swipe-up to expand
+
 ## [1.1.15] - 2026-12-05
 
 ### Fixed
@@ -2097,3 +2112,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.13]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.13
 [1.1.14]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.14
 [1.1.15]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.15
+[1.1.16]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.16
