@@ -618,7 +618,7 @@ class _PlayerPageState extends State<PlayerPage> {
               width: 36,
               height: 4,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(PrismRadius.pill),
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.24),
               ),
             ),

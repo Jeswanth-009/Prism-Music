@@ -341,7 +341,7 @@ class _MiniProgressBar extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: PrismRadius.md),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(1),
+          borderRadius: BorderRadius.circular(PrismRadius.pill),
           child: LinearProgressIndicator(
             minHeight: 2,
             value: progress,
