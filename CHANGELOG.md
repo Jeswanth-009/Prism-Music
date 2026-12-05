@@ -8,6 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.14] - 2026-12-05
+
+### Changed
+
+- Offload PCM acoustic scan to Isolate.run with bounded cache and harden normalization gain
+- Eliminate per-frame FFT allocations, fix clamp/frame bugs, and normalize climax scoring
+- Add in-place FFT, stream EBU R128 in O(1) RAM, and harden filters against NaN and invalid rates
+
 ## [1.1.13] - 2026-12-05
 
 ### Fixed
@@ -2080,3 +2088,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.11]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.11
 [1.1.12]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.12
 [1.1.13]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.13
+[1.1.14]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.14
