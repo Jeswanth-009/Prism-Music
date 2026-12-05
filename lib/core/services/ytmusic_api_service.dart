@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dart_ytmusic_api/yt_music.dart';
@@ -5,8 +6,14 @@ import 'package:dart_ytmusic_api/types.dart';
 import 'package:logging/logging.dart';
 
 class YtMusicApiService {
-  final dynamic _ytMusic = YTMusic();
+  static const Duration _initTimeout = Duration(seconds: 10);
+  static const Duration _requestTimeout = Duration(seconds: 10);
+  static const Duration _playlistTimeout = Duration(seconds: 15);
+
+  final dynamic _ytMusic;
   final Logger _logger = Logger('YtMusicApiService');
+
+  YtMusicApiService({dynamic ytMusic}) : _ytMusic = ytMusic ?? YTMusic();
 
   static const String _songsParams = 'Eg-KAQwIARAAGAAgACgAMABqChAEEAMQCRAFEAo%3D';
   static const String _artistsParams = 'Eg-KAQwIABAAGAAgASgAMABqChAEEAMQCRAFEAo%3D';
@@ -14,27 +21,39 @@ class YtMusicApiService {
   static const String _playlistsParams = 'Eg-KAQwIABAAGAAgACgBMABqChAEEAMQCRAFEAo%3D';
 
   bool _initialized = false;
+  Future<void>? _initInFlight;
 
   Future<void> _ensureInitialized() async {
-    if (_initialized) {
+    if (_initialized) return;
+    if (_initInFlight != null) {
+      await _initInFlight;
       return;
     }
 
+    final completer = Completer<void>();
+    _initInFlight = completer.future;
     try {
-      await _ytMusic.initialize();
+      await (_ytMusic.initialize() as Future).timeout(_initTimeout);
       _initialized = true;
     } catch (e) {
       _logger.warning('YTMusic initialization failed, will retry on next request: $e');
+    } finally {
+      if (!completer.isCompleted) completer.complete();
+      _initInFlight = null;
     }
   }
+
   Future<Map<String, dynamic>> getPlaylist(String playlistId) async {
+    if (playlistId.trim().isEmpty) return <String, dynamic>{};
     await _ensureInitialized();
     try {
-      final raw = await _ytMusic.getPlaylist(playlistId);
+      final raw = await (_ytMusic.getPlaylist(playlistId) as Future)
+          .timeout(_playlistTimeout);
       final map = _toMap(raw) ?? <String, dynamic>{};
       try {
-        final videos = await _ytMusic.getPlaylistVideos(playlistId);
-        final tracksList = (videos as List)
+        final videos = await (_ytMusic.getPlaylistVideos(playlistId) as Future)
+            .timeout(_playlistTimeout);
+        final tracksList = _normalizeToList(videos)
             .map((v) => _toMap(v))
             .whereType<Map<String, dynamic>>()
             .toList();
@@ -53,9 +72,11 @@ class YtMusicApiService {
   }
 
   Future<Map<String, dynamic>> getArtist(String artistId) async {
+    if (artistId.trim().isEmpty) return <String, dynamic>{};
     await _ensureInitialized();
     try {
-      final raw = await _ytMusic.getArtist(artistId);
+      final raw = await (_ytMusic.getArtist(artistId) as Future)
+          .timeout(_requestTimeout);
       return _toMap(raw) ?? <String, dynamic>{};
     } catch (e, st) {
       _logger.severe('getArtist failed for "$artistId"', e, st);
@@ -64,9 +85,11 @@ class YtMusicApiService {
   }
 
   Future<Map<String, dynamic>> getAlbum(String albumId) async {
+    if (albumId.trim().isEmpty) return <String, dynamic>{};
     await _ensureInitialized();
     try {
-      final raw = await _ytMusic.getAlbum(albumId);
+      final raw = await (_ytMusic.getAlbum(albumId) as Future)
+          .timeout(_requestTimeout);
       return _toMap(raw) ?? <String, dynamic>{};
     } catch (e, st) {
       _logger.severe('getAlbum failed for "$albumId"', e, st);
@@ -75,9 +98,11 @@ class YtMusicApiService {
   }
 
   Future<List<Map<String, dynamic>>> searchSongs(String query) async {
+    if (query.trim().isEmpty) return const [];
     await _ensureInitialized();
     try {
-      final raw = await _ytMusic.searchSongs(query);
+      final raw = await (_ytMusic.searchSongs(query) as Future)
+          .timeout(_requestTimeout);
       final list = _normalizeToList(raw)
           .map(_toMap)
           .whereType<Map<String, dynamic>>()
@@ -105,13 +130,15 @@ class YtMusicApiService {
 
   /// Directly fetches Radio Mixes (RDCLAK, RDMM) using the watch playlist endpoint.
   Future<Map<String, dynamic>> getRadioPlaylist(String playlistId) async {
+    if (playlistId.trim().isEmpty) return <String, dynamic>{};
     await _ensureInitialized();
     try {
       final body = <String, dynamic>{
         'playlistId': playlistId,
       };
-      
-      final raw = await _ytMusic.constructRequest('next', body: body);
+
+      final raw = await (_ytMusic.constructRequest('next', body: body) as Future)
+          .timeout(_playlistTimeout);
       
       final contents = _dig(raw, [
         'contents',
@@ -135,8 +162,9 @@ class YtMusicApiService {
 
       final out = <Map<String, dynamic>>[];
       for (final item in contents) {
+        if (item is! Map) continue;
         final renderer = item['playlistPanelVideoRenderer'];
-        if (renderer == null) continue;
+        if (renderer is! Map) continue;
         
         final videoId = renderer['videoId']?.toString();
         if (videoId == null) continue;
@@ -208,7 +236,10 @@ class YtMusicApiService {
         final thumb = _dig(renderer, ['thumbnail', 'thumbnails']);
         String image = '';
         if (thumb is List && thumb.isNotEmpty) {
-          image = thumb.last['url']?.toString() ?? '';
+          final last = thumb.last;
+          if (last is Map) {
+            image = last['url']?.toString() ?? '';
+          }
         }
 
         out.add({
@@ -251,9 +282,11 @@ class YtMusicApiService {
   }
 
   Future<List<Map<String, dynamic>>> search(String query) async {
+    if (query.trim().isEmpty) return const [];
     await _ensureInitialized();
     try {
-      final raw = await _ytMusic.search(query);
+      final raw = await (_ytMusic.search(query) as Future)
+          .timeout(_requestTimeout);
       final list = _normalizeToList(raw)
           .map(_toMap)
           .whereType<Map<String, dynamic>>()
@@ -271,9 +304,11 @@ class YtMusicApiService {
   }
 
   Future<List<Map<String, dynamic>>> searchArtists(String query) async {
+    if (query.trim().isEmpty) return const [];
     await _ensureInitialized();
     try {
-      final raw = await _ytMusic.searchArtists(query);
+      final raw = await (_ytMusic.searchArtists(query) as Future)
+          .timeout(_requestTimeout);
       final list = _normalizeToList(raw)
           .map(_toMap)
           .whereType<Map<String, dynamic>>()
@@ -298,9 +333,11 @@ class YtMusicApiService {
   }
 
   Future<List<Map<String, dynamic>>> searchAlbums(String query) async {
+    if (query.trim().isEmpty) return const [];
     await _ensureInitialized();
     try {
-      final raw = await _ytMusic.searchAlbums(query);
+      final raw = await (_ytMusic.searchAlbums(query) as Future)
+          .timeout(_requestTimeout);
       final list = _normalizeToList(raw)
           .map(_toMap)
           .whereType<Map<String, dynamic>>()
@@ -325,9 +362,11 @@ class YtMusicApiService {
   }
 
   Future<List<Map<String, dynamic>>> searchPlaylists(String query) async {
+    if (query.trim().isEmpty) return const [];
     await _ensureInitialized();
     try {
-      final raw = await _ytMusic.searchPlaylists(query);
+      final raw = await (_ytMusic.searchPlaylists(query) as Future)
+          .timeout(_requestTimeout);
       final list = _normalizeToList(raw)
           .map(_toMap)
           .whereType<Map<String, dynamic>>()
@@ -357,8 +396,12 @@ class YtMusicApiService {
     String? expectedType,
   }) async {
     try {
-      final body = <String, dynamic>{'query': query, 'params': params};
-      final raw = await _ytMusic.constructRequest('search', body: body);
+      final body = <String, dynamic>{
+        'query': query,
+        if (params != null) 'params': params,
+      };
+      final raw = await (_ytMusic.constructRequest('search', body: body) as Future)
+          .timeout(_requestTimeout);
       final items = _extractRawSearchItems(raw, expectedType: expectedType);
       _logger.info('raw fallback search -> ${items.length} items');
       return items;
@@ -508,8 +551,11 @@ class YtMusicApiService {
 
   Map<String, dynamic> _parseSubtitleInfo(List<Map<String, dynamic>> runs) {
     final artists = <String>[];
+    final fallbackArtists = <String>[];
     String? album;
     int? duration;
+
+    const typeBadges = {'song', 'video', 'album', 'single', 'ep'};
 
     for (final run in runs) {
       final text = (run['text']?.toString() ?? '').trim();
@@ -528,11 +574,25 @@ class YtMusicApiService {
       final d = _parseDurationToSeconds(text);
       if (d != null) {
         duration = d;
+        continue;
+      }
+
+      final lower = text.toLowerCase();
+      if (typeBadges.contains(lower) ||
+          RegExp(r'^\d{4}$').hasMatch(text) ||
+          RegExp(r'^\d[\d.,]*\s*[kmb]?\s*plays?$', caseSensitive: false).hasMatch(text)) {
+        continue;
+      }
+      if (pageType.isEmpty) {
+        fallbackArtists.add(text);
       }
     }
 
+    final resolvedArtists =
+        artists.isNotEmpty ? artists : (fallbackArtists.isNotEmpty ? [fallbackArtists.first] : const <String>[]);
+
     return {
-      'artist': artists.join(', '),
+      'artist': resolvedArtists.join(', '),
       'album': album,
       'duration': duration,
     };
@@ -613,9 +673,11 @@ class YtMusicApiService {
   }
 
   Future<Map<String, dynamic>> getSong(String videoId) async {
+    if (videoId.trim().isEmpty) return const <String, dynamic>{};
     await _ensureInitialized();
     try {
-      final raw = await _ytMusic.getSong(videoId);
+      final raw = await (_ytMusic.getSong(videoId) as Future)
+          .timeout(_requestTimeout);
       return _toMap(raw) ?? <String, dynamic>{};
     } catch (e, st) {
       _logger.severe('getSong failed for "$videoId"', e, st);
@@ -627,9 +689,11 @@ class YtMusicApiService {
     String videoId, {
     int limit = 20,
   }) async {
+    if (videoId.trim().isEmpty) return const [];
     await _ensureInitialized();
     try {
-      final raw = await _ytMusic.getUpNexts(videoId);
+      final raw = await (_ytMusic.getUpNexts(videoId) as Future)
+          .timeout(_requestTimeout);
       return _normalizeToList(raw)
           .map(_toMap)
           .whereType<Map<String, dynamic>>()
