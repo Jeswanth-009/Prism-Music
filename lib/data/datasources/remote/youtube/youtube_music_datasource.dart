@@ -1,10 +1,14 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
-import '../../../../domain/entities/song.dart';
-import '../../../../domain/entities/playlist.dart';
-import '../../../../domain/entities/stream_info.dart' as domain;
+import '../../../../core/services/instance_health_service.dart';
 import '../../../../core/services/stream_cache_service.dart';
 import '../../../../core/services/youtube_manifest_resolver.dart';
+import '../../../../core/utils/link_validation.dart';
+import '../../../../core/utils/logger.dart';
+import '../../../../domain/entities/playlist.dart';
+import '../../../../domain/entities/song.dart';
+import '../../../../domain/entities/stream_info.dart' as domain;
 import 'invidious_datasource.dart';
 import 'piped_datasource.dart';
 
@@ -38,7 +42,12 @@ abstract class YouTubeMusicDataSource {
 
 /// Implementation using youtube_explode_dart
 class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
+  static const Duration _metadataTimeout = Duration(seconds: 10);
+  static const Duration _playlistTimeout = Duration(seconds: 15);
+  static const int _maxPlaylistTracks = 200;
+
   final yt.YoutubeExplode _youtube;
+  final bool _ownsYoutube;
   final InvidiousDataSource _invidious;
   final PipedDataSource _piped;
   final StreamCacheService? _cache;
@@ -48,30 +57,34 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
     InvidiousDataSource? invidious,
     PipedDataSource? piped,
     StreamCacheService? cache,
-  })  : _youtube = youtube ?? yt.YoutubeExplode(),
-        _invidious = invidious ?? InvidiousDataSource(),
-        _piped = piped ?? PipedDataSource(),
-        _cache = cache;
+    InstanceHealthService? healthService,
+  }) : _youtube = youtube ?? yt.YoutubeExplode(),
+       _ownsYoutube = youtube == null,
+       _invidious =
+           invidious ?? InvidiousDataSource(healthService: healthService),
+       _piped = piped ?? PipedDataSource(healthService: healthService),
+       _cache = cache;
 
   // Lightweight rate limiting + caching to keep fetches snappy without hitting limits
-  DateTime? _lastRequestTime;
+  DateTime _nextAvailableRequestTime = DateTime.fromMillisecondsSinceEpoch(0);
   static const _minRequestInterval = Duration(
     milliseconds: 300,
   ); // balance between responsiveness and rate-limit avoidance
 
-  /// Wait before making request to avoid rate limiting
+  /// Wait before making request to avoid rate limiting (concurrency-safe)
   Future<void> _waitForRateLimit() async {
-    if (_lastRequestTime != null) {
-      final timeSinceLastRequest = DateTime.now().difference(_lastRequestTime!);
-      if (timeSinceLastRequest < _minRequestInterval) {
-        final waitTime = _minRequestInterval - timeSinceLastRequest;
-        debugPrint(
-          'YouTubeDataSource: Rate limiting - waiting ${waitTime.inMilliseconds}ms',
-        );
-        await Future.delayed(waitTime);
-      }
+    final now = DateTime.now();
+    final scheduled = now.isAfter(_nextAvailableRequestTime)
+        ? now
+        : _nextAvailableRequestTime;
+    _nextAvailableRequestTime = scheduled.add(_minRequestInterval);
+    final waitTime = scheduled.difference(now);
+    if (waitTime > Duration.zero) {
+      logDebug(
+        'YouTubeDataSource: Rate limiting - waiting ${waitTime.inMilliseconds}ms',
+      );
+      await Future.delayed(waitTime);
     }
-    _lastRequestTime = DateTime.now();
   }
 
   /// Retry a search operation with exponential backoff
@@ -94,7 +107,7 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
           rethrow;
         }
 
-        debugPrint(
+        logDebug(
           'YouTubeDataSource: Retry attempt $attempt after ${delay.inSeconds}s due to rate limit',
         );
         await Future.delayed(delay);
@@ -108,7 +121,43 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
       _youtube,
       videoId,
       onClientFailure: (clientName, e) {
-        debugPrint('YouTubeDataSource: $clientName client failed ($e), falling back...');
+        logDebug('YouTubeDataSource: $clientName client failed ($e), falling back...');
+      },
+    );
+  }
+
+  yt.AudioOnlyStreamInfo _selectStreamForQuality(
+    List<yt.AudioOnlyStreamInfo> audioStreams,
+    AudioQuality preferredQuality,
+  ) {
+    switch (preferredQuality) {
+      case AudioQuality.ultra:
+      case AudioQuality.high:
+        return _selectBestAudioStream(audioStreams, preferWebM: true);
+      case AudioQuality.medium:
+        return _selectMediumQualityStream(audioStreams);
+      case AudioQuality.low:
+        return _selectLowQualityStream(audioStreams);
+    }
+  }
+
+  domain.StreamInfo _buildStreamInfo(yt.AudioOnlyStreamInfo selectedStream) {
+    final directUrl = selectedStream.url.toString();
+    return domain.StreamInfo(
+      url: directUrl,
+      codec: selectedStream.codec.subtype,
+      bitrate: selectedStream.bitrate.kiloBitsPerSecond.toInt(),
+      container: selectedStream.container.name,
+      quality: bitrateToQuality(
+        selectedStream.bitrate.kiloBitsPerSecond.toInt(),
+        selectedStream.codec.subtype,
+      ),
+      contentLength: selectedStream.size.totalBytes,
+      expiresAt: _extractExpiryFromUrl(directUrl),
+      isAudioOnly: true,
+      headers: const {
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
       },
     );
   }
@@ -119,17 +168,21 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
     AudioQuality preferredQuality = AudioQuality.high,
     bool forceRefresh = false,
   }) async {
+    if (videoId.trim().isEmpty) {
+      throw ArgumentError.value(videoId, 'videoId', 'must not be empty');
+    }
+
     final totalStopwatch = Stopwatch()..start();
-    debugPrint('YouTubeDataSource: Getting stream URL for $videoId');
+    logDebug('YouTubeDataSource: Getting stream URL for $videoId');
 
     if (forceRefresh) {
-      debugPrint('YouTubeDataSource: Bypassing cache for $videoId (forceRefresh: true)');
+      logDebug('YouTubeDataSource: Bypassing cache for $videoId (forceRefresh: true)');
       _cache?.invalidate(videoId);
     } else {
       final cached = _cache?.getCached(videoId, preferredQuality);
       if (cached != null) {
         totalStopwatch.stop();
-        debugPrint(
+        logDebug(
           'YouTubeDataSource: Stream cache HIT for $videoId ($preferredQuality) '
           'in ${totalStopwatch.elapsedMilliseconds}ms',
         );
@@ -140,72 +193,38 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
     // Primary approach: YouTube Explode (direct streams - most reliable)
     // Strict audio-only path: fetch manifest once, select audio stream only.
     try {
-      debugPrint(
+      logDebug(
         'YouTubeDataSource: Trying YouTube Explode (audio-only manifest)...',
       );
-      final manifestStopwatch = Stopwatch()..start();
       final manifest = await _fetchAudioManifest(videoId);
-      manifestStopwatch.stop();
-
-      final selectStopwatch = Stopwatch()..start();
 
       // Audio-only streams only — muxed streams contain video data which
       // wastes bandwidth and is more likely to be blocked by YouTube.
-      final audioStreams = manifest.audioOnly.toList()
+      final audioStreams = manifest.audioOnly
+          .where((s) => isSafePublicHttpsUrl(s.url.toString()))
+          .toList()
         ..sort(
           (a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
         );
 
       if (audioStreams.isNotEmpty) {
-        yt.AudioOnlyStreamInfo selectedStream;
-
-        debugPrint(
+        logDebug(
           'YouTubeDataSource: Found ${audioStreams.length} pure audio streams',
         );
 
-        switch (preferredQuality) {
-          case AudioQuality.lossless:
-          case AudioQuality.high:
-            selectedStream = _selectBestAudioStream(
-              audioStreams,
-              preferWebM: true,
-            );
-            break;
-          case AudioQuality.medium:
-            selectedStream = _selectMediumQualityStream(audioStreams);
-            break;
-          case AudioQuality.low:
-            selectedStream = _selectLowQualityStream(audioStreams);
-            break;
-        }
-        selectStopwatch.stop();
-
-        final directUrl = selectedStream.url.toString();
+        final selectedStream = _selectStreamForQuality(
+          audioStreams,
+          preferredQuality,
+        );
         totalStopwatch.stop();
 
-        debugPrint('YouTubeDataSource: ✓ YouTube Explode SUCCESS (pure audio ${selectedStream.codec.subtype})');
-        debugPrint(
+        logDebug('YouTubeDataSource: ✓ YouTube Explode SUCCESS (pure audio ${selectedStream.codec.subtype})');
+        logDebug(
           '  - ${selectedStream.container.name} ${selectedStream.codec.subtype} '
           '${selectedStream.bitrate.kiloBitsPerSecond}kbps',
         );
 
-        final streamInfo = domain.StreamInfo(
-          url: directUrl,
-          codec: selectedStream.codec.subtype,
-          bitrate: selectedStream.bitrate.kiloBitsPerSecond.toInt(),
-          container: selectedStream.container.name,
-          quality: _bitrateToQuality(
-            selectedStream.bitrate.kiloBitsPerSecond.toInt(),
-          ),
-          contentLength: selectedStream.size.totalBytes,
-          expiresAt: _extractExpiryFromUrl(directUrl),
-          isAudioOnly: true,
-          headers: const {
-            'User-Agent':
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          },
-        );
-
+        final streamInfo = _buildStreamInfo(selectedStream);
         _cache?.cache(
           videoId,
           streamInfo,
@@ -214,13 +233,13 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
         return streamInfo;
       }
 
-      throw Exception('No streams available for video $videoId');
+      throw Exception('No safe audio streams available for video $videoId');
     } catch (e) {
-      debugPrint('YouTubeDataSource: ✗ YouTube Explode failed: $e');
+      logDebug('YouTubeDataSource: ✗ YouTube Explode failed: $e');
       final errorText = e.toString();
 
       if (_isVideoStream403Error(errorText)) {
-        debugPrint(
+        logDebug(
           'YouTubeDataSource: Skipping retries for video-stream 403 '
           '(not needed for audio playback)',
         );
@@ -228,7 +247,7 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
 
       // On rate limiting, single retry after short delay
       if (_isRateLimitError(errorText) && !_isVideoStream403Error(errorText)) {
-        debugPrint(
+        logDebug(
           'YouTubeDataSource: Rate limited, retrying in 1.5 seconds...',
         );
         await Future.delayed(const Duration(milliseconds: 1500));
@@ -236,37 +255,23 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
         try {
           final manifest = await _fetchAudioManifest(videoId);
 
-          final audioStreams = manifest.audioOnly.toList()
+          final audioStreams = manifest.audioOnly
+              .where((s) => isSafePublicHttpsUrl(s.url.toString()))
+              .toList()
             ..sort(
               (a, b) =>
                   b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
             );
 
           if (audioStreams.isNotEmpty) {
-            final selectedStream = _selectBestAudioStream(
+            final selectedStream = _selectStreamForQuality(
               audioStreams,
-              preferWebM: true,
+              preferredQuality,
             );
 
-            debugPrint('YouTubeDataSource: ✓ YouTube Explode RETRY SUCCESS (pure audio ${selectedStream.codec.subtype})');
+            logDebug('YouTubeDataSource: ✓ YouTube Explode RETRY SUCCESS (pure audio ${selectedStream.codec.subtype})');
 
-            final streamInfo = domain.StreamInfo(
-              url: selectedStream.url.toString(),
-              codec: selectedStream.codec.subtype,
-              bitrate: selectedStream.bitrate.kiloBitsPerSecond.toInt(),
-              container: selectedStream.container.name,
-              quality: _bitrateToQuality(
-                selectedStream.bitrate.kiloBitsPerSecond.toInt(),
-              ),
-              contentLength: selectedStream.size.totalBytes,
-              expiresAt: _extractExpiryFromUrl(selectedStream.url.toString()),
-              isAudioOnly: true,
-              headers: const {
-                'User-Agent':
-                    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-              },
-            );
-
+            final streamInfo = _buildStreamInfo(selectedStream);
             _cache?.cache(
               videoId,
               streamInfo,
@@ -275,13 +280,13 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
             return streamInfo;
           }
         } catch (retryE) {
-          debugPrint('YouTubeDataSource: ✗ Retry also failed: $retryE');
+          logDebug('YouTubeDataSource: ✗ Retry also failed: $retryE');
         }
       }
     }
 
     totalStopwatch.stop();
-    debugPrint(
+    logDebug(
       'YouTubeDataSource: YouTube Explode could not extract audio stream for $videoId '
       'in ${totalStopwatch.elapsedMilliseconds}ms',
     );
@@ -307,16 +312,21 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
 
   @override
   Future<List<domain.StreamInfo>> getAvailableStreams(String videoId) async {
+    if (videoId.trim().isEmpty) return const [];
     final manifest = await _fetchAudioManifest(videoId);
 
     return manifest.audioOnly
+        .where((s) => isSafePublicHttpsUrl(s.url.toString()))
         .map(
           (s) => domain.StreamInfo(
             url: s.url.toString(),
             codec: s.codec.subtype,
             bitrate: s.bitrate.kiloBitsPerSecond.toInt(),
             container: s.container.name,
-            quality: _bitrateToQuality(s.bitrate.kiloBitsPerSecond.toInt()),
+            quality: bitrateToQuality(
+              s.bitrate.kiloBitsPerSecond.toInt(),
+              s.codec.subtype,
+            ),
             contentLength: s.size.totalBytes,
             isAudioOnly: true,
             headers: const {
@@ -330,6 +340,7 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
 
   @override
   Future<List<Song>> getRelatedSongs(String videoId, {int limit = 20}) async {
+    if (videoId.trim().isEmpty) return const [];
     try {
       // Try YouTube's Mix/Radio playlist for the video — better related content
       final mixPlaylistId = 'RDMM$videoId';
@@ -337,9 +348,10 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
         final videos = await _youtube.playlists
             .getVideos(mixPlaylistId)
             .take(limit + 10)
-            .toList();
+            .toList()
+            .timeout(_playlistTimeout);
         if (videos.length > 1) {
-          debugPrint(
+          logDebug(
             'YouTubeDataSource: Got ${videos.length} from Mix playlist',
           );
           // Skip the first entry (usually the source song itself)
@@ -351,35 +363,39 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
           if (related.isNotEmpty) return related;
         }
       } catch (_) {
-        debugPrint(
+        logDebug(
           'YouTubeDataSource: Mix playlist fetch failed, falling back to search',
         );
       }
 
       // Fallback 1: search by author + title (also cascades into Piped search)
       try {
-        final video = await _youtube.videos.get(videoId);
+        final video = await _youtube.videos.get(videoId).timeout(_metadataTimeout);
         final query = '${video.author} ${video.title.split('-').first.trim()}';
         final bySearch = await _searchSongsByQuery(query, limit: limit);
         final filtered = bySearch.where((s) => s.playableId != videoId).toList();
         if (filtered.isNotEmpty) return filtered;
       } catch (e) {
-        debugPrint('YouTubeDataSource: Related search fallback failed: $e');
+        logDebug('YouTubeDataSource: Related search fallback failed: $e');
       }
 
       // Fallback 2: Invidious Mix endpoint (/api/v1/mixes/RDMM...)
       try {
-        final mix = await _invidious.getPlaylistDetails(mixPlaylistId);
+        final mix = await _invidious
+            .getPlaylistDetails(mixPlaylistId)
+            .timeout(_metadataTimeout);
         if (mix != null && mix.songs.isNotEmpty) {
           final fromInvidious = _filterRelatedSongs(mix.songs, videoId, limit);
           if (fromInvidious.isNotEmpty) return fromInvidious;
         }
       } catch (e) {
-        debugPrint('YouTubeDataSource: Invidious mix fallback failed: $e');
+        logDebug('YouTubeDataSource: Invidious mix fallback failed: $e');
       }
 
       // Fallback 3: Piped /streams relatedStreams
-      final details = await _piped.getVideoDetails(videoId);
+      final details = await _piped
+          .getVideoDetails(videoId)
+          .timeout(_metadataTimeout);
       final relatedRaw = details?['relatedStreams'] as List?;
       if (relatedRaw != null && relatedRaw.isNotEmpty) {
         final pipedSongs = relatedRaw
@@ -391,7 +407,7 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
 
       return [];
     } catch (e) {
-      debugPrint('YouTubeDataSource: getRelatedSongs error: $e');
+      logDebug('YouTubeDataSource: getRelatedSongs error: $e');
       return [];
     }
   }
@@ -432,30 +448,35 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
   }
 
   Future<List<Song>> _searchSongsByQuery(String query, {int limit = 20}) async {
+    if (query.trim().isEmpty) return const [];
     try {
-      final results = await _retrySearch(() => _youtube.search.search(query));
+      final results = await _retrySearch(
+        () => _youtube.search.search(query).timeout(_metadataTimeout),
+      );
       final songs = _dedupMusicSongs(
         results.whereType<yt.SearchVideo>().map(_videoToSong),
         limit,
       );
       if (songs.isNotEmpty) return songs;
-      debugPrint(
+      logDebug(
         'YouTubeDataSource: YoutubeExplode search returned 0 songs for "$query", trying Piped',
       );
     } catch (e) {
-      debugPrint(
+      logDebug(
         'YouTubeDataSource: _searchSongsByQuery failed for "$query": $e — trying Piped fallback',
       );
     }
 
     try {
-      final pipedItems = await _piped.search(query, filter: 'music_songs');
+      final pipedItems = await _piped
+          .search(query, filter: 'music_songs')
+          .timeout(_metadataTimeout);
       return _dedupMusicSongs(
         pipedItems.map(_pipedItemToSong).whereType<Song>(),
         limit,
       );
     } catch (e) {
-      debugPrint('YouTubeDataSource: Piped search fallback failed for "$query": $e');
+      logDebug('YouTubeDataSource: Piped search fallback failed for "$query": $e');
       return [];
     }
   }
@@ -467,14 +488,19 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
 
   @override
   Future<Song> getSongDetails(String videoId) async {
+    if (videoId.trim().isEmpty) {
+      throw ArgumentError.value(videoId, 'videoId', 'must not be empty');
+    }
     try {
-      final video = await _youtube.videos.get(videoId);
+      final video = await _youtube.videos.get(videoId).timeout(_metadataTimeout);
       return _videoToSong(video);
     } catch (primaryError) {
-      debugPrint(
+      logDebug(
         'YouTubeDataSource: getSongDetails failed for $videoId ($primaryError), trying Piped fallback',
       );
-      final details = await _piped.getVideoDetails(videoId);
+      final details = await _piped
+          .getVideoDetails(videoId)
+          .timeout(_metadataTimeout);
       if (details != null) {
         final rawTitle = (details['title'] ?? '').toString().trim();
         if (rawTitle.isNotEmpty) {
@@ -496,17 +522,29 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
 
   @override
   Future<Playlist> getPlaylistDetails(String playlistId, {int page = 1}) async {
+    if (playlistId.trim().isEmpty) {
+      return Playlist(
+        id: playlistId,
+        name: 'Playlist',
+        songs: const [],
+        isUserCreated: false,
+      );
+    }
+
     if (page > 1) {
-      final alt = await _invidious.getPlaylistDetails(playlistId, page: page);
+      final alt = await _invidious
+          .getPlaylistDetails(playlistId, page: page)
+          .timeout(_playlistTimeout);
       if (alt != null) {
+        final thumbUrl = alt.thumbnailUrl;
         return Playlist(
           id: playlistId,
           name: alt.title,
           author: alt.author,
           description: alt.description,
-          thumbnails: alt.thumbnailUrl == null
-              ? null
-              : Thumbnails.fromUrl(alt.thumbnailUrl!),
+          thumbnails: thumbUrl != null && isSafePublicHttpsUrl(thumbUrl)
+              ? Thumbnails.fromUrl(thumbUrl)
+              : null,
           songs: alt.songs,
           isUserCreated: false,
         );
@@ -525,43 +563,50 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
     String? description;
     Thumbnails? thumbnails;
     try {
-      final playlist = await _youtube.playlists.get(playlistId);
+      final playlist = await _youtube.playlists
+          .get(playlistId)
+          .timeout(_metadataTimeout);
       name = playlist.title;
       author = playlist.author;
       description = playlist.description;
       try {
         final thumbnailUrl = playlist.thumbnails.maxResUrl;
-        if (thumbnailUrl.isNotEmpty) {
+        if (thumbnailUrl.isNotEmpty && isSafePublicHttpsUrl(thumbnailUrl)) {
           thumbnails = Thumbnails.fromUrl(thumbnailUrl);
         }
       } catch (_) {
         thumbnails = null;
       }
     } catch (e) {
-      debugPrint('YouTubeDataSource: playlists.get failed for $playlistId: $e');
+      logDebug('YouTubeDataSource: playlists.get failed for $playlistId: $e');
     }
 
-    // Tracks: youtube_explode's playlist pagination currently returns zero
-    // videos against YouTube's live API, so fall back to the Invidious
-    // mirror for tracks (and anything else still missing).
+    // Tracks: cap at _maxPlaylistTracks so 2,000-track playlists never hang or OOM.
     List<Song> songs = const [];
     try {
-      final videos = await _youtube.playlists.getVideos(playlistId).toList();
+      final videos = await _youtube.playlists
+          .getVideos(playlistId)
+          .take(_maxPlaylistTracks)
+          .toList()
+          .timeout(_playlistTimeout);
       songs = videos.map(_videoToSong).toList();
     } catch (e) {
-      debugPrint('YouTubeDataSource: getVideos failed for $playlistId: $e');
+      logDebug('YouTubeDataSource: getVideos failed for $playlistId: $e');
     }
 
     if (songs.isEmpty || name == null) {
-      final alt = await _invidious.getPlaylistDetails(playlistId, page: page);
+      final alt = await _invidious
+          .getPlaylistDetails(playlistId, page: page)
+          .timeout(_playlistTimeout);
       if (alt != null) {
         if (songs.isEmpty) songs = alt.songs;
         name ??= alt.title;
         author ??= alt.author;
         description ??= alt.description;
-        thumbnails ??= alt.thumbnailUrl == null
-            ? null
-            : Thumbnails.fromUrl(alt.thumbnailUrl!);
+        final thumbUrl = alt.thumbnailUrl;
+        thumbnails ??= thumbUrl != null && isSafePublicHttpsUrl(thumbUrl)
+            ? Thumbnails.fromUrl(thumbUrl)
+            : null;
       }
     }
 
@@ -589,7 +634,7 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
     // Search for trending music with region-specific query
     // YouTube's search naturally adapts to regional content
     final regionQuery = region.toUpperCase();
-    debugPrint('YouTubeDataSource: Fetching charts for region: $regionQuery');
+    logDebug('YouTubeDataSource: Fetching charts for region: $regionQuery');
 
     final currentYear = DateTime.now().year;
     // Region-specific search strategies
@@ -607,7 +652,7 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
 
       try {
         final searchResults = await _retrySearch(
-          () => _youtube.search.search(query),
+          () => _youtube.search.search(query).timeout(_metadataTimeout),
         );
 
         for (final result in searchResults) {
@@ -628,11 +673,11 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
           allSongs.add(song);
         }
       } catch (e) {
-        debugPrint('YouTubeDataSource: Chart query "$query" failed: $e');
+        logDebug('YouTubeDataSource: Chart query "$query" failed: $e');
       }
     }
 
-    debugPrint(
+    logDebug(
       'YouTubeDataSource: Returning ${allSongs.length} chart songs for $regionQuery',
     );
     return allSongs.take(limit).toList();
@@ -733,13 +778,18 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
         .replaceAll(RegExp(r'VEVO$', caseSensitive: false), '')
         .trim();
 
+    final safeThumbnail =
+        thumbnailUrl != null && isSafePublicHttpsUrl(thumbnailUrl)
+            ? thumbnailUrl
+            : null;
+
     return Song(
       id: videoId,
       title: songName,
       artist: artist,
       duration: duration ?? const Duration(minutes: 3),
-      thumbnails: thumbnailUrl != null && thumbnailUrl.isNotEmpty
-          ? Thumbnails.fromUrl(thumbnailUrl)
+      thumbnails: safeThumbnail != null
+          ? Thumbnails.fromUrl(safeThumbnail)
           : Thumbnails.empty(),
       // Mark the source so MediaResolver's YouTube stream heuristics and
       // lyrics matching treat these songs correctly.
@@ -820,7 +870,7 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
 
       if (webmStreams.isNotEmpty) {
         final bestWebm = webmStreams.first; // Already sorted by bitrate
-        debugPrint(
+        logDebug(
           'YouTubeDataSource: Selected best WebM/Opus: ${bestWebm.bitrate.kiloBitsPerSecond}kbps',
         );
         return bestWebm;
@@ -831,7 +881,7 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
           .where((s) => s.container.name.toLowerCase() == 'webm')
           .toList();
       if (anyWebm.isNotEmpty) {
-        debugPrint(
+        logDebug(
           'YouTubeDataSource: Selected best WebM: ${anyWebm.first.bitrate.kiloBitsPerSecond}kbps',
         );
         return anyWebm.first;
@@ -840,7 +890,7 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
 
     // Fall back to highest bitrate stream regardless of container
     final best = streams.first;
-    debugPrint(
+    logDebug(
       'YouTubeDataSource: Selected highest bitrate stream: ${best.container.name} ${best.bitrate.kiloBitsPerSecond}kbps',
     );
     return best;
@@ -891,14 +941,13 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
     return streams.last;
   }
 
-  AudioQuality _bitrateToQuality(int bitrateKbps, [String? codec]) {
+  AudioQuality bitrateToQuality(int bitrateKbps, [String? codec]) {
     final lowerCodec = codec?.toLowerCase() ?? '';
     if (lowerCodec.contains('flac') ||
         lowerCodec.contains('alac') ||
         lowerCodec.contains('wav')) {
       return AudioQuality.lossless;
     }
-    if (bitrateKbps >= 320) return AudioQuality.lossless;
     if (bitrateKbps >= 160) return AudioQuality.high;
     if (bitrateKbps >= 96) return AudioQuality.medium;
     return AudioQuality.low;
@@ -945,6 +994,8 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
       StreamCacheService.extractExpiryFromUrl(url);
 
   void dispose() {
-    _youtube.close();
+    if (_ownsYoutube) {
+      _youtube.close();
+    }
   }
 }

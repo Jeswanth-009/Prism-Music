@@ -130,6 +130,7 @@ Future<void> initializeDependencies() async {
   getIt.registerLazySingleton<YouTubeMusicDataSource>(
     () => YouTubeMusicDataSourceImpl(
       cache: getIt<StreamCacheService>(),
+      healthService: getIt<InstanceHealthService>(),
     ),
   );
 
