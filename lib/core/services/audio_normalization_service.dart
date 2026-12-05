@@ -60,20 +60,53 @@ class AudioNormalizationService {
     String? targetMode,
     double? preampDb,
   }) {
-    final settings = SettingsService.instance;
-    final isEnabled = enabled ?? settings.audioNormalizationEnabled;
-    if (!isEnabled) return 1.0;
+    bool resolveEnabled() {
+      if (enabled != null) return enabled;
+      try {
+        return SettingsService.instance.audioNormalizationEnabled;
+      } catch (_) {
+        return true;
+      }
+    }
 
-    final target = NormalizationTarget.fromString(targetMode ?? settings.audioNormalizationTarget);
-    final preamp = preampDb ?? settings.audioNormalizationPreampDb;
-    final trackLufs = measuredLufs ?? scanData?.integratedLufs ?? estimateTrackLufs(song);
+    if (!resolveEnabled()) return 1.0;
+
+    String? resolveTargetMode() {
+      if (targetMode != null) return targetMode;
+      try {
+        return SettingsService.instance.audioNormalizationTarget;
+      } catch (_) {
+        return 'balanced';
+      }
+    }
+
+    double resolvePreamp() {
+      if (preampDb != null) return preampDb;
+      try {
+        return SettingsService.instance.audioNormalizationPreampDb;
+      } catch (_) {
+        return 0.0;
+      }
+    }
+
+    final target = NormalizationTarget.fromString(resolveTargetMode());
+    final rawPreamp = resolvePreamp();
+    final preamp = rawPreamp.isFinite ? rawPreamp.clamp(-12.0, 12.0) : 0.0;
+
+    final rawLufs =
+        measuredLufs ?? scanData?.integratedLufs ?? estimateTrackLufs(song);
+    final trackLufs = rawLufs.isFinite
+        ? rawLufs.clamp(-70.0, 0.0)
+        : estimateTrackLufs(song);
 
     // Gain in decibels = target LUFS - track LUFS + preamp dB
     double gainDb = (target.lufs - trackLufs) + preamp;
 
     // Peak clipping prevention: if true peak is known, don't allow gain to exceed headroom
-    if (scanData != null && scanData.truePeakDbfs > -50.0) {
-      final maxSafeGainDb = -scanData.truePeakDbfs - 0.2; // 0.2 dB true-peak safety margin
+    if (scanData != null &&
+        scanData.truePeakDbfs.isFinite &&
+        scanData.truePeakDbfs > -50.0) {
+      final maxSafeGainDb = -scanData.truePeakDbfs - 0.2;
       if (gainDb > maxSafeGainDb) {
         gainDb = maxSafeGainDb;
       }
@@ -81,6 +114,7 @@ class AudioNormalizationService {
 
     // Linear amplitude factor = 10 ^ (gainDb / 20)
     final factor = math.pow(10, gainDb / 20.0).toDouble();
+    if (!factor.isFinite) return 1.0;
 
     // Prevent hard digital clipping: clamp between 0.2 and 1.25
     return factor.clamp(0.2, 1.25);
