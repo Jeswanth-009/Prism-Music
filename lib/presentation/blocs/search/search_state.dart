@@ -128,6 +128,7 @@ class SearchState extends Equatable {
     SearchTopResult? topResult,
     bool clearTopResult = false,
     SearchResults? cachedAllResults,
+    bool clearCachedAllResults = false,
     bool? isListening,
   }) {
     return SearchState(
@@ -143,7 +144,9 @@ class SearchState extends Equatable {
       errorMessage: clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
       isOfflineResults: isOfflineResults ?? this.isOfflineResults,
       topResult: clearTopResult ? null : (topResult ?? this.topResult),
-      cachedAllResults: cachedAllResults ?? this.cachedAllResults,
+      cachedAllResults: clearCachedAllResults
+          ? null
+          : (cachedAllResults ?? this.cachedAllResults),
       isListening: isListening ?? this.isListening,
     );
   }

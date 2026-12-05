@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:logging/logging.dart';
 import 'package:rxdart/rxdart.dart';
@@ -8,6 +7,7 @@ import '../../../core/matching/search_rank_engine.dart';
 import '../../../core/services/download_service.dart';
 import '../../../core/services/media_resolver_service.dart';
 import '../../../core/services/offline_mode_service.dart';
+import '../../../core/utils/logger.dart';
 import '../../../data/datasources/local/local_datasource.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../domain/repositories/repositories.dart';
@@ -27,11 +27,21 @@ EventTransformer<E> _droppablePagination<E>() {
 
 /// BLoC for managing search functionality
 class SearchBloc extends Bloc<SearchEvent, SearchState> {
+  static const Duration _searchTimeout = Duration(seconds: 12);
+  static const Duration _suggestionsTimeout = Duration(seconds: 6);
+
   final MusicRepository _musicRepository;
   final LocalDataSource _localDataSource;
   final DownloadService? _downloadService;
   final OfflineModeService? _offlineModeService;
   int _searchGeneration = 0;
+  int _suggestionsGeneration = 0;
+
+  void _recordSearchHistory(String query) {
+    if (!isClosed) {
+      add(AddToHistoryEvent(query));
+    }
+  }
 
   SearchBloc({
     required MusicRepository musicRepository,
@@ -80,8 +90,13 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         status: SearchStatus.initial,
         query: query,
         results: const SearchResults(),
-        entitySuggestions: [],
-        errorMessage: null,
+        entitySuggestions: const [],
+        clearErrorMessage: true,
+        clearTopResult: true,
+        clearCachedAllResults: true,
+        isOfflineResults: false,
+        hasMore: false,
+        page: 1,
       ));
       return;
     }
@@ -90,7 +105,10 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
       status: SearchStatus.loading,
       query: query,
       filter: event.filter,
-      errorMessage: null,
+      clearErrorMessage: true,
+      clearTopResult: true,
+      clearCachedAllResults: true,
+      isOfflineResults: false,
     ));
 
     final dlService = _downloadService ??
@@ -111,10 +129,13 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         results: SearchResults(songs: offlineSongs),
         hasMore: false,
         page: 1,
-        entitySuggestions: [],
+        entitySuggestions: const [],
         isOfflineResults: true,
+        clearErrorMessage: true,
+        clearTopResult: true,
+        clearCachedAllResults: true,
       ));
-      add(AddToHistoryEvent(query));
+      _recordSearchHistory(query);
       return;
     }
 
@@ -125,7 +146,9 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
           Logger.root.info(
             'SearchBloc: searchSongs filter=${event.filter}',
           );
-          final result = await _musicRepository.searchSongs(query, limit: 30);
+          final result = await _musicRepository
+              .searchSongs(query, limit: 30)
+              .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(
             (failure) {
@@ -151,16 +174,22 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
                 status: SearchStatus.success,
                 results: SearchResults(songs: rankedSongs),
                 topResult: topResult,
+                clearTopResult: topResult == null,
+                clearCachedAllResults: true,
+                clearErrorMessage: true,
+                isOfflineResults: false,
                 hasMore: songs.length >= 30,
                 page: 1,
-                entitySuggestions: [],
+                entitySuggestions: const [],
               ));
-              add(AddToHistoryEvent(query));
+              _recordSearchHistory(query);
             },
           );
           break;
         case SearchFilter.videos:
-          final result = await _musicRepository.searchSongs(query, limit: 30, filter: 'videos');
+          final result = await _musicRepository
+              .searchSongs(query, limit: 30, filter: 'videos')
+              .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(
             (failure) {
@@ -175,16 +204,22 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
               emit(state.copyWith(
                 status: SearchStatus.success,
                 results: SearchResults(songs: videos),
+                clearTopResult: true,
+                clearCachedAllResults: true,
+                clearErrorMessage: true,
+                isOfflineResults: false,
                 hasMore: videos.length >= 30,
                 page: 1,
-                entitySuggestions: [],
+                entitySuggestions: const [],
               ));
-              add(AddToHistoryEvent(query));
+              _recordSearchHistory(query);
             },
           );
           break;
         case SearchFilter.artists:
-          final result = await _musicRepository.searchArtists(query, limit: 30);
+          final result = await _musicRepository
+              .searchArtists(query, limit: 30)
+              .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(
             (failure) {
@@ -199,16 +234,22 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
               emit(state.copyWith(
                 status: SearchStatus.success,
                 results: SearchResults(artists: artists),
+                clearTopResult: true,
+                clearCachedAllResults: true,
+                clearErrorMessage: true,
+                isOfflineResults: false,
                 hasMore: artists.length >= 30,
                 page: 1,
-                entitySuggestions: [],
+                entitySuggestions: const [],
               ));
-              add(AddToHistoryEvent(query));
+              _recordSearchHistory(query);
             },
           );
           break;
         case SearchFilter.albums:
-          final result = await _musicRepository.searchAlbums(query, limit: 30);
+          final result = await _musicRepository
+              .searchAlbums(query, limit: 30)
+              .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(
             (failure) {
@@ -223,16 +264,22 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
               emit(state.copyWith(
                 status: SearchStatus.success,
                 results: SearchResults(albums: albums),
+                clearTopResult: true,
+                clearCachedAllResults: true,
+                clearErrorMessage: true,
+                isOfflineResults: false,
                 hasMore: albums.length >= 30,
                 page: 1,
-                entitySuggestions: [],
+                entitySuggestions: const [],
               ));
-              add(AddToHistoryEvent(query));
+              _recordSearchHistory(query);
             },
           );
           break;
         case SearchFilter.playlists:
-          final result = await _musicRepository.searchPlaylists(query, limit: 30);
+          final result = await _musicRepository
+              .searchPlaylists(query, limit: 30)
+              .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(
             (failure) {
@@ -247,11 +294,15 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
               emit(state.copyWith(
                 status: SearchStatus.success,
                 results: SearchResults(playlists: playlists),
+                clearTopResult: true,
+                clearCachedAllResults: true,
+                clearErrorMessage: true,
+                isOfflineResults: false,
                 hasMore: playlists.length >= 30,
                 page: 1,
-                entitySuggestions: [],
+                entitySuggestions: const [],
               ));
-              add(AddToHistoryEvent(query));
+              _recordSearchHistory(query);
             },
           );
           break;
@@ -259,7 +310,9 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
           Logger.root.info(
             'SearchBloc: searchAll filter=${event.filter}',
           );
-          final result = await _musicRepository.searchAll(query, limit: 30);
+          final result = await _musicRepository
+              .searchAll(query, limit: 30)
+              .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(
             (failure) {
@@ -291,12 +344,15 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
                 status: SearchStatus.success,
                 results: finalResults,
                 topResult: topResult,
+                clearTopResult: topResult == null,
                 cachedAllResults: finalResults,
+                clearErrorMessage: true,
+                isOfflineResults: false,
                 hasMore: false,
                 page: 1,
-                entitySuggestions: [],
+                entitySuggestions: const [],
               ));
-              add(AddToHistoryEvent(query));
+              _recordSearchHistory(query);
             },
           );
           break;
@@ -308,10 +364,13 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
             results: SearchResults(songs: offlineSongs),
             hasMore: false,
             page: 1,
-            entitySuggestions: [],
+            entitySuggestions: const [],
             isOfflineResults: true,
+            clearErrorMessage: true,
+            clearTopResult: true,
+            clearCachedAllResults: true,
           ));
-          add(AddToHistoryEvent(query));
+          _recordSearchHistory(query);
           break;
       }
     } catch (e) {
@@ -324,10 +383,12 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
           results: SearchResults(songs: fallbackSongs),
           hasMore: false,
           page: 1,
-          entitySuggestions: [],
+          entitySuggestions: const [],
           isOfflineResults: true,
+          clearErrorMessage: true,
+          clearTopResult: true,
         ));
-        add(AddToHistoryEvent(query));
+        _recordSearchHistory(query);
         return;
       }
       emit(state.copyWith(
@@ -342,6 +403,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     Emitter<SearchState> emit,
   ) {
     _searchGeneration++;
+    _suggestionsGeneration++;
     emit(SearchState(
       filter: state.filter,
       history: state.history,
@@ -366,7 +428,9 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
       switch (state.filter) {
         case SearchFilter.songs:
           final offset = state.results.songs.length;
-          final result = await _musicRepository.searchSongs(query, limit: 30, offset: offset);
+          final result = await _musicRepository
+              .searchSongs(query, limit: 30, offset: offset)
+              .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(
             (failure) => emit(state.copyWith(status: SearchStatus.success, hasMore: false)),
@@ -378,7 +442,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
               emit(state.copyWith(
                 status: SearchStatus.success,
                 results: state.results.copyWith(songs: combined),
-                hasMore: moreSongs.length >= 30,
+                hasMore: newSongs.isNotEmpty && moreSongs.length >= 30,
                 page: nextPage,
               ));
             },
@@ -386,7 +450,9 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
           break;
         case SearchFilter.artists:
           final offset = state.results.artists.length;
-          final result = await _musicRepository.searchArtists(query, limit: 30, offset: offset);
+          final result = await _musicRepository
+              .searchArtists(query, limit: 30, offset: offset)
+              .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(
             (failure) => emit(state.copyWith(status: SearchStatus.success, hasMore: false)),
@@ -398,7 +464,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
               emit(state.copyWith(
                 status: SearchStatus.success,
                 results: state.results.copyWith(artists: combined),
-                hasMore: moreArtists.length >= 30,
+                hasMore: newArtists.isNotEmpty && moreArtists.length >= 30,
                 page: nextPage,
               ));
             },
@@ -406,7 +472,9 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
           break;
         case SearchFilter.albums:
           final offset = state.results.albums.length;
-          final result = await _musicRepository.searchAlbums(query, limit: 30, offset: offset);
+          final result = await _musicRepository
+              .searchAlbums(query, limit: 30, offset: offset)
+              .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(
             (failure) => emit(state.copyWith(status: SearchStatus.success, hasMore: false)),
@@ -418,7 +486,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
               emit(state.copyWith(
                 status: SearchStatus.success,
                 results: state.results.copyWith(albums: combined),
-                hasMore: moreAlbums.length >= 30,
+                hasMore: newAlbums.isNotEmpty && moreAlbums.length >= 30,
                 page: nextPage,
               ));
             },
@@ -426,7 +494,9 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
           break;
         case SearchFilter.playlists:
           final offset = state.results.playlists.length;
-          final result = await _musicRepository.searchPlaylists(query, limit: 30, offset: offset);
+          final result = await _musicRepository
+              .searchPlaylists(query, limit: 30, offset: offset)
+              .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(
             (failure) => emit(state.copyWith(status: SearchStatus.success, hasMore: false)),
@@ -438,7 +508,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
               emit(state.copyWith(
                 status: SearchStatus.success,
                 results: state.results.copyWith(playlists: combined),
-                hasMore: morePlaylists.length >= 30,
+                hasMore: newPlaylists.isNotEmpty && morePlaylists.length >= 30,
                 page: nextPage,
               ));
             },
@@ -446,7 +516,9 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
           break;
         case SearchFilter.videos:
           final offset = state.results.songs.length;
-          final result = await _musicRepository.searchSongs(query, limit: 30, offset: offset, filter: 'videos');
+          final result = await _musicRepository
+              .searchSongs(query, limit: 30, offset: offset, filter: 'videos')
+              .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(
             (failure) => emit(state.copyWith(status: SearchStatus.success, hasMore: false)),
@@ -458,7 +530,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
               emit(state.copyWith(
                 status: SearchStatus.success,
                 results: state.results.copyWith(songs: combined),
-                hasMore: moreVideos.length >= 30,
+                hasMore: newVideos.isNotEmpty && moreVideos.length >= 30,
                 page: nextPage,
               ));
             },
@@ -519,12 +591,16 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         filter: event.filter,
         results: sliced,
         status: SearchStatus.success,
+        hasMore: false,
+        page: 1,
+        clearErrorMessage: true,
+        isOfflineResults: event.filter == SearchFilter.downloads,
       ));
       return;
     }
 
     emit(state.copyWith(filter: event.filter));
-    if (effectiveQuery.length >= 2) {
+    if (effectiveQuery.length >= 2 && !isClosed) {
       add(SearchQueryEvent(query: effectiveQuery, filter: event.filter));
     }
   }
@@ -534,7 +610,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     Emitter<SearchState> emit,
   ) async {
     final query = '${event.title} ${event.artist}'.trim();
-    if (query.isNotEmpty) {
+    if (query.isNotEmpty && !isClosed) {
       add(SearchQueryEvent(query: query, filter: SearchFilter.all));
     }
   }
@@ -543,19 +619,21 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     AddToHistoryEvent event,
     Emitter<SearchState> emit,
   ) async {
-    if (event.query.trim().isEmpty) return;
+    final trimmed = event.query.trim();
+    if (trimmed.isEmpty) return;
 
     try {
       // Save to persistent storage
-      await _localDataSource.addSearchHistory(event.query);
+      await _localDataSource.addSearchHistory(trimmed);
 
       // Reload history to reflect changes
       final historyEntries = await _localDataSource.getSearchHistory(limit: 20);
+      if (emit.isDone) return;
 
       // Also update legacy history list
       final updatedHistory = [
-        event.query,
-        ...state.history.where((q) => q.toLowerCase() != event.query.toLowerCase()),
+        trimmed,
+        ...state.history.where((q) => q.toLowerCase() != trimmed.toLowerCase()),
       ].take(10).toList();
 
       emit(state.copyWith(
@@ -563,7 +641,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         historyEntries: historyEntries,
       ));
     } catch (e) {
-      debugPrint('SearchBloc: Error saving search history: $e');
+      logError('SearchBloc: Error saving search history', e);
     }
   }
 
@@ -573,12 +651,13 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
   ) async {
     try {
       await _localDataSource.clearSearchHistory();
+      if (emit.isDone) return;
       emit(state.copyWith(
-        history: [],
-        historyEntries: [],
+        history: const [],
+        historyEntries: const [],
       ));
     } catch (e) {
-      debugPrint('SearchBloc: Error clearing search history: $e');
+      logError('SearchBloc: Error clearing search history', e);
     }
   }
 
@@ -588,6 +667,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
   ) async {
     try {
       await _localDataSource.removeSearchHistory(event.id);
+      if (emit.isDone) return;
 
       // Remove from current state
       final updatedEntries = state.historyEntries
@@ -603,7 +683,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         historyEntries: updatedEntries,
       ));
     } catch (e) {
-      debugPrint('SearchBloc: Error removing search history: $e');
+      logError('SearchBloc: Error removing search history', e);
     }
   }
 
@@ -613,6 +693,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
   ) async {
     try {
       final historyEntries = await _localDataSource.getSearchHistory(limit: 20);
+      if (emit.isDone) return;
       final history = historyEntries.map((e) => e['query'] ?? '').where((q) => q.isNotEmpty).toList();
 
       emit(state.copyWith(
@@ -620,7 +701,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         history: history,
       ));
     } catch (e) {
-      debugPrint('SearchBloc: Error loading search history: $e');
+      logError('SearchBloc: Error loading search history', e);
     }
   }
 
@@ -628,23 +709,27 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     FetchSuggestionsEvent event,
     Emitter<SearchState> emit,
   ) async {
-    final generation = ++_searchGeneration;
+    final generation = ++_suggestionsGeneration;
     final query = event.query.trim();
 
     // If query is empty, show recent history
     if (query.isEmpty) {
       try {
         final historyEntries = await _localDataSource.getSearchHistory(limit: 10);
-        if (emit.isDone || generation != _searchGeneration) return;
+        if (emit.isDone || generation != _suggestionsGeneration) return;
         emit(state.copyWith(
           status: SearchStatus.initial,
           query: '',
           results: const SearchResults(),
           historyEntries: historyEntries,
-          entitySuggestions: [],
+          entitySuggestions: const [],
+          clearErrorMessage: true,
+          clearTopResult: true,
+          clearCachedAllResults: true,
+          isOfflineResults: false,
         ));
       } catch (e) {
-        debugPrint('SearchBloc: Error loading history for suggestions: $e');
+        logError('SearchBloc: Error loading history for suggestions', e);
       }
       return;
     }
@@ -653,16 +738,20 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     if (query.length < 2) {
       try {
         final pastSearches = await _localDataSource.getSimilarSearches(query, limit: 5);
-        if (emit.isDone || generation != _searchGeneration) return;
+        if (emit.isDone || generation != _suggestionsGeneration) return;
         emit(state.copyWith(
           status: SearchStatus.initial,
           query: query,
           results: const SearchResults(),
           historyEntries: pastSearches,
-          entitySuggestions: [],
+          entitySuggestions: const [],
+          clearErrorMessage: true,
+          clearTopResult: true,
+          clearCachedAllResults: true,
+          isOfflineResults: false,
         ));
       } catch (e) {
-        debugPrint('SearchBloc: Error loading similar searches: $e');
+        logError('SearchBloc: Error loading similar searches', e);
       }
       return;
     }
@@ -674,7 +763,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         _fetchEntitySuggestions(query),
       ]);
 
-      if (emit.isDone || generation != _searchGeneration) return;
+      if (emit.isDone || generation != _suggestionsGeneration) return;
 
       final pastSearches = results[0] as List<Map<String, String>>;
       final entitySuggestions = results[1] as List<EntitySuggestion>;
@@ -684,21 +773,31 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         entitySuggestions: entitySuggestions,
       ));
     } catch (e) {
-      debugPrint('SearchBloc: Error fetching suggestions: $e');
+      logError('SearchBloc: Error fetching suggestions', e);
     }
   }
 
   /// Fetch entity suggestions (songs, artists, albums) from search API
   Future<List<EntitySuggestion>> _fetchEntitySuggestions(String query) async {
+    final offlineService = _offlineModeService ??
+        (getIt.isRegistered<OfflineModeService>()
+            ? getIt<OfflineModeService>()
+            : OfflineModeService.instance);
+    if (offlineService.isOffline) {
+      return const [];
+    }
+
     final suggestions = <EntitySuggestion>[];
 
     try {
       // Use repository-backed universal search for suggestions.
-      final result = await _musicRepository.searchAll(query, limit: 5);
+      final result = await _musicRepository
+          .searchAll(query, limit: 5)
+          .timeout(_suggestionsTimeout);
 
       result.fold(
         (failure) {
-          debugPrint('SearchBloc: Entity suggestion fetch failed: ${failure.message}');
+          logDebug('SearchBloc: Entity suggestion fetch failed: ${failure.message}');
         },
         (searchResults) {
           // Add top songs as suggestions
@@ -736,7 +835,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         },
       );
     } catch (e) {
-      debugPrint('SearchBloc: Error fetching entity suggestions: $e');
+      logError('SearchBloc: Error fetching entity suggestions', e);
     }
 
     return suggestions;

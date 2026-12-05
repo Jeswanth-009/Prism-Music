@@ -1,5 +1,6 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fpdart/fpdart.dart' show Left, Right;
+import 'package:fpdart/fpdart.dart' show Either, Left, Right;
 import 'package:prism_music/core/error/failures.dart';
 import 'package:prism_music/domain/entities/entities.dart';
 import 'package:prism_music/domain/repositories/music_repository.dart';
@@ -315,4 +316,156 @@ void main() {
       expect(musicRepo.searchSongsCallCount, callsBefore + 1);
     });
   });
+
+  group('Batch 3D-2 SearchBloc fixes', () {
+    test('FetchSuggestionsEvent does not cancel active SearchQueryEvent',
+        () async {
+      final delayedRepo = _DelayedSearchMusicRepository(
+        delay: const Duration(milliseconds: 220),
+      )..searchResult = Right([song('s_race', 'Race Winner')]);
+      final localBloc = SearchBloc(
+        musicRepository: delayedRepo,
+        localDataSource: localDataSource,
+      );
+      addTearDown(localBloc.close);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      localBloc.add(const SearchQueryEvent(
+        query: 'race winner',
+        filter: SearchFilter.songs,
+      ));
+      localBloc.add(const FetchSuggestionsEvent('race winner'));
+
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+
+      expect(localBloc.state.status, SearchStatus.success);
+      expect(localBloc.state.results.songs.map((s) => s.id), ['s_race']);
+    });
+
+    test('new filtered search clears cachedAllResults from previous all search',
+        () async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      musicRepo.searchAllResult = Right(
+        SearchResults(
+          songs: [song('s_old', 'Old Song')],
+          albums: [
+            Album(
+              id: 'alb_old',
+              title: 'Old Album',
+              artist: 'Old Artist',
+              thumbnails: const Thumbnails(),
+            ),
+          ],
+        ),
+      );
+
+      bloc.add(const SearchQueryEvent(
+        query: 'alpha query',
+        filter: SearchFilter.all,
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(bloc.state.cachedAllResults, isNotNull);
+
+      musicRepo.searchResult = Right([song('s_new', 'New Song')]);
+      bloc.add(const SearchQueryEvent(
+        query: 'beta query',
+        filter: SearchFilter.songs,
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(bloc.state.cachedAllResults, isNull);
+
+      musicRepo.albumsResult = Right([
+        Album(
+          id: 'alb_beta',
+          title: 'Beta Album',
+          artist: 'Beta Artist',
+          thumbnails: const Thumbnails(),
+        ),
+      ]);
+      bloc.add(const UpdateFilterEvent(SearchFilter.albums));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+
+      expect(bloc.state.results.albums.map((a) => a.id), ['alb_beta']);
+    });
+
+    test('successful SearchQueryEvent after error clears errorMessage to null',
+        () async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      musicRepo.searchResult =
+          const Left(SearchFailure(message: 'temporary failure'));
+
+      bloc.add(const SearchQueryEvent(
+        query: 'first query',
+        filter: SearchFilter.songs,
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(bloc.state.status, SearchStatus.error);
+      expect(bloc.state.errorMessage, 'temporary failure');
+
+      musicRepo.searchResult = Right([song('s_ok', 'Recovered')]);
+      bloc.add(const SearchQueryEvent(
+        query: 'second query',
+        filter: SearchFilter.songs,
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+
+      expect(bloc.state.status, SearchStatus.success);
+      expect(bloc.state.errorMessage, isNull);
+    });
+
+    test('LoadMoreResultsEvent sets hasMore false when page returns only duplicates',
+        () async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final page1 = List.generate(30, (i) => song('dup_$i', 'Dup $i'));
+      musicRepo.searchResult = Right(page1);
+
+      bloc.add(const SearchQueryEvent(
+        query: 'duplicates',
+        filter: SearchFilter.songs,
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(bloc.state.hasMore, isTrue);
+
+      // Return 30 items that are all already present in results
+      musicRepo.searchResult = Right(page1);
+      bloc.add(const LoadMoreResultsEvent());
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+
+      expect(bloc.state.status, SearchStatus.success);
+      expect(bloc.state.results.songs, hasLength(30));
+      expect(bloc.state.hasMore, isFalse);
+    });
+
+    test('AddToHistoryEvent trims whitespace before storing', () async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      bloc.add(const AddToHistoryEvent('  trimmed query  '));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(bloc.state.history.first, 'trimmed query');
+      expect(localDataSource.historyRows.values.contains('trimmed query'), isTrue);
+    });
+  });
+}
+
+class _DelayedSearchMusicRepository extends FakeMusicRepository {
+  final Duration delay;
+
+  _DelayedSearchMusicRepository({required this.delay});
+
+  @override
+  Future<Either<Failure, List<Song>>> searchSongs(
+    String query, {
+    int limit = 20,
+    int offset = 0,
+    String? filter,
+  }) async {
+    await Future<void>.delayed(delay);
+    return super.searchSongs(
+      query,
+      limit: limit,
+      offset: offset,
+      filter: filter,
+    );
+  }
 }
