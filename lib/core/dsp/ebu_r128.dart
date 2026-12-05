@@ -16,6 +16,9 @@ class EbuR128LoudnessMeter {
   late final double _b0Hp, _b1Hp, _b2Hp, _a1Hp, _a2Hp;
 
   EbuR128LoudnessMeter({this.sampleRate = 44100}) {
+    if (sampleRate < 8000) {
+      throw ArgumentError.value(sampleRate, 'sampleRate', 'must be >= 8000');
+    }
     _initFilters();
   }
 
@@ -51,87 +54,124 @@ class EbuR128LoudnessMeter {
     _a2Hp = (1.0 - kHp / qHp + kHp * kHp) / a0Hp;
   }
 
-  /// Filters mono PCM samples through the K-weighting filter cascade.
-  Float64List _applyKWeighting(Float32List input) {
-    final n = input.length;
-    final stage1 = Float64List(n);
-
-    // Direct Form II transposed for Stage 1
-    double s1 = 0.0, s2 = 0.0;
-    for (int i = 0; i < n; i++) {
-      final x = input[i].toDouble();
-      final y = _b0Hs * x + s1;
-      s1 = _b1Hs * x - _a1Hs * y + s2;
-      s2 = _b2Hs * x - _a2Hs * y;
-      stage1[i] = y;
-    }
-
-    // Direct Form II transposed for Stage 2
-    final stage2 = Float64List(n);
-    s1 = 0.0;
-    s2 = 0.0;
-    for (int i = 0; i < n; i++) {
-      final x = stage1[i];
-      final y = _b0Hp * x + s1;
-      s1 = _b1Hp * x - _a1Hp * y + s2;
-      s2 = _b2Hp * x - _a2Hp * y;
-      stage2[i] = y;
-    }
-
-    return stage2;
-  }
-
-  /// Computes integrated loudness in LUFS according to ITU-R BS.1770-4.
+  /// Computes integrated loudness in LUFS according to ITU-R BS.1770-4
+  /// using a fused single-pass streaming K-weighting filter and 100ms sub-block
+  /// energy accumulators (O(1) sample memory).
   /// Returns -70.0 LUFS if audio is completely silent or empty.
   double calculateIntegratedLufs(Float32List samples) {
     if (samples.isEmpty) return -70.0;
 
-    final filtered = _applyKWeighting(samples);
+    // 400ms rectangular window with 75% overlap (100ms sub-block hop)
+    final subSize = (0.100 * sampleRate).round().clamp(1, 1 << 20);
+    final blockSize = subSize * 4;
 
-    // 400ms rectangular window with 75% overlap (100ms hop)
-    final blockSize = (0.400 * sampleRate).round();
-    final hopSize = (0.100 * sampleRate).round();
+    double hsS1 = 0.0, hsS2 = 0.0;
+    double hpS1 = 0.0, hpS2 = 0.0;
 
-    if (filtered.length < blockSize) {
-      // For very short buffers, calculate un-gated loudness
+    if (samples.length < blockSize) {
+      // For very short buffers, calculate un-gated loudness in a single pass
       double sumSquares = 0.0;
-      for (int i = 0; i < filtered.length; i++) {
-        sumSquares += filtered[i] * filtered[i];
+      for (int i = 0; i < samples.length; i++) {
+        final raw = samples[i];
+        final x = raw.isFinite ? raw.toDouble() : 0.0;
+
+        final y1 = _b0Hs * x + hsS1;
+        hsS1 = _b1Hs * x - _a1Hs * y1 + hsS2;
+        hsS2 = _b2Hs * x - _a2Hs * y1;
+
+        final y2 = _b0Hp * y1 + hpS1;
+        hpS1 = _b1Hp * y1 - _a1Hp * y2 + hpS2;
+        hpS2 = _b2Hp * y1 - _a2Hp * y2;
+
+        if (!hsS1.isFinite || !hsS2.isFinite || !hpS1.isFinite || !hpS2.isFinite || !y2.isFinite) {
+          hsS1 = hsS2 = hpS1 = hpS2 = 0.0;
+          continue;
+        }
+        sumSquares += y2 * y2;
       }
-      final meanSquare = sumSquares / filtered.length;
+      final meanSquare = sumSquares / samples.length;
       if (meanSquare <= 1e-12) return -70.0;
-      return -0.691 + 10.0 * (math.log(meanSquare) / math.ln10);
+      final lufs = -0.691 + 10.0 * (math.log(meanSquare) / math.ln10);
+      return (lufs * 10).roundToDouble() / 10.0;
     }
 
-    final blockPowers = <double>[];
-    for (int start = 0; start + blockSize <= filtered.length; start += hopSize) {
-      double sumSquares = 0.0;
-      for (int i = 0; i < blockSize; i++) {
-        final val = filtered[start + i];
-        sumSquares += val * val;
+    final subBlockCount = samples.length ~/ subSize;
+    final subBlockSums = Float64List(subBlockCount);
+    double subSumSq = 0.0;
+    int subIdx = 0;
+    int countInSub = 0;
+
+    for (int i = 0; i < samples.length; i++) {
+      final raw = samples[i];
+      final x = raw.isFinite ? raw.toDouble() : 0.0;
+
+      final y1 = _b0Hs * x + hsS1;
+      hsS1 = _b1Hs * x - _a1Hs * y1 + hsS2;
+      hsS2 = _b2Hs * x - _a2Hs * y1;
+
+      final y2 = _b0Hp * y1 + hpS1;
+      hpS1 = _b1Hp * y1 - _a1Hp * y2 + hpS2;
+      hpS2 = _b2Hp * y1 - _a2Hp * y2;
+
+      if (!hsS1.isFinite || !hsS2.isFinite || !hpS1.isFinite || !hpS2.isFinite || !y2.isFinite) {
+        hsS1 = hsS2 = hpS1 = hpS2 = 0.0;
+      } else {
+        subSumSq += y2 * y2;
       }
-      final z = sumSquares / blockSize;
-      blockPowers.add(z);
+
+      countInSub++;
+      if (countInSub == subSize) {
+        if (subIdx < subBlockCount) {
+          subBlockSums[subIdx++] = subSumSq;
+        }
+        subSumSq = 0.0;
+        countInSub = 0;
+      }
     }
 
-    if (blockPowers.isEmpty) return -70.0;
+    final numBlocks = subBlockCount - 3;
+    if (numBlocks <= 0) return -70.0;
+
+    final invBlockSize = 1.0 / blockSize;
+    final blockPowers = Float64List(numBlocks);
+    for (int i = 0; i < numBlocks; i++) {
+      blockPowers[i] =
+          (subBlockSums[i] + subBlockSums[i + 1] + subBlockSums[i + 2] + subBlockSums[i + 3]) *
+          invBlockSize;
+    }
 
     // Step 1: Absolute threshold gating at -70 LUFS
     final absoluteThreshold = math.pow(10.0, (-70.0 + 0.691) / 10.0).toDouble();
-    final aboveAbsolute = blockPowers.where((z) => z > absoluteThreshold).toList();
+    double sumAboveAbs = 0.0;
+    int countAboveAbs = 0;
+    for (int i = 0; i < numBlocks; i++) {
+      final z = blockPowers[i];
+      if (z > absoluteThreshold) {
+        sumAboveAbs += z;
+        countAboveAbs++;
+      }
+    }
 
-    if (aboveAbsolute.isEmpty) return -70.0;
+    if (countAboveAbs == 0) return -70.0;
 
     // Mean power of blocks above absolute threshold
-    final meanAboveAbs = aboveAbsolute.reduce((a, b) => a + b) / aboveAbsolute.length;
+    final meanAboveAbs = sumAboveAbs / countAboveAbs;
 
     // Step 2: Relative threshold gating at 10 LU below the absolute-gated loudness
     final relativeThreshold = meanAboveAbs * 0.1;
-    final aboveRelative = aboveAbsolute.where((z) => z > relativeThreshold).toList();
+    double sumAboveRel = 0.0;
+    int countAboveRel = 0;
+    for (int i = 0; i < numBlocks; i++) {
+      final z = blockPowers[i];
+      if (z > absoluteThreshold && z > relativeThreshold) {
+        sumAboveRel += z;
+        countAboveRel++;
+      }
+    }
 
-    if (aboveRelative.isEmpty) return -70.0;
+    if (countAboveRel == 0) return -70.0;
 
-    final finalMean = aboveRelative.reduce((a, b) => a + b) / aboveRelative.length;
+    final finalMean = sumAboveRel / countAboveRel;
     if (finalMean <= 1e-12) return -70.0;
 
     final lufs = -0.691 + 10.0 * (math.log(finalMean) / math.ln10);
@@ -144,7 +184,9 @@ class EbuR128LoudnessMeter {
 
     double maxSample = 0.0;
     for (int i = 0; i < samples.length; i++) {
-      final abs = samples[i].abs();
+      final raw = samples[i];
+      if (!raw.isFinite) continue;
+      final abs = raw.abs();
       if (abs > maxSample) {
         maxSample = abs;
       }

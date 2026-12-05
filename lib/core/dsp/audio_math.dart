@@ -52,19 +52,29 @@ List<Complex> fft(List<Complex> input) {
   return _fftRadix2(padded);
 }
 
-/// Iterative in-place radix-2 Cooley-Tukey FFT implementation.
-List<Complex> _fftRadix2(List<Complex> x) {
-  final n = x.length;
-  if (n <= 1) return x;
+/// In-place iterative Radix-2 Cooley-Tukey FFT on pre-allocated [real] and [imag] buffers.
+/// Length must be a power of 2. Avoids all per-frame heap allocations.
+void fftInPlace(Float64List real, Float64List imag) {
+  final n = real.length;
+  if (n != imag.length) {
+    throw ArgumentError('real and imag buffers must have identical length');
+  }
+  if (n <= 1) return;
+  if ((n & (n - 1)) != 0) {
+    throw ArgumentError('fftInPlace requires a power-of-2 length, got $n');
+  }
 
-  final real = Float64List(n);
-  final imag = Float64List(n);
-
-  // Bit-reversal permutation
+  // In-place bit-reversal permutation
   int j = 0;
   for (int i = 0; i < n; i++) {
-    real[j] = x[i].real;
-    imag[j] = x[i].imag;
+    if (i < j) {
+      final tmpR = real[i];
+      real[i] = real[j];
+      real[j] = tmpR;
+      final tmpI = imag[i];
+      imag[i] = imag[j];
+      imag[j] = tmpI;
+    }
     int bit = n >> 1;
     while ((j & bit) != 0) {
       j ^= bit;
@@ -99,6 +109,21 @@ List<Complex> _fftRadix2(List<Complex> x) {
       }
     }
   }
+}
+
+/// Iterative in-place radix-2 Cooley-Tukey FFT implementation.
+List<Complex> _fftRadix2(List<Complex> x) {
+  final n = x.length;
+  if (n <= 1) return x;
+
+  final real = Float64List(n);
+  final imag = Float64List(n);
+  for (int i = 0; i < n; i++) {
+    real[i] = x[i].real;
+    imag[i] = x[i].imag;
+  }
+
+  fftInPlace(real, imag);
 
   return List<Complex>.generate(n, (i) => Complex(real[i], imag[i]), growable: false);
 }
@@ -123,9 +148,10 @@ List<Complex> ifft(List<Complex> input) {
 
 /// Generates a Hann (Hanning) window of specified [length].
 Float64List hannWindow(int length) {
+  if (length <= 0) return Float64List(0);
   final window = Float64List(length);
-  if (length <= 1) {
-    if (length == 1) window[0] = 1.0;
+  if (length == 1) {
+    window[0] = 1.0;
     return window;
   }
   final denom = length - 1;

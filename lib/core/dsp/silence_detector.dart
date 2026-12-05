@@ -28,7 +28,11 @@ class SilenceDetector {
   SilenceDetector({
     this.sampleRate = 44100,
     this.thresholdDbfs = -50.0,
-  });
+  }) {
+    if (sampleRate <= 0) {
+      throw ArgumentError.value(sampleRate, 'sampleRate', 'must be > 0');
+    }
+  }
 
   /// Analyzes mono PCM audio samples to locate lead-in and tail silence boundaries.
   SilenceAnalysisResult detect(Float32List samples) {
@@ -45,15 +49,18 @@ class SilenceDetector {
     final linearThreshold = math.pow(10.0, thresholdDbfs / 20.0).toDouble();
 
     // 50ms block for RMS measurement to avoid single sample zero-crossings
-    final blockSize = (0.050 * sampleRate).round().clamp(16, 2048);
     final totalSamples = samples.length;
+    final rawBlock = (0.050 * sampleRate).round().clamp(16, 2048);
+    final blockSize = math.min(rawBlock, totalSamples);
 
     int startSample = 0;
     bool foundActive = false;
-    for (int i = 0; i + blockSize <= totalSamples; i += blockSize) {
+    int i = 0;
+    for (; i + blockSize <= totalSamples; i += blockSize) {
       double sumSquares = 0.0;
       for (int j = 0; j < blockSize; j++) {
-        final s = samples[i + j];
+        final raw = samples[i + j];
+        final s = raw.isFinite ? raw : 0.0;
         sumSquares += s * s;
       }
       final rms = math.sqrt(sumSquares / blockSize);
@@ -61,6 +68,21 @@ class SilenceDetector {
         startSample = i;
         foundActive = true;
         break;
+      }
+    }
+
+    if (!foundActive && i < totalSamples) {
+      final remCount = totalSamples - i;
+      double sumSquares = 0.0;
+      for (int j = i; j < totalSamples; j++) {
+        final raw = samples[j];
+        final s = raw.isFinite ? raw : 0.0;
+        sumSquares += s * s;
+      }
+      final rms = math.sqrt(sumSquares / remCount);
+      if (rms >= linearThreshold) {
+        startSample = i;
+        foundActive = true;
       }
     }
 
@@ -75,15 +97,16 @@ class SilenceDetector {
     }
 
     int endSample = totalSamples;
-    for (int i = totalSamples - blockSize; i >= 0; i -= blockSize) {
+    for (int k = totalSamples - blockSize; k >= 0; k -= blockSize) {
       double sumSquares = 0.0;
       for (int j = 0; j < blockSize; j++) {
-        final s = samples[i + j];
+        final raw = samples[k + j];
+        final s = raw.isFinite ? raw : 0.0;
         sumSquares += s * s;
       }
       final rms = math.sqrt(sumSquares / blockSize);
       if (rms >= linearThreshold) {
-        endSample = i + blockSize;
+        endSample = k + blockSize;
         break;
       }
     }
