@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 // ignore: depend_on_referenced_packages
 import 'package:http_parser/http_parser.dart';
 import 'package:prism_music/core/services/youtube_audio_source.dart';
@@ -54,28 +54,9 @@ void main() {
   });
 
   group('openHttpRangeAudioStream', () {
-    late HttpServer server;
-    late String baseUrl;
-
-    setUp(() async {
-      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      baseUrl = 'http://127.0.0.1:${server.port}';
-    });
-
-    tearDown(() async {
-      await server.close(force: true);
-    });
+    const baseUrl = 'https://cdn.example.com';
 
     test('resolves non-null contentLength from Content-Range on 206 responses', () async {
-      server.listen((req) async {
-        expect(req.headers.value('user-agent'), contains('AndroidClient'));
-        req.response.statusCode = HttpStatus.partialContent;
-        req.response.headers.set('content-range', 'bytes 0-4/10');
-        req.response.headers.set('content-type', 'audio/mp4');
-        req.response.add([1, 2, 3, 4, 5]);
-        await req.response.close();
-      });
-
       final clients = <http.Client>{};
       final response = await openHttpRangeAudioStream(
         streamUrl: '$baseUrl/audio',
@@ -85,6 +66,17 @@ void main() {
         fallbackContentType: 'audio/mp4',
         headers: const {'User-Agent': 'AndroidClient/20.10'},
         activeClients: clients,
+        httpClientFactory: () => MockClient.streaming((req, body) async {
+          expect(req.headers['user-agent'] ?? req.headers['User-Agent'], contains('AndroidClient'));
+          return http.StreamedResponse(
+            Stream.value([1, 2, 3, 4, 5]),
+            206,
+            headers: {
+              'content-range': 'bytes 0-4/10',
+              'content-type': 'audio/mp4',
+            },
+          );
+        }),
       );
 
       expect(response.contentLength, 5);
@@ -100,15 +92,16 @@ void main() {
       final firstGate = Completer<void>();
       var requestCount = 0;
 
-      server.listen((req) async {
+      http.Client factory() => MockClient.streaming((req, body) async {
         final id = ++requestCount;
         if (id == 1) {
           await firstGate.future;
         }
-        req.response.statusCode = HttpStatus.partialContent;
-        req.response.headers.set('content-range', 'bytes 0-2/10');
-        req.response.add([id, id + 1, id + 2]);
-        await req.response.close();
+        return http.StreamedResponse(
+          Stream.value([id, id + 1, id + 2]),
+          206,
+          headers: const {'content-range': 'bytes 0-2/10'},
+        );
       });
 
       final clients = <http.Client>{};
@@ -119,6 +112,7 @@ void main() {
         totalBytes: 10,
         fallbackContentType: 'audio/mp4',
         activeClients: clients,
+        httpClientFactory: factory,
       );
       await Future<void>.delayed(const Duration(milliseconds: 25));
 
@@ -129,6 +123,7 @@ void main() {
         totalBytes: 10,
         fallbackContentType: 'audio/mp4',
         activeClients: clients,
+        httpClientFactory: factory,
       );
 
       final r2 = await f2;
@@ -142,24 +137,25 @@ void main() {
     });
 
     test('retries failing initial URL via streamFallbackResolver instead of failing immediately', () async {
-      server.listen((req) async {
-        if (req.uri.path == '/broken') {
-          req.response.statusCode = HttpStatus.forbidden;
-          await req.response.close();
-          return;
+      http.Client factory() => MockClient.streaming((req, body) async {
+        if (req.url.path == '/broken') {
+          return http.StreamedResponse(const Stream.empty(), 403);
         }
-        req.response.statusCode = HttpStatus.partialContent;
-        req.response.headers.set('content-range', 'bytes 0-3/4');
-        req.response.headers.set('content-type', 'audio/mp4');
-        req.response.add([9, 8, 7, 6]);
-        await req.response.close();
+        return http.StreamedResponse(
+          Stream.value([9, 8, 7, 6]),
+          206,
+          headers: const {
+            'content-range': 'bytes 0-3/4',
+            'content-type': 'audio/mp4',
+          },
+        );
       });
 
       var fallbackCalls = 0;
       final previousFallback = YouTubeAudioSource.streamFallbackResolver;
       YouTubeAudioSource.streamFallbackResolver = (videoId, quality) async {
         fallbackCalls++;
-        return ResolvedExternalAudioStream(
+        return const ResolvedExternalAudioStream(
           url: '$baseUrl/healthy',
           contentLength: 4,
           contentType: 'audio/mp4',
@@ -175,6 +171,7 @@ void main() {
         initialStreamUrl: '$baseUrl/broken',
         initialContentLength: 4,
         initialContentType: 'audio/mp4',
+        httpClientFactory: factory,
       );
       final resp = await source.request(0, 4);
       final bytes = await resp.stream.expand((e) => e).toList();

@@ -277,6 +277,7 @@ class YouTubeAudioSource extends StreamAudioSource {
   final int? initialContentLength;
   final String? initialContentType;
   final Map<String, String>? initialHeaders;
+  final http.Client Function()? httpClientFactory;
 
   static YoutubeExplode? _ytExplode;
   static YoutubeExplode get _client => _ytExplode ??= YoutubeExplode();
@@ -307,6 +308,7 @@ class YouTubeAudioSource extends StreamAudioSource {
     this.initialContentLength,
     this.initialContentType,
     this.initialHeaders,
+    this.httpClientFactory,
     super.tag,
   });
 
@@ -559,6 +561,7 @@ class YouTubeAudioSource extends StreamAudioSource {
           fallbackContentType: contentType,
           headers: headers,
           activeClients: _activeClients,
+          httpClientFactory: httpClientFactory,
         );
       } catch (e) {
         logDebug(
