@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -15,17 +16,27 @@ class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
 
   void _openPlayer(BuildContext context) {
+    final duration = PrismMotion.slowOf(context);
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         pageBuilder: (_, animation, __) => const PlayerPage(),
-        transitionsBuilder: (_, animation, __, child) => SlideTransition(
-          position: Tween(begin: const Offset(0, 0.06), end: Offset.zero)
-              .animate(
-                CurvedAnimation(parent: animation, curve: PrismMotion.curve),
-              ),
-          child: FadeTransition(opacity: animation, child: child),
-        ),
-        transitionDuration: PrismMotion.slow,
+        transitionsBuilder: (_, animation, __, child) {
+          if (duration == Duration.zero) return child;
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: PrismMotion.curve,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return SlideTransition(
+            position: Tween(
+              begin: const Offset(0, 0.14),
+              end: Offset.zero,
+            ).animate(curved),
+            child: FadeTransition(opacity: curved, child: child),
+          );
+        },
+        transitionDuration: duration,
+        reverseTransitionDuration: PrismMotion.baseOf(context),
       ),
     );
   }
@@ -37,7 +48,7 @@ class MiniPlayer extends StatelessWidget {
 
     return BlocBuilder<PlayerBloc, PlayerState>(
       buildWhen: (prev, curr) =>
-          prev.currentSong?.id != curr.currentSong?.id ||
+          prev.currentSong?.playableId != curr.currentSong?.playableId ||
           prev.status != curr.status ||
           prev.isPlaying != curr.isPlaying ||
           prev.isBuffering != curr.isBuffering ||
@@ -62,6 +73,13 @@ class MiniPlayer extends StatelessWidget {
             child: PrismGlassSurface(
               borderRadius: BorderRadius.circular(PrismRadius.lg),
               child: GestureDetector(
+                onVerticalDragEnd: (details) {
+                  final vy = details.primaryVelocity ?? 0;
+                  if (vy < -280) {
+                    PrismHaptics.selection();
+                    _openPlayer(context);
+                  }
+                },
                 onHorizontalDragEnd: (details) {
                   final vx = details.primaryVelocity ?? 0;
                   if (vx < -320 && state.canSkipNext) {
@@ -80,20 +98,7 @@ class MiniPlayer extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         RepaintBoundary(
-                          child: BlocSelector<PlayerBloc, PlayerState, double>(
-                            selector: (s) => s.duration.inMilliseconds > 0
-                                ? (s.position.inMilliseconds /
-                                        s.duration.inMilliseconds)
-                                    .clamp(0.0, 1.0)
-                                : 0.0,
-                            builder: (context, progress) =>
-                                LinearProgressIndicator(
-                              minHeight: 2,
-                              value: progress,
-                              color: scheme.primary,
-                              backgroundColor: Colors.transparent,
-                            ),
-                          ),
+                          child: _MiniProgressBar(color: scheme.primary),
                         ),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
@@ -320,6 +325,50 @@ class MiniPlayer extends StatelessWidget {
   }
 }
 
+class _MiniProgressBar extends StatelessWidget {
+  const _MiniProgressBar({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    ValueListenable<PlaybackProgress>? listenable;
+    try {
+      listenable = context.read<PlayerBloc>().progressListenable;
+    } catch (_) {}
+
+    Widget buildBar(double progress) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: PrismRadius.md),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(1),
+          child: LinearProgressIndicator(
+            minHeight: 2,
+            value: progress,
+            color: color,
+            backgroundColor: Colors.transparent,
+          ),
+        ),
+      );
+    }
+
+    if (listenable != null) {
+      return ValueListenableBuilder<PlaybackProgress>(
+        valueListenable: listenable,
+        builder: (context, prog, _) => buildBar(prog.progress),
+      );
+    }
+
+    return BlocSelector<PlayerBloc, PlayerState, double>(
+      selector: (s) => s.duration.inMilliseconds > 0
+          ? (s.position.inMilliseconds / s.duration.inMilliseconds)
+              .clamp(0.0, 1.0)
+          : 0.0,
+      builder: (context, progress) => buildBar(progress),
+    );
+  }
+}
+
 class _MiniAction extends StatelessWidget {
   const _MiniAction({
     required this.label,
@@ -339,7 +388,12 @@ class _MiniAction extends StatelessWidget {
       label: label,
       child: IconButton(
         tooltip: label,
-        onPressed: onPressed,
+        onPressed: onPressed == null
+            ? null
+            : () {
+                PrismHaptics.selection();
+                onPressed!();
+              },
         style: IconButton.styleFrom(
           minimumSize: const Size(48, 48),
           tapTargetSize: MaterialTapTargetSize.padded,
@@ -369,13 +423,15 @@ class PrismPersistentMiniPlayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<PlayerBloc, PlayerState>(
+      buildWhen: (prev, curr) =>
+          (prev.currentSong != null) != (curr.currentSong != null),
       builder: (context, state) {
         if (state.currentSong == null) return const SizedBox.shrink();
-        return SafeArea(
+        return const SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: const MiniPlayer(),
+            padding: EdgeInsets.only(bottom: 8),
+            child: MiniPlayer(),
           ),
         );
       },
