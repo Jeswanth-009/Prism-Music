@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:collection';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/services.dart';
@@ -70,11 +73,14 @@ class PlayerPage extends StatefulWidget {
 }
 
 class _PlayerPageState extends State<PlayerPage> {
-  static final Map<String, Color?> _paletteCache = {};
+  static const int _maxPaletteCacheEntries = 60;
+  static final LinkedHashMap<String, Color?> _paletteCache =
+      LinkedHashMap<String, Color?>();
   Color? _dominantColor;
   bool _showLyrics = false;
   String? _lastSongId;
   int _colorExtractionGen = 0;
+  double _dragOffsetY = 0.0;
 
   @override
   void initState() {
@@ -87,7 +93,7 @@ class _PlayerPageState extends State<PlayerPage> {
     ]);
     final currentSong = context.read<PlayerBloc>().state.currentSong;
     if (currentSong != null) {
-      _extractDominantColor(currentSong);
+      unawaited(_extractDominantColor(currentSong));
     }
   }
 
@@ -116,8 +122,9 @@ class _PlayerPageState extends State<PlayerPage> {
     if (songId == _lastSongId) return;
     _lastSongId = songId;
 
-    final cached = _paletteCache[songId];
-    if (cached != null) {
+    if (_paletteCache.containsKey(songId)) {
+      final cached = _paletteCache.remove(songId);
+      _paletteCache[songId] = cached;
       if (mounted) setState(() => _dominantColor = cached);
       return;
     }
@@ -137,6 +144,9 @@ class _PlayerPageState extends State<PlayerPage> {
       final extracted = palette.dominantColor?.color ??
           palette.vibrantColor?.color ??
           palette.mutedColor?.color;
+      if (_paletteCache.length >= _maxPaletteCacheEntries) {
+        _paletteCache.remove(_paletteCache.keys.first);
+      }
       _paletteCache[songId] = extracted;
       setState(() => _dominantColor = extracted);
     } catch (_) {
@@ -144,6 +154,16 @@ class _PlayerPageState extends State<PlayerPage> {
         setState(() => _dominantColor = null);
       }
     }
+  }
+
+  Color _effectiveAccent(ThemeData theme) {
+    final raw = _dominantColor;
+    if (raw == null) return theme.colorScheme.primary;
+    return PaletteColor.ensureAccessibleForeground(
+      raw,
+      theme.colorScheme.surface,
+      minContrast: 4.5,
+    );
   }
 
   @override
@@ -158,7 +178,7 @@ class _PlayerPageState extends State<PlayerPage> {
           showPrismToast(context, state.playbackNotification!);
         }
         if (state.currentSong != null) {
-          _extractDominantColor(state.currentSong!);
+          unawaited(_extractDominantColor(state.currentSong!));
         }
       },
       buildWhen: (prev, curr) {
@@ -175,7 +195,9 @@ class _PlayerPageState extends State<PlayerPage> {
             prev.audioQuality != curr.audioQuality ||
             prev.repeatMode != curr.repeatMode ||
             prev.isShuffleEnabled != curr.isShuffleEnabled ||
-            prev.playbackSpeed != curr.playbackSpeed;
+            prev.playbackSpeed != curr.playbackSpeed ||
+            prev.sleepTimerEnd != curr.sleepTimerEnd ||
+            prev.sleepTimerEndOfTrack != curr.sleepTimerEndOfTrack;
       },
       builder: (context, state) {
         final song = state.currentSong;
@@ -220,259 +242,22 @@ class _PlayerPageState extends State<PlayerPage> {
                   isPlaying: state.status == PlayerStatus.playing,
                 ),
               ),
-              SafeArea(
-                child: Column(
-                  children: [
-                    _buildHeader(context, theme, song),
-                    if (state.errorMessage != null &&
-                        state.status == PlayerStatus.error)
-                      _buildErrorBanner(context, theme, song, state),
-                    if (AdaptiveBreakpoints.isLandscape(context) || (AdaptiveBreakpoints.isTablet(context) && MediaQuery.sizeOf(context).aspectRatio > 1.1))
-                      Expanded(
-                        child: LandscapePlayerLayout(
-                          song: song,
-                          state: state,
-                          dominantColor: _dominantColor,
-                          showLyrics: _showLyrics,
-                          onToggleLyrics: () =>
-                              setState(() => _showLyrics = !_showLyrics),
-                          onArtistTap: _openArtistPage,
-                          onProvenanceTap: () => showPlayerStreamDetailsSheet(
-                            context,
-                            song,
-                            state.currentStreamInfo,
-                          ),
-                        ),
-                      )
-                    else if (style == PlayerUiStyle.classic)
-                      Expanded(
-                        child: ClassicPlayerLayout(
-                          song: song,
-                          state: state,
-                          showLyrics: _showLyrics,
-                          onToggleLyrics: () =>
-                              setState(() => _showLyrics = !_showLyrics),
-                          onArtistTap: _openArtistPage,
-                          onProvenanceTap: () => showPlayerStreamDetailsSheet(
-                            context,
-                            song,
-                            state.currentStreamInfo,
-                          ),
-                        ),
-                      )
-                    else if (style == PlayerUiStyle.vinyl)
-                      Expanded(
-                        child: VinylPlayerLayout(
-                          song: song,
-                          state: state,
-                          showLyrics: _showLyrics,
-                          onToggleLyrics: () =>
-                              setState(() => _showLyrics = !_showLyrics),
-                          onArtistTap: _openArtistPage,
-                          onProvenanceTap: () => showPlayerStreamDetailsSheet(
-                            context,
-                            song,
-                            state.currentStreamInfo,
-                          ),
-                        ),
-                      )
-                    else if (style == PlayerUiStyle.glass)
-                      Expanded(
-                        child: GlassPlayerLayout(
-                          song: song,
-                          state: state,
-                          dominantColor: _dominantColor,
-                          showLyrics: _showLyrics,
-                          onToggleLyrics: () =>
-                              setState(() => _showLyrics = !_showLyrics),
-                          onArtistTap: _openArtistPage,
-                          onProvenanceTap: () => showPlayerStreamDetailsSheet(
-                            context,
-                            song,
-                            state.currentStreamInfo,
-                          ),
-                        ),
-                      )
-                    else if (style == PlayerUiStyle.fullBleed)
-                      Expanded(
-                        child: FullBleedPlayerLayout(
-                          song: song,
-                          state: state,
-                          dominantColor: _dominantColor,
-                          showLyrics: _showLyrics,
-                          onToggleLyrics: () =>
-                              setState(() => _showLyrics = !_showLyrics),
-                          onArtistTap: _openArtistPage,
-                          onProvenanceTap: () => showPlayerStreamDetailsSheet(
-                            context,
-                            song,
-                            state.currentStreamInfo,
-                          ),
-                        ),
-                      )
-                    else if (style == PlayerUiStyle.studio)
-                      Expanded(
-                        child: StudioPlayerLayout(
-                          song: song,
-                          state: state,
-                          dominantColor: _dominantColor,
-                          showLyrics: _showLyrics,
-                          onToggleLyrics: () =>
-                              setState(() => _showLyrics = !_showLyrics),
-                          onArtistTap: _openArtistPage,
-                          onProvenanceTap: () => showPlayerStreamDetailsSheet(
-                            context,
-                            song,
-                            state.currentStreamInfo,
-                          ),
-                        ),
-                      )
-                    else if (style == PlayerUiStyle.karaoke)
-                      Expanded(
-                        child: KaraokePlayerLayout(
-                          song: song,
-                          state: state,
-                          dominantColor: _dominantColor,
-                          lyricsText: null,
-                          onExitKaraoke: () async {
-                            await SettingsService.instance
-                                .setPlayerUiStyle(PlayerUiStyle.modern);
-                            if (mounted) setState(() {});
-                          },
-                        ),
-                      )
-                    else if (style == PlayerUiStyle.canvas)
-                      Expanded(
-                        child: CanvasPlayerLayout(
-                          song: song,
-                          state: state,
-                          dominantColor: _dominantColor,
-                          showLyrics: _showLyrics,
-                          onToggleLyrics: () =>
-                              setState(() => _showLyrics = !_showLyrics),
-                          onArtistTap: _openArtistPage,
-                          onProvenanceTap: () => showPlayerStreamDetailsSheet(
-                            context,
-                            song,
-                            state.currentStreamInfo,
-                          ),
-                        ),
-                      )
-                    else if (style == PlayerUiStyle.cassette)
-                      Expanded(
-                        child: CassettePlayerLayout(
-                          song: song,
-                          state: state,
-                          dominantColor: _dominantColor,
-                          showLyrics: _showLyrics,
-                          onToggleLyrics: () =>
-                              setState(() => _showLyrics = !_showLyrics),
-                          onArtistTap: _openArtistPage,
-                          onProvenanceTap: () => showPlayerStreamDetailsSheet(
-                            context,
-                            song,
-                            state.currentStreamInfo,
-                          ),
-                        ),
-                      )
-                    else ...[
-                      // Modern Default Layout
-                      Expanded(
-                        child: AnimatedSwitcher(
-                          duration: PrismMotion.base,
-                          child: _showLyrics
-                              ? PlayerLyricsView(
-                                  key: ValueKey('lyrics_${song.id}'),
-                                  song: song,
-                                )
-                              : SingleChildScrollView(
-                                  key: const ValueKey('artwork'),
-                                  physics: const BouncingScrollPhysics(),
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      minHeight: 0,
-                                      maxWidth:
-                                          isTablet ? 500 : double.infinity,
-                                    ),
-                                    child: Column(
-                                      children: [
-                                        const SizedBox(height: 12),
-                                        RepaintBoundary(
-                                          child: PlayerArtworkSection(
-                                            song: song,
-                                            dominantColor: _dominantColor,
-                                            loadingStage: state.loadingStage,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 28),
-                                        PlayerMetadataRow(
-                                          song: song,
-                                          streamInfo: state.currentStreamInfo,
-                                          onArtistTap: _openArtistPage,
-                                          onProvenanceTap: () =>
-                                              showPlayerStreamDetailsSheet(
-                                            context,
-                                            song,
-                                            state.currentStreamInfo,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-                        child: state.isLoading &&
-                                state.loadingStage != PlayerLoadingStage.none
-                            ? SizedBox(
-                                height: 32,
-                                child: Center(
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      SizedBox.square(
-                                        dimension: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: _dominantColor ??
-                                              theme.colorScheme.primary,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        state.loadingStage.displayLabel,
-                                        style: theme.textTheme.labelMedium?.copyWith(
-                                          color: theme.colorScheme.onSurfaceVariant,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              )
-                            : AudioVisualizerWidget(
-                                isPlaying: state.status == PlayerStatus.playing,
-                                dominantColor: _dominantColor,
-                                height: 32,
-                              ),
-                      ),
-                      const SizedBox(height: 4),
-                      const PlayerSliderWidget(),
-                      const SizedBox(height: 12),
-                      PlayerControlsSection(state: state),
-                      const SizedBox(height: 8),
-                      PlayerActionBar(
-                        song: song,
-                        state: state,
-                        showLyrics: _showLyrics,
-                        onToggleLyrics: () =>
-                            setState(() => _showLyrics = !_showLyrics),
-                      ),
-                      const SizedBox(height: 18),
+              AnimatedContainer(
+                duration: _dragOffsetY == 0
+                    ? PrismMotion.fastOf(context)
+                    : Duration.zero,
+                curve: PrismMotion.curve,
+                transform: Matrix4.translationValues(0, _dragOffsetY, 0),
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      _buildHeader(context, theme, song),
+                      if (state.errorMessage != null &&
+                          state.status == PlayerStatus.error)
+                        _buildErrorBanner(context, theme, song, state),
+                      ..._buildLayoutBody(context, theme, song, state, style, isTablet),
                     ],
-                  ],
+                  ),
                 ),
               ),
             ],
@@ -482,40 +267,282 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
+  List<Widget> _buildLayoutBody(
+    BuildContext context,
+    ThemeData theme,
+    Song song,
+    PlayerState state,
+    PlayerUiStyle style,
+    bool isTablet,
+  ) {
+    void onToggleLyrics() => setState(() => _showLyrics = !_showLyrics);
+    void onProvenanceTap() => showPlayerStreamDetailsSheet(
+          context,
+          song,
+          state.currentStreamInfo,
+        );
+
+    if (AdaptiveBreakpoints.isLandscape(context) ||
+        (AdaptiveBreakpoints.isTablet(context) &&
+            MediaQuery.sizeOf(context).aspectRatio > 1.1)) {
+      return [
+        Expanded(
+          child: LandscapePlayerLayout(
+            song: song,
+            state: state,
+            dominantColor: _dominantColor,
+            showLyrics: _showLyrics,
+            onToggleLyrics: onToggleLyrics,
+            onArtistTap: _openArtistPage,
+            onProvenanceTap: onProvenanceTap,
+          ),
+        ),
+      ];
+    }
+
+    switch (style) {
+      case PlayerUiStyle.classic:
+        return [
+          Expanded(
+            child: ClassicPlayerLayout(
+              song: song,
+              state: state,
+              showLyrics: _showLyrics,
+              onToggleLyrics: onToggleLyrics,
+              onArtistTap: _openArtistPage,
+              onProvenanceTap: onProvenanceTap,
+            ),
+          ),
+        ];
+      case PlayerUiStyle.vinyl:
+        return [
+          Expanded(
+            child: VinylPlayerLayout(
+              song: song,
+              state: state,
+              showLyrics: _showLyrics,
+              onToggleLyrics: onToggleLyrics,
+              onArtistTap: _openArtistPage,
+              onProvenanceTap: onProvenanceTap,
+            ),
+          ),
+        ];
+      case PlayerUiStyle.glass:
+        return [
+          Expanded(
+            child: GlassPlayerLayout(
+              song: song,
+              state: state,
+              dominantColor: _dominantColor,
+              showLyrics: _showLyrics,
+              onToggleLyrics: onToggleLyrics,
+              onArtistTap: _openArtistPage,
+              onProvenanceTap: onProvenanceTap,
+            ),
+          ),
+        ];
+      case PlayerUiStyle.fullBleed:
+        return [
+          Expanded(
+            child: FullBleedPlayerLayout(
+              song: song,
+              state: state,
+              dominantColor: _dominantColor,
+              showLyrics: _showLyrics,
+              onToggleLyrics: onToggleLyrics,
+              onArtistTap: _openArtistPage,
+              onProvenanceTap: onProvenanceTap,
+            ),
+          ),
+        ];
+      case PlayerUiStyle.studio:
+        return [
+          Expanded(
+            child: StudioPlayerLayout(
+              song: song,
+              state: state,
+              dominantColor: _dominantColor,
+              showLyrics: _showLyrics,
+              onToggleLyrics: onToggleLyrics,
+              onArtistTap: _openArtistPage,
+              onProvenanceTap: onProvenanceTap,
+            ),
+          ),
+        ];
+      case PlayerUiStyle.karaoke:
+        return [
+          Expanded(
+            child: KaraokePlayerLayout(
+              song: song,
+              state: state,
+              dominantColor: _dominantColor,
+              lyricsText: null,
+              onExitKaraoke: () async {
+                await SettingsService.instance
+                    .setPlayerUiStyle(PlayerUiStyle.modern);
+                if (mounted) setState(() {});
+              },
+            ),
+          ),
+        ];
+      case PlayerUiStyle.canvas:
+        return [
+          Expanded(
+            child: CanvasPlayerLayout(
+              song: song,
+              state: state,
+              dominantColor: _dominantColor,
+              showLyrics: _showLyrics,
+              onToggleLyrics: onToggleLyrics,
+              onArtistTap: _openArtistPage,
+              onProvenanceTap: onProvenanceTap,
+            ),
+          ),
+        ];
+      case PlayerUiStyle.cassette:
+        return [
+          Expanded(
+            child: CassettePlayerLayout(
+              song: song,
+              state: state,
+              dominantColor: _dominantColor,
+              showLyrics: _showLyrics,
+              onToggleLyrics: onToggleLyrics,
+              onArtistTap: _openArtistPage,
+              onProvenanceTap: onProvenanceTap,
+            ),
+          ),
+        ];
+      case PlayerUiStyle.modern:
+        final accent = _effectiveAccent(theme);
+        return [
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: PrismMotion.baseOf(context),
+              child: _showLyrics
+                  ? PlayerLyricsView(
+                      key: ValueKey('lyrics_${song.id}'),
+                      song: song,
+                    )
+                  : SingleChildScrollView(
+                      key: const ValueKey('artwork'),
+                      physics: const BouncingScrollPhysics(),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: 0,
+                          maxWidth: isTablet ? 500 : double.infinity,
+                        ),
+                        child: Column(
+                          children: [
+                            const SizedBox(height: 12),
+                            RepaintBoundary(
+                              child: PlayerArtworkSection(
+                                song: song,
+                                dominantColor: _dominantColor,
+                                loadingStage: state.loadingStage,
+                              ),
+                            ),
+                            const SizedBox(height: 28),
+                            PlayerMetadataRow(
+                              song: song,
+                              streamInfo: state.currentStreamInfo,
+                              onArtistTap: _openArtistPage,
+                              onProvenanceTap: onProvenanceTap,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+            child: state.isLoading &&
+                    state.loadingStage != PlayerLoadingStage.none
+                ? SizedBox(
+                    height: 32,
+                    child: Center(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox.square(
+                            dimension: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: accent,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            state.loadingStage.displayLabel,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : AudioVisualizerWidget(
+                    isPlaying: state.status == PlayerStatus.playing,
+                    dominantColor: _dominantColor,
+                    height: 32,
+                  ),
+          ),
+          const SizedBox(height: 4),
+          const PlayerSliderWidget(),
+          const SizedBox(height: 12),
+          PlayerControlsSection(state: state),
+          const SizedBox(height: 8),
+          PlayerActionBar(
+            song: song,
+            state: state,
+            showLyrics: _showLyrics,
+            onToggleLyrics: onToggleLyrics,
+          ),
+          const SizedBox(height: 18),
+        ];
+    }
+  }
+
   Widget _buildHeader(BuildContext context, ThemeData theme, Song song) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
+    final accent = _effectiveAccent(theme);
+
+    Widget buildTitle({CrossAxisAlignment alignment = CrossAxisAlignment.center}) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: alignment,
+        children: [
+          Text(
+            _showLyrics ? 'LYRICS' : 'NOW PLAYING',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              letterSpacing: 1.6,
+              fontWeight: FontWeight.w600,
+              color: theme.colorScheme.onSurface.withValues(alpha: .55),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Container(
+            width: 28,
+            height: 2,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(1),
+              color: accent,
+            ),
+          ),
+        ],
+      );
+    }
+
+    Widget buildActions(VisualDensity density) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            tooltip: 'Close',
-            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 26),
-          ),
-          const Spacer(),
-          Column(
-            children: [
-              Text(
-                _showLyrics ? 'LYRICS' : 'NOW PLAYING',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  letterSpacing: 1.6,
-                  fontWeight: FontWeight.w600,
-                  color: theme.colorScheme.onSurface.withValues(alpha: .55),
-                ),
-              ),
-              const SizedBox(height: 3),
-              Container(
-                width: 28,
-                height: 2,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(1),
-                  color: _dominantColor ?? theme.colorScheme.primary,
-                ),
-              ),
-            ],
-          ),
-          const Spacer(),
-          IconButton(
+            visualDensity: density,
             onPressed: () async {
               await VisualizerService.instance.cycleStyle();
               if (context.mounted) setState(() {});
@@ -526,33 +553,120 @@ class _PlayerPageState extends State<PlayerPage> {
                   ? Icons.graphic_eq_outlined
                   : Icons.graphic_eq_rounded,
               color: VisualizerService.instance.style != VisualizerStyle.off
-                  ? (_dominantColor ?? theme.colorScheme.primary)
+                  ? accent
                   : null,
             ),
           ),
-          IconButton(
-            onPressed: () => showCastDevicePickerDialog(context),
-            tooltip: CastService.instance.isCasting
-                ? 'Casting to ${CastService.instance.currentDevice?.name}'
-                : 'Cast audio to speaker',
-            icon: Icon(
-              CastService.instance.isCasting
-                  ? Icons.cast_connected_rounded
-                  : Icons.cast_rounded,
-              color: CastService.instance.isCasting
-                  ? (_dominantColor ?? theme.colorScheme.primary)
-                  : null,
-            ),
+          StreamBuilder<CastState>(
+            stream: CastService.instance.stateStream,
+            initialData: CastService.instance.state,
+            builder: (context, _) {
+              final isCasting = CastService.instance.isCasting;
+              return IconButton(
+                visualDensity: density,
+                onPressed: () => showCastDevicePickerDialog(context),
+                tooltip: isCasting
+                    ? 'Casting to ${CastService.instance.currentDevice?.name}'
+                    : 'Cast audio to speaker',
+                icon: Icon(
+                  isCasting
+                      ? Icons.cast_connected_rounded
+                      : Icons.cast_rounded,
+                  color: isCasting ? accent : null,
+                ),
+              );
+            },
           ),
           IconButton(
+            visualDensity: density,
             onPressed: () => showPlayerEqualizerSheet(context),
             tooltip: 'Equalizer',
             icon: const Icon(Icons.equalizer_rounded),
           ),
           IconButton(
+            visualDensity: density,
             onPressed: () => showPlayerOptionsMenu(context, song),
             tooltip: 'More',
             icon: const Icon(Icons.more_vert_rounded),
+          ),
+        ],
+      );
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onVerticalDragUpdate: (details) {
+        setState(() {
+          _dragOffsetY = (_dragOffsetY + details.delta.dy).clamp(0.0, 260.0);
+        });
+      },
+      onVerticalDragEnd: (details) {
+        if (_dragOffsetY > 96 || (details.primaryVelocity ?? 0) > 520) {
+          PrismHaptics.selection();
+          Navigator.of(context).pop();
+        } else {
+          setState(() => _dragOffsetY = 0.0);
+        }
+      },
+      onVerticalDragCancel: () => setState(() => _dragOffsetY = 0.0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(2),
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.24),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final density = width < 380
+                    ? VisualDensity.compact
+                    : VisualDensity.standard;
+                final closeBtn = IconButton(
+                  visualDensity: density,
+                  onPressed: () => Navigator.of(context).pop(),
+                  tooltip: 'Close',
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 26),
+                );
+                final actions = buildActions(density);
+
+                if (width >= 400) {
+                  return Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: closeBtn,
+                      ),
+                      buildTitle(),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: actions,
+                      ),
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    closeBtn,
+                    Expanded(
+                      child: buildTitle(alignment: CrossAxisAlignment.start),
+                    ),
+                    actions,
+                  ],
+                );
+              },
+            ),
           ),
         ],
       ),

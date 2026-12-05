@@ -60,7 +60,8 @@ void main() {
 
     // Open PlayerPage
     await tester.tap(find.text('Open Player'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     // Verify orientations included all four orientations
     expect(orientations.isNotEmpty, isTrue);
@@ -70,7 +71,8 @@ void main() {
 
     // Pop PlayerPage
     Navigator.of(tester.element(find.byType(PlayerPage))).pop();
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     // Verify restored to portrait
     final afterPop = orientations.last;
