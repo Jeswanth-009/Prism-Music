@@ -1,10 +1,12 @@
 // ignore_for_file: experimental_member_use
 import 'dart:async';
-import 'dart:developer' as dev;
-import 'package:flutter/foundation.dart';
+import 'dart:collection';
+import 'dart:typed_data';
 import 'package:just_audio/just_audio.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:http/http.dart' as http;
+import '../utils/link_validation.dart';
+import '../utils/logger.dart';
 import 'stream_cache_service.dart';
 import 'youtube_manifest_resolver.dart';
 
@@ -59,28 +61,19 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
   required String fallbackContentType,
   Map<String, String>? headers,
   required Set<http.Client> activeClients,
+  http.Client Function()? httpClientFactory,
 }) async {
+  if (start < 0 || (end != null && end <= start)) {
+    throw ArgumentError('Invalid byte range: start=$start, end=$end');
+  }
+  if (!isSafePublicHttpsUrl(streamUrl)) {
+    throw Exception('Blocked unsafe stream URL');
+  }
+
   final clampedEnd = (totalBytes > 0 && end != null && end > totalBytes) ? totalBytes : end;
   final rangeEnd = clampedEnd ?? (totalBytes > 0 ? totalBytes : null);
 
-  final request = http.Request('GET', Uri.parse(streamUrl));
-  if (rangeEnd != null && rangeEnd > start) {
-    request.headers['range'] = 'bytes=$start-${rangeEnd - 1}';
-  } else {
-    request.headers['range'] = 'bytes=$start-';
-  }
-  if (headers != null && headers.isNotEmpty) {
-    headers.forEach((key, value) {
-      final lower = key.toLowerCase();
-      if (lower == 'range' || lower == 'connection' || lower == 'host') return;
-      request.headers[key] = value;
-    });
-  }
-  if (!request.headers.keys.any((k) => k.toLowerCase() == 'user-agent')) {
-    request.headers['User-Agent'] = _defaultStreamUserAgent;
-  }
-
-  final client = http.Client();
+  final client = httpClientFactory != null ? httpClientFactory() : http.Client();
   activeClients.add(client);
 
   void closeClient() {
@@ -90,17 +83,69 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
   }
 
   try {
-    final response = await client.send(request).timeout(
-      const Duration(seconds: 15),
-      onTimeout: () {
+    const maxRedirects = 3;
+    final initialUri = Uri.parse(streamUrl);
+    var currentUri = initialUri;
+    late http.StreamedResponse response;
+
+    for (var hop = 0; hop <= maxRedirects; hop++) {
+      final request = http.Request('GET', currentUri)..followRedirects = false;
+      if (rangeEnd != null && rangeEnd > start) {
+        request.headers['range'] = 'bytes=$start-${rangeEnd - 1}';
+      } else {
+        request.headers['range'] = 'bytes=$start-';
+      }
+      if (headers != null && headers.isNotEmpty) {
+        final sameHost = currentUri.host == initialUri.host;
+        headers.forEach((key, value) {
+          final lower = key.toLowerCase();
+          if (lower == 'range' || lower == 'connection' || lower == 'host') return;
+          if (!sameHost && (lower == 'authorization' || lower == 'cookie')) return;
+          request.headers[key] = value;
+        });
+      }
+      if (!request.headers.keys.any((k) => k.toLowerCase() == 'user-agent')) {
+        request.headers['User-Agent'] = _defaultStreamUserAgent;
+      }
+
+      response = await client.send(request).timeout(
+        const Duration(seconds: 15),
+        onTimeout: () {
+          closeClient();
+          throw TimeoutException('HTTP stream request timed out');
+        },
+      );
+
+      final isRedirect = response.statusCode == 301 ||
+          response.statusCode == 302 ||
+          response.statusCode == 303 ||
+          response.statusCode == 307 ||
+          response.statusCode == 308;
+
+      if (!isRedirect) break;
+
+      await response.stream.drain<void>().catchError((_) {});
+      final location = response.headers['location'];
+      if (location == null || location.isEmpty || hop == maxRedirects) {
         closeClient();
-        throw TimeoutException('HTTP stream request timed out');
-      },
-    );
+        throw Exception('Invalid or excessive HTTP redirects (${response.statusCode})');
+      }
+      final nextUri = currentUri.resolve(location);
+      if (!isSafePublicHttpsUrl(nextUri.toString())) {
+        closeClient();
+        throw Exception('Blocked unsafe redirect target');
+      }
+      currentUri = nextUri;
+    }
 
     if (response.statusCode != 206 && response.statusCode != 200) {
       closeClient();
       throw Exception('HTTP ${response.statusCode}: Failed to get stream');
+    }
+
+    if (response.statusCode == 200 && start > 0) {
+      closeClient();
+      throw Exception('Upstream returned HTTP 200 ignoring Range start=$start');
     }
 
     int resolvedSourceLength = totalBytes;
@@ -117,14 +162,23 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
     // just_audio's proxy computes `offset! + contentLength! - 1` whenever a
     // Range header is present and offset != null. A null contentLength causes an
     // unhandled Null check crash (HTTP 500). If length is unknown, read-buffer
-    // small responses or fail so caller can re-resolve a size-known stream.
+    // small responses (bounded to 12MB) or fail so caller can re-resolve.
     List<int>? bufferedBytes;
     if (resolvedContentLength == null) {
       if (response.statusCode == 200 && start == 0 && clampedEnd == null) {
-        final bytes = await response.stream.toBytes().timeout(
+        const maxBufferedBytes = 12 * 1024 * 1024;
+        final builder = BytesBuilder(copy: false);
+        await for (final chunk in response.stream.timeout(
           const Duration(seconds: 15),
-        );
+        )) {
+          if (builder.length + chunk.length > maxBufferedBytes) {
+            closeClient();
+            throw Exception('Unknown-length stream exceeded 12MB buffer cap');
+          }
+          builder.add(chunk);
+        }
         closeClient();
+        final bytes = builder.takeBytes();
         resolvedContentLength = bytes.length;
         if (resolvedSourceLength <= 0) {
           resolvedSourceLength = bytes.length;
@@ -142,8 +196,11 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
     } else {
       late final StreamController<List<int>> controller;
       StreamSubscription<List<int>>? subscription;
+      Timer? idleTimer;
       controller = StreamController<List<int>>(
         onListen: () {
+          idleTimer?.cancel();
+          idleTimer = null;
           subscription = response.stream.listen(
             controller.add,
             onError: (Object error, StackTrace stack) {
@@ -164,10 +221,18 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
         onPause: () => subscription?.pause(),
         onResume: () => subscription?.resume(),
         onCancel: () async {
+          idleTimer?.cancel();
+          idleTimer = null;
           await subscription?.cancel();
           closeClient();
         },
       );
+      idleTimer = Timer(const Duration(seconds: 10), () {
+        closeClient();
+        if (!controller.isClosed) {
+          unawaited(controller.close());
+        }
+      });
       byteStream = controller.stream;
     }
 
@@ -213,14 +278,17 @@ class YouTubeAudioSource extends StreamAudioSource {
   final String? initialContentType;
   final Map<String, String>? initialHeaders;
 
-  static final _ytExplode = YoutubeExplode();
+  static YoutubeExplode? _ytExplode;
+  static YoutubeExplode get _client => _ytExplode ??= YoutubeExplode();
 
   /// Optional fallback resolver wired at app startup so queued YouTube tracks
   /// can fall back cleanly to InnerTube/StreamLoader if YouTubeExplode fails.
   static ExternalAudioStreamResolver? streamFallbackResolver;
 
   /// Global cache shared across all instances - avoids re-fetching for same video
-  static final Map<String, _CachedStream> _globalCache = {};
+  static final LinkedHashMap<String, _CachedStream> _globalCache =
+      LinkedHashMap();
+  static final Map<String, Future<_CachedStream>> _inflightResolves = {};
   static const _maxCacheSize = 50; // Limit memory usage
 
   _CachedStream? _cachedStreamInfo;
@@ -271,14 +339,32 @@ class YouTubeAudioSource extends StreamAudioSource {
     _globalCache.removeWhere(
       (k, _) => k == videoId || k.startsWith('${videoId}_'),
     );
+    _inflightResolves.removeWhere(
+      (k, _) => k == videoId || k.startsWith('${videoId}_'),
+    );
   }
 
-  /// Get stream info with global + instance caching.
-  ///
-  /// When [preferFallback] is `true` (e.g. a previously resolved manifest stream
-  /// returned HTTP 403/network failure during streaming), [streamFallbackResolver]
-  /// is attempted before retrying [YouTubeManifestResolver] so retries fail over
-  /// cleanly to InnerTube/Piped/Invidious instead of looping on the same client.
+  static void _putGlobalCache(String cacheKey, _CachedStream resolved) {
+    if (resolved.isExpired || !isSafePublicHttpsUrl(resolved.url)) return;
+    _globalCache.remove(cacheKey);
+    if (_globalCache.length >= _maxCacheSize) {
+      _globalCache.removeWhere((_, v) => v.isExpired);
+      while (_globalCache.length >= _maxCacheSize && _globalCache.isNotEmpty) {
+        _globalCache.remove(_globalCache.keys.first);
+      }
+    }
+    _globalCache[cacheKey] = resolved;
+  }
+
+  /// Close any active HTTP range clients owned by this source instance.
+  void closeActiveClients() {
+    for (final client in _activeClients.toList()) {
+      client.close();
+    }
+    _activeClients.clear();
+  }
+
+  /// Get stream info with global + instance caching and in-flight coalescing.
   Future<_CachedStream> _getStreamInfo({
     bool forceRefresh = false,
     bool preferFallback = false,
@@ -287,7 +373,9 @@ class YouTubeAudioSource extends StreamAudioSource {
     if (!forceRefresh) {
       final globalCached = _globalCache[cacheKey];
       if (globalCached != null && !globalCached.isExpired) {
-        debugPrint('YouTubeAudioSource: Global cache HIT for $cacheKey');
+        _globalCache.remove(cacheKey);
+        _globalCache[cacheKey] = globalCached;
+        logDebug('YouTubeAudioSource: Global cache HIT for $cacheKey');
         _cachedStreamInfo = globalCached;
         _cacheTime = globalCached.cachedAt;
         return globalCached;
@@ -307,21 +395,57 @@ class YouTubeAudioSource extends StreamAudioSource {
     }
 
     if (_cachedStreamInfo != null) {
-      debugPrint('YouTubeAudioSource: Instance cache HIT for $videoId');
+      logDebug('YouTubeAudioSource: Instance cache HIT for $videoId');
       return _cachedStreamInfo!;
     }
 
+    if (!forceRefresh) {
+      final inflight = _inflightResolves[cacheKey];
+      if (inflight != null) {
+        final coalesced = await inflight;
+        _cachedStreamInfo = coalesced;
+        _cacheTime = coalesced.cachedAt;
+        return coalesced;
+      }
+    }
+
+    final future = _resolveFreshStreamInfo(
+      cacheKey: cacheKey,
+      preferFallback: preferFallback,
+    );
+    if (!forceRefresh) {
+      _inflightResolves[cacheKey] = future;
+    }
+
     try {
-      debugPrint(
+      return await future;
+    } finally {
+      if (!forceRefresh && identical(_inflightResolves[cacheKey], future)) {
+        _inflightResolves.remove(cacheKey);
+      }
+    }
+  }
+
+  Future<_CachedStream> _resolveFreshStreamInfo({
+    required String cacheKey,
+    required bool preferFallback,
+  }) async {
+    try {
+      logDebug(
         'YouTubeAudioSource: Fetching fresh manifest for $videoId '
         '(preferFallback=$preferFallback)',
       );
       _CachedStream? resolved;
+      var triedFallback = false;
 
       Future<_CachedStream?> tryFallback() async {
+        if (triedFallback) return null;
+        triedFallback = true;
         if (streamFallbackResolver == null) return null;
         final fallback = await streamFallbackResolver!(videoId, quality);
-        if (fallback != null && fallback.url.isNotEmpty) {
+        if (fallback != null &&
+            fallback.url.isNotEmpty &&
+            isSafePublicHttpsUrl(fallback.url)) {
           return _CachedStream(
             url: fallback.url,
             totalBytes: fallback.contentLength ?? 0,
@@ -339,10 +463,15 @@ class YouTubeAudioSource extends StreamAudioSource {
       if (resolved == null) {
         try {
           final manifest = await YouTubeManifestResolver.fetchAudioManifest(
-            _ytExplode,
+            _client,
             videoId,
           );
-          final supportedStreams = manifest.audioOnly.sortByBitrate();
+          final supportedStreams = manifest.audioOnly
+              .where((s) => isSafePublicHttpsUrl(s.url.toString()))
+              .toList()
+            ..sort(
+              (a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
+            );
           final audioStream = selectStreamForQuality(supportedStreams, quality);
           if (audioStream != null) {
             resolved = _CachedStream(
@@ -350,14 +479,13 @@ class YouTubeAudioSource extends StreamAudioSource {
               totalBytes: audioStream.size.totalBytes,
               contentType: audioStream.codec.mimeType,
             );
-            debugPrint(
+            logDebug(
               'YouTubeAudioSource: Selected stream - ${audioStream.codec.subtype} ${audioStream.bitrate.kiloBitsPerSecond}kbps',
             );
           }
         } catch (e) {
-          dev.log(
-            'YouTubeManifestResolver failed for $videoId: $e; trying fallback resolver',
-            name: 'YouTubeAudioSource',
+          logError(
+            'YouTubeAudioSource: YouTubeManifestResolver failed for $videoId: $e; trying fallback resolver',
           );
         }
       }
@@ -370,31 +498,24 @@ class YouTubeAudioSource extends StreamAudioSource {
 
       _cachedStreamInfo = resolved;
       _cacheTime = DateTime.now();
-
-      if (_globalCache.length >= _maxCacheSize) {
-        _globalCache.removeWhere((_, v) => v.isExpired);
-        if (_globalCache.length >= _maxCacheSize) {
-          _globalCache.remove(_globalCache.keys.first);
-        }
-      }
-      _globalCache[cacheKey] = resolved;
+      _putGlobalCache(cacheKey, resolved);
 
       return resolved;
     } catch (e) {
-      dev.log('Failed to get stream info: $e', name: 'YouTubeAudioSource');
+      logError('YouTubeAudioSource: Failed to get stream info: $e');
       rethrow;
     }
   }
 
   @override
   Future<StreamAudioResponse> request([int? start, int? end]) async {
-    debugPrint('YouTubeAudioSource: request(start: $start, end: $end)');
+    logDebug('YouTubeAudioSource: request(start: $start, end: $end)');
     start ??= 0;
 
     final isSeekingBackward = _lastRequestPosition != null &&
         start < _lastRequestPosition! - 1024 * 1024;
     if (isSeekingBackward) {
-      debugPrint(
+      logDebug(
         'YouTubeAudioSource: Detected significant backward seek from $_lastRequestPosition to $start',
       );
     }
@@ -410,6 +531,7 @@ class YouTubeAudioSource extends StreamAudioSource {
         final useInitialUrl = attempt == 0 &&
             initialStreamUrl != null &&
             initialStreamUrl!.isNotEmpty &&
+            isSafePublicHttpsUrl(initialStreamUrl!) &&
             !StreamCacheService.isUrlExpired(initialStreamUrl!);
 
         if (useInitialUrl) {
@@ -418,7 +540,7 @@ class YouTubeAudioSource extends StreamAudioSource {
           contentType = initialContentType ?? 'audio/mp4';
           headers = initialHeaders;
         } else {
-          final forceRefresh = attempt > 0 || initialStreamUrl != null;
+          final forceRefresh = attempt > 0;
           final resolved = await _getStreamInfo(
             forceRefresh: forceRefresh,
             preferFallback: attempt > 0,
@@ -439,7 +561,7 @@ class YouTubeAudioSource extends StreamAudioSource {
           activeClients: _activeClients,
         );
       } catch (e) {
-        debugPrint(
+        logDebug(
           'YouTubeAudioSource: Stream error (attempt ${attempt + 1}/$_maxRetries): $e',
         );
 
@@ -447,9 +569,8 @@ class YouTubeAudioSource extends StreamAudioSource {
           await Future.delayed(Duration(milliseconds: 400 * (attempt + 1)));
           clearCache();
         } else {
-          dev.log(
-            'Failed to load audio after $_maxRetries attempts: $e',
-            name: 'YouTubeAudioSource',
+          logError(
+            'YouTubeAudioSource: Failed to load audio after $_maxRetries attempts: $e',
           );
           throw Exception(
             'Failed to load audio from YouTube after $_maxRetries attempts: $e',
@@ -481,20 +602,25 @@ class YouTubeAudioSource extends StreamAudioSource {
     final cacheKey = '${videoId}_$quality';
     final cached = _globalCache[cacheKey];
     if (cached != null && !cached.isExpired) {
-      debugPrint('YouTubeAudioSource.prewarmCache: Already cached for $cacheKey');
+      logDebug('YouTubeAudioSource.prewarmCache: Already cached for $cacheKey');
       return;
     }
 
     try {
-      debugPrint('YouTubeAudioSource.prewarmCache: Pre-warming cache for $cacheKey');
+      logDebug('YouTubeAudioSource.prewarmCache: Pre-warming cache for $cacheKey');
 
       _CachedStream? resolved;
       try {
         final manifest = await YouTubeManifestResolver.fetchAudioManifest(
-          _ytExplode,
+          _client,
           videoId,
         );
-        final supportedStreams = manifest.audioOnly.sortByBitrate();
+        final supportedStreams = manifest.audioOnly
+            .where((s) => isSafePublicHttpsUrl(s.url.toString()))
+            .toList()
+          ..sort(
+            (a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
+          );
         final audioStream = selectStreamForQuality(supportedStreams, quality);
         if (audioStream != null) {
           resolved = _CachedStream(
@@ -504,12 +630,14 @@ class YouTubeAudioSource extends StreamAudioSource {
           );
         }
       } catch (e) {
-        debugPrint('YouTubeAudioSource.prewarmCache: Manifest resolver failed for $videoId ($e)');
+        logDebug('YouTubeAudioSource.prewarmCache: Manifest resolver failed for $videoId ($e)');
       }
 
       if (resolved == null && streamFallbackResolver != null) {
         final fallback = await streamFallbackResolver!(videoId, quality);
-        if (fallback != null && fallback.url.isNotEmpty) {
+        if (fallback != null &&
+            fallback.url.isNotEmpty &&
+            isSafePublicHttpsUrl(fallback.url)) {
           resolved = _CachedStream(
             url: fallback.url,
             totalBytes: fallback.contentLength ?? 0,
@@ -520,29 +648,25 @@ class YouTubeAudioSource extends StreamAudioSource {
       }
 
       if (resolved != null) {
-        if (_globalCache.length >= _maxCacheSize) {
-          _globalCache.removeWhere((_, v) => v.isExpired);
-          if (_globalCache.length >= _maxCacheSize) {
-            _globalCache.remove(_globalCache.keys.first);
-          }
-        }
-        _globalCache[cacheKey] = resolved;
-        debugPrint('YouTubeAudioSource.prewarmCache: Cached stream for $cacheKey');
+        _putGlobalCache(cacheKey, resolved);
+        logDebug('YouTubeAudioSource.prewarmCache: Cached stream for $cacheKey');
       }
     } catch (e) {
-      debugPrint('YouTubeAudioSource.prewarmCache: Failed for $videoId: $e');
+      logDebug('YouTubeAudioSource.prewarmCache: Failed for $videoId: $e');
     }
   }
 
   /// Clear all global cached streams
   static void clearGlobalCache() {
     _globalCache.clear();
-    debugPrint('YouTubeAudioSource: Global cache cleared');
+    logDebug('YouTubeAudioSource: Global cache cleared');
   }
 
   /// Dispose resources
   static void dispose() {
     _globalCache.clear();
-    _ytExplode.close();
+    _inflightResolves.clear();
+    _ytExplode?.close();
+    _ytExplode = null;
   }
 }
