@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.13] - 2026-12-05
+
+### Fixed
+
+- Update core youtube_audio_source_test to use HTTPS mock client under SSRF guard
+- Remove unused optional parameter in youtube_music_datasource_test
+- Guard range redirects against SSRF, cap buffer OOM, coalesce manifests, and fix seek 200 bug
+- Add timeouts and playlist cap, fix retry quality, share health service, and stop release log leaks
+- Coalesce init, add request timeouts, harden JSON casts, and allow DI injection
+
 ## [1.1.12] - 2026-12-04
 
 ### Fixed
@@ -2069,3 +2079,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.10]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.10
 [1.1.11]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.11
 [1.1.12]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.12
+[1.1.13]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.13
