@@ -112,6 +112,7 @@ class LibraryState extends Equatable {
     String? errorMessage,
     bool clearImportProgress = false,
     bool clearErrorMessage = false,
+    bool clearLastImportResult = false,
   }) {
     return LibraryState(
       status: status ?? this.status,
@@ -129,7 +130,9 @@ class LibraryState extends Equatable {
       importProgress: clearImportProgress ? null : (importProgress ?? this.importProgress),
       importCurrentTrack: clearImportProgress ? null : (importCurrentTrack ?? this.importCurrentTrack),
       importTotalTracks: clearImportProgress ? null : (importTotalTracks ?? this.importTotalTracks),
-      lastImportResult: lastImportResult ?? this.lastImportResult,
+      lastImportResult: clearLastImportResult
+          ? null
+          : (lastImportResult ?? this.lastImportResult),
       errorMessage: clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
     );
   }

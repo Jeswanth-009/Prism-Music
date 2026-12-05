@@ -1,8 +1,10 @@
 import 'dart:async';
 
-import 'package:fpdart/fpdart.dart' show Left, Right;
+import 'package:fpdart/fpdart.dart' show Either, Left, Right;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_music/core/error/failures.dart';
+import 'package:prism_music/core/services/settings_service.dart';
+import 'package:prism_music/core/utils/cancellation_token.dart';
 import 'package:prism_music/domain/entities/entities.dart';
 import 'package:prism_music/presentation/blocs/library/library_bloc.dart';
 import 'package:prism_music/presentation/blocs/library/library_event.dart';
@@ -533,4 +535,185 @@ void main() {
       expect(bloc.state.favoriteArtistIds, isEmpty);
     });
   });
+
+  group('Batch 3D-2 LibraryBloc fixes', () {
+    test('CancelImportEvent cancels active ImportCancellationToken and clears progress', () async {
+      final token = ImportCancellationToken();
+      final completer = Completer<Either<Failure, ImportPlaylistResult>>();
+
+      final customMusicRepo = _PendingImportMusicRepository(completer.future);
+      final localBloc = LibraryBloc(
+        libraryRepository: libraryRepo,
+        musicRepository: customMusicRepo,
+      );
+      addTearDown(localBloc.close);
+
+      localBloc.add(ImportSpotifyPlaylistEvent(
+        'https://open.spotify.com/playlist/slow',
+        cancelToken: token,
+      ));
+      await waitFor(() => localBloc.state.status == LibraryStatus.importing);
+
+      localBloc.add(const CancelImportEvent());
+      await waitFor(() => localBloc.state.status == LibraryStatus.success);
+
+      expect(token.isCancelled, isTrue);
+      expect(localBloc.state.importProgress, isNull);
+      expect(localBloc.state.importCurrentTrack, isNull);
+      expect(localBloc.state.importTotalTracks, isNull);
+    });
+
+    test('successful LoadLibraryEvent after error clears errorMessage to null', () async {
+      libraryRepo.failLoad = true;
+      bloc.add(const LoadLibraryEvent());
+      await waitFor(() => bloc.state.errorMessage != null);
+
+      libraryRepo.failLoad = false;
+      libraryRepo.likedSongs = [song('s1', 'Song 1')];
+      bloc.add(const LoadLibraryEvent());
+      await waitFor(
+        () => bloc.state.status == LibraryStatus.success && bloc.state.likedSongs.isNotEmpty,
+      );
+
+      expect(bloc.state.errorMessage, isNull);
+    });
+
+    test('concurrent ToggleLikeSongEvent rolls back only failing song A while keeping song B liked', () async {
+      final customLibRepo = _SelectiveLikeFailureLibraryRepository(failSongId: 'a');
+      final localBloc = LibraryBloc(
+        libraryRepository: customLibRepo,
+        musicRepository: musicRepo,
+      );
+      addTearDown(localBloc.close);
+
+      final songA = song('a', 'Song A');
+      final songB = song('b', 'Song B');
+
+      localBloc.add(ToggleLikeSongEvent(songA));
+      localBloc.add(ToggleLikeSongEvent(songB));
+      await waitFor(() => customLibRepo.completedCalls == 2);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(localBloc.state.isSongLiked('a'), isFalse);
+      expect(localBloc.state.isSongLiked('b'), isTrue);
+    });
+
+    test('RenamePlaylistEvent preserves isPinned == true', () async {
+      final customLibRepo = _PlaylistMutationLibraryRepository();
+      const pinnedId = 'pinned_pl_1';
+      if (!SettingsService.instance.isPlaylistPinned(pinnedId)) {
+        await SettingsService.instance.togglePinPlaylist(pinnedId);
+      }
+      customLibRepo.playlists = [
+        playlist(pinnedId, 'Old Name').copyWith(isPinned: true),
+      ];
+
+      final localBloc = LibraryBloc(
+        libraryRepository: customLibRepo,
+        musicRepository: musicRepo,
+      );
+      addTearDown(localBloc.close);
+
+      localBloc.add(const LoadLibraryEvent());
+      await waitFor(() => localBloc.state.playlists.isNotEmpty);
+
+      localBloc.add(const RenamePlaylistEvent(
+        playlistId: pinnedId,
+        name: 'New Name',
+      ));
+      await waitFor(() => localBloc.state.playlists.first.name == 'New Name');
+
+      expect(localBloc.state.playlists.first.isPinned, isTrue);
+    });
+
+    test('ReorderPlaylistSongsEvent rolls back playlist order on repository failure', () async {
+      final customLibRepo = _PlaylistMutationLibraryRepository()..failReorder = true;
+      final s1 = song('1', 'One');
+      final s2 = song('2', 'Two');
+      customLibRepo.playlists = [
+        playlist('pl_reorder', 'Reorder Test', songs: [s1, s2]),
+      ];
+
+      final localBloc = LibraryBloc(
+        libraryRepository: customLibRepo,
+        musicRepository: musicRepo,
+      );
+      addTearDown(localBloc.close);
+
+      localBloc.add(const LoadLibraryEvent());
+      await waitFor(() => localBloc.state.playlists.isNotEmpty);
+
+      localBloc.add(const ReorderPlaylistSongsEvent(
+        playlistId: 'pl_reorder',
+        oldIndex: 0,
+        newIndex: 1,
+      ));
+      await waitFor(() => localBloc.state.status == LibraryStatus.error);
+
+      expect(
+        localBloc.state.playlists.first.songs?.map((s) => s.id).toList(),
+        ['1', '2'],
+      );
+    });
+  });
+}
+
+class _PendingImportMusicRepository extends FakeMusicRepository {
+  final Future<Either<Failure, ImportPlaylistResult>> future;
+  _PendingImportMusicRepository(this.future);
+
+  @override
+  Future<Either<Failure, ImportPlaylistResult>> importSpotifyPlaylist(
+    String playlistUrl, {
+    void Function(double progress, int current, int total)? onProgress,
+    ImportCancellationToken? cancelToken,
+  }) => future;
+}
+
+class _SelectiveLikeFailureLibraryRepository extends FakeLibraryRepository {
+  final String failSongId;
+  int completedCalls = 0;
+
+  _SelectiveLikeFailureLibraryRepository({required this.failSongId});
+
+  @override
+  Future<Either<Failure, void>> likeSong(Song s) async {
+    if (s.id == failSongId) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      completedCalls++;
+      return const Left(CacheFailure(message: 'like failed for A'));
+    }
+    completedCalls++;
+    return const Right(null);
+  }
+}
+
+class _PlaylistMutationLibraryRepository extends FakeLibraryRepository {
+  bool failReorder = false;
+
+  @override
+  Future<Either<Failure, Playlist>> updatePlaylist(
+    String playlistId, {
+    String? name,
+    String? description,
+  }) async {
+    final existing = playlists.firstWhere((p) => p.id == playlistId);
+    final updated = existing.copyWith(
+      name: name ?? existing.name,
+      description: description ?? existing.description,
+    );
+    return Right(updated);
+  }
+
+  @override
+  Future<Either<Failure, void>> reorderPlaylistSongs(
+    String playlistId,
+    int oldIndex,
+    int newIndex,
+  ) async {
+    if (failReorder) {
+      return const Left(CacheFailure(message: 'reorder failed'));
+    }
+    return const Right(null);
+  }
 }

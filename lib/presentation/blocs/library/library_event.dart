@@ -139,11 +139,13 @@ class ImportYouTubePlaylistEvent extends LibraryEvent {
   final String playlistUrl;
   final void Function(String? errorMessage)? onDone;
   final void Function(ImportPlaylistResult result)? onResult;
+  final ImportCancellationToken? cancelToken;
 
   const ImportYouTubePlaylistEvent(
     this.playlistUrl, {
     this.onDone,
     this.onResult,
+    this.cancelToken,
   });
 
   @override
@@ -155,11 +157,13 @@ class RefreshImportedPlaylistEvent extends LibraryEvent {
   final String playlistId;
   final void Function(String? errorMessage)? onDone;
   final void Function(ImportPlaylistResult? result)? onResult;
+  final ImportCancellationToken? cancelToken;
 
   const RefreshImportedPlaylistEvent(
     this.playlistId, {
     this.onDone,
     this.onResult,
+    this.cancelToken,
   });
 
   @override

@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:fpdart/fpdart.dart' show Either, Left, Right;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/error/failures.dart';
+import '../../../core/utils/cancellation_token.dart';
+import '../../../core/utils/link_validation.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../domain/repositories/repositories.dart';
 import 'library_event.dart';
@@ -16,6 +20,8 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
   final MusicRepository _musicRepository;
   final DownloadService? _downloadService;
   static const int _libraryHistoryLimit = 500;
+  ImportCancellationToken? _activeImportToken;
+  int _loadGeneration = 0;
 
   LibraryBloc({
     required LibraryRepository libraryRepository,
@@ -53,19 +59,31 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
   }
 
   void _onCancelImport(CancelImportEvent event, Emitter<LibraryState> emit) {
+    _activeImportToken?.cancel();
+    _activeImportToken = null;
     emit(state.copyWith(
       status: LibraryStatus.success,
-      importProgress: null,
-      importCurrentTrack: null,
-      importTotalTracks: null,
+      clearImportProgress: true,
+      clearErrorMessage: true,
     ));
+  }
+
+  @override
+  Future<void> close() {
+    _activeImportToken?.cancel();
+    _activeImportToken = null;
+    return super.close();
   }
 
   Future<void> _onLoadLibrary(
     LoadLibraryEvent event,
     Emitter<LibraryState> emit,
   ) async {
-    emit(state.copyWith(status: LibraryStatus.loading));
+    final gen = ++_loadGeneration;
+    emit(state.copyWith(
+      status: LibraryStatus.loading,
+      clearErrorMessage: true,
+    ));
 
     try {
       final results = await Future.wait([
@@ -78,6 +96,8 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
         _libraryRepository.getFavoriteArtists(),
         _libraryRepository.getHistoryEntries(limit: _libraryHistoryLimit),
       ]);
+
+      if (emit.isDone || gen != _loadGeneration) return;
 
       final likedResult = results[0] as Either<Failure, List<Song>>;
       final playlistsResult = results[1] as Either<Failure, List<Playlist>>;
@@ -107,7 +127,8 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
         (p) => p,
       );
       final playlists = rawPlaylists.map((p) {
-        final isPinned = SettingsService.instance.isPlaylistPinned(p.id);
+        final isPinned =
+            p.isPinned || SettingsService.instance.isPlaylistPinned(p.id);
         return p.copyWith(isPinned: isPinned);
       }).toList();
 
@@ -181,9 +202,11 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
           favoriteArtists: favoriteArtists,
           favoriteArtistIds: favoriteArtistIds,
           errorMessage: errors.isNotEmpty ? errors.join('; ') : null,
+          clearErrorMessage: errors.isEmpty,
         ));
       }
     } catch (e) {
+      if (emit.isDone || gen != _loadGeneration) return;
       emit(state.copyWith(
         status: LibraryStatus.error,
         errorMessage: e.toString(),
@@ -196,8 +219,6 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
     Emitter<LibraryState> emit,
   ) async {
     final isCurrentlyLiked = state.isSongLiked(event.song.id);
-    final previousLiked = state.likedSongs;
-    final previousIds = state.likedSongIds;
 
     if (isCurrentlyLiked) {
       final updatedLiked = state.likedSongs.where((s) => s.id != event.song.id).toList();
@@ -208,11 +229,17 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
       ));
 
       final result = await _libraryRepository.unlikeSong(event.song.id);
+      if (emit.isDone) return;
       result.fold(
         (failure) {
+          final rolledBackIds = Set<String>.from(state.likedSongIds)
+            ..add(event.song.id);
+          final rolledBackSongs = state.likedSongIds.contains(event.song.id)
+              ? state.likedSongs
+              : [event.song, ...state.likedSongs];
           emit(state.copyWith(
-            likedSongs: previousLiked,
-            likedSongIds: previousIds,
+            likedSongs: rolledBackSongs,
+            likedSongIds: rolledBackIds,
             status: LibraryStatus.error,
             errorMessage: failure.message,
           ));
@@ -228,11 +255,16 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
       ));
 
       final result = await _libraryRepository.likeSong(event.song);
+      if (emit.isDone) return;
       result.fold(
         (failure) {
+          final rolledBackSongs =
+              state.likedSongs.where((s) => s.id != event.song.id).toList();
+          final rolledBackIds = Set<String>.from(state.likedSongIds)
+            ..remove(event.song.id);
           emit(state.copyWith(
-            likedSongs: previousLiked,
-            likedSongIds: previousIds,
+            likedSongs: rolledBackSongs,
+            likedSongIds: rolledBackIds,
             status: LibraryStatus.error,
             errorMessage: failure.message,
           ));
@@ -243,7 +275,13 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
                 (getIt.isRegistered<DownloadService>()
                     ? getIt<DownloadService>()
                     : null);
-            ds?.downloadSong(event.song, priority: DownloadPriority.low);
+            if (ds != null) {
+              unawaited(
+                ds
+                    .downloadSong(event.song, priority: DownloadPriority.low)
+                    .catchError((_) => false),
+              );
+            }
           }
         },
       );
@@ -274,8 +312,6 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
     Emitter<LibraryState> emit,
   ) async {
     final isCurrentlyFav = state.isArtistFavorite(event.artist.id);
-    final previousFav = state.favoriteArtists;
-    final previousIds = state.favoriteArtistIds;
 
     if (isCurrentlyFav) {
       final updated = state.favoriteArtists.where((a) => a.id != event.artist.id).toList();
@@ -286,11 +322,17 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
       ));
 
       final result = await _libraryRepository.removeFavoriteArtist(event.artist.id);
+      if (emit.isDone) return;
       result.fold(
         (failure) {
+          final rolledBackIds = Set<String>.from(state.favoriteArtistIds)
+            ..add(event.artist.id);
+          final rolledBack = state.favoriteArtistIds.contains(event.artist.id)
+              ? state.favoriteArtists
+              : [event.artist, ...state.favoriteArtists];
           emit(state.copyWith(
-            favoriteArtists: previousFav,
-            favoriteArtistIds: previousIds,
+            favoriteArtists: rolledBack,
+            favoriteArtistIds: rolledBackIds,
             status: LibraryStatus.error,
             errorMessage: failure.message,
           ));
@@ -306,11 +348,16 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
       ));
 
       final result = await _libraryRepository.saveFavoriteArtist(event.artist);
+      if (emit.isDone) return;
       result.fold(
         (failure) {
+          final rolledBack =
+              state.favoriteArtists.where((a) => a.id != event.artist.id).toList();
+          final rolledBackIds = Set<String>.from(state.favoriteArtistIds)
+            ..remove(event.artist.id);
           emit(state.copyWith(
-            favoriteArtists: previousFav,
-            favoriteArtistIds: previousIds,
+            favoriteArtists: rolledBack,
+            favoriteArtistIds: rolledBackIds,
             status: LibraryStatus.error,
             errorMessage: failure.message,
           ));
@@ -356,7 +403,10 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
           await _libraryRepository.addSongToPlaylist(playlist.id, song);
         }
 
-        final updatedPlaylist = playlist.copyWith(songs: songs);
+        final updatedPlaylist = playlist.copyWith(
+          songs: songs,
+          trackCount: songs.length,
+        );
         final updatedPlaylists = [updatedPlaylist, ...state.playlists];
         emit(state.copyWith(playlists: updatedPlaylists));
         event.onCreated?.call(playlistName);
@@ -414,7 +464,9 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
         status: LibraryStatus.error,
         errorMessage: failure.message,
       )),
-      (_) => add(const LoadLibraryEvent()),
+      (_) {
+        if (!isClosed) add(const LoadLibraryEvent());
+      },
     );
   }
 
@@ -431,77 +483,138 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
         status: LibraryStatus.error,
         errorMessage: failure.message,
       )),
-      (_) => add(const LoadLibraryEvent()),
+      (_) {
+        if (!isClosed) add(const LoadLibraryEvent());
+      },
     );
+  }
+
+  Future<void> _executePlaylistImport({
+    required Emitter<LibraryState> emit,
+    required ImportCancellationToken? externalToken,
+    required Future<Either<Failure, ImportPlaylistResult>> Function(
+      ImportCancellationToken token,
+      void Function(double progress, int current, int total) onProgress,
+    ) runImport,
+    Playlist Function(Playlist imported)? transformBeforePersist,
+    void Function(String? errorMessage)? onDone,
+    void Function(ImportPlaylistResult result)? onResult,
+  }) async {
+    final token = externalToken ?? ImportCancellationToken();
+    _activeImportToken = token;
+
+    emit(state.copyWith(
+      status: LibraryStatus.importing,
+      importProgress: 0.0,
+      importCurrentTrack: 0,
+      clearErrorMessage: true,
+    ));
+
+    try {
+      final result = await runImport(token, (progress, current, total) {
+        if (emit.isDone || token.isCancelled) return;
+        emit(state.copyWith(
+          importProgress: progress,
+          importCurrentTrack: current,
+          importTotalTracks: total,
+        ));
+      });
+
+      if (emit.isDone || token.isCancelled) {
+        if (!emit.isDone) {
+          emit(state.copyWith(
+            status: LibraryStatus.success,
+            clearImportProgress: true,
+          ));
+        }
+        onDone?.call('Import cancelled');
+        return;
+      }
+
+      await result.fold(
+        (failure) async {
+          if (emit.isDone) return;
+          emit(state.copyWith(
+            status: LibraryStatus.error,
+            errorMessage: failure.message,
+            clearImportProgress: true,
+          ));
+          onDone?.call(failure.message);
+        },
+        (importResult) async {
+          final toPersist = transformBeforePersist != null
+              ? transformBeforePersist(importResult.playlist)
+              : importResult.playlist;
+          final persistResult = await _persistImportedPlaylist(toPersist);
+          if (emit.isDone) return;
+
+          persistResult.fold(
+            (failure) {
+              emit(state.copyWith(
+                status: LibraryStatus.error,
+                errorMessage: failure.message,
+                clearImportProgress: true,
+              ));
+              onDone?.call(failure.message);
+            },
+            (savedPair) {
+              final (saved, isNew) = savedPair;
+              final pinnedSaved = saved.copyWith(
+                isPinned: SettingsService.instance.isPlaylistPinned(saved.id),
+              );
+              emit(state.copyWith(
+                status: LibraryStatus.success,
+                playlists: isNew
+                    ? <Playlist>[pinnedSaved, ...state.playlists]
+                    : state.playlists
+                        .map((p) => p.id == pinnedSaved.id ? pinnedSaved : p)
+                        .toList(),
+                clearImportProgress: true,
+                clearErrorMessage: true,
+                lastImportResult: importResult,
+              ));
+              onDone?.call(null);
+              onResult?.call(importResult);
+            },
+          );
+        },
+      );
+    } finally {
+      if (identical(_activeImportToken, token)) {
+        _activeImportToken = null;
+      }
+    }
+  }
+
+  Future<Either<Failure, ImportPlaylistResult>> _adaptYouTubeImport(
+    String url,
+  ) async {
+    final result = await _musicRepository.importYouTubePlaylist(url);
+    return result.map((playlist) {
+      final songs = playlist.songs ?? const <Song>[];
+      return ImportPlaylistResult(
+        playlist: playlist,
+        matchedTracks: songs,
+        unmatchedTracks: const [],
+        totalSourceTracks: songs.length,
+      );
+    });
   }
 
   Future<void> _onImportSpotifyPlaylist(
     ImportSpotifyPlaylistEvent event,
     Emitter<LibraryState> emit,
   ) async {
-    emit(state.copyWith(
-      status: LibraryStatus.importing,
-      importProgress: 0.0,
-      importCurrentTrack: 0,
-      errorMessage: null,
-    ));
-
-    final result = await _musicRepository.importSpotifyPlaylist(
-      event.playlistUrl,
-      onProgress: (progress, current, total) {
-        emit(state.copyWith(
-          importProgress: progress,
-          importCurrentTrack: current,
-          importTotalTracks: total,
-        ));
-      },
-      cancelToken: event.cancelToken,
-    );
-
-    await result.fold(
-      (failure) async {
-        emit(state.copyWith(
-          status: LibraryStatus.error,
-          errorMessage: failure.message,
-          importProgress: null,
-          importCurrentTrack: null,
-          importTotalTracks: null,
-        ));
-        event.onDone?.call(failure.message);
-      },
-      (importResult) async {
-        final persistResult =
-            await _persistImportedPlaylist(importResult.playlist);
-        persistResult.fold(
-          (failure) {
-            emit(state.copyWith(
-              status: LibraryStatus.error,
-              errorMessage: failure.message,
-              importProgress: null,
-              importCurrentTrack: null,
-              importTotalTracks: null,
-            ));
-            event.onDone?.call(failure.message);
-          },
-          (savedPair) {
-            final (saved, isNew) = savedPair;
-            emit(state.copyWith(
-              status: LibraryStatus.success,
-              playlists: isNew
-                  ? <Playlist>[saved, ...state.playlists]
-                  : state.playlists
-                      .map((p) => p.id == saved.id ? saved : p)
-                      .toList(),
-              importProgress: null,
-              importCurrentTrack: null,
-              importTotalTracks: null,
-              lastImportResult: importResult,
-            ));
-            event.onDone?.call(null);
-            event.onResult?.call(importResult);
-          },
-        );
-      },
+    await _executePlaylistImport(
+      emit: emit,
+      externalToken: event.cancelToken,
+      runImport: (token, onProgress) => _musicRepository.importSpotifyPlaylist(
+        event.playlistUrl,
+        onProgress: onProgress,
+        cancelToken: token,
+      ),
+      onDone: event.onDone,
+      onResult: event.onResult,
     );
   }
 
@@ -509,69 +622,17 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
     ImportAppleMusicPlaylistEvent event,
     Emitter<LibraryState> emit,
   ) async {
-    emit(state.copyWith(
-      status: LibraryStatus.importing,
-      importProgress: 0.0,
-      importCurrentTrack: 0,
-      errorMessage: null,
-    ));
-
-    final result = await _musicRepository.importAppleMusicPlaylist(
-      event.playlistUrl,
-      onProgress: (progress, current, total) {
-        emit(state.copyWith(
-          importProgress: progress,
-          importCurrentTrack: current,
-          importTotalTracks: total,
-        ));
-      },
-      cancelToken: event.cancelToken,
-    );
-
-    await result.fold(
-      (failure) async {
-        emit(state.copyWith(
-          status: LibraryStatus.error,
-          errorMessage: failure.message,
-          importProgress: null,
-          importCurrentTrack: null,
-          importTotalTracks: null,
-        ));
-        event.onDone?.call(failure.message);
-      },
-      (importResult) async {
-        final persistResult =
-            await _persistImportedPlaylist(importResult.playlist);
-        persistResult.fold(
-          (failure) {
-            emit(state.copyWith(
-              status: LibraryStatus.error,
-              errorMessage: failure.message,
-              importProgress: null,
-              importCurrentTrack: null,
-              importTotalTracks: null,
-            ));
-            event.onDone?.call(failure.message);
-          },
-          (savedPair) {
-            final (saved, isNew) = savedPair;
-            emit(state.copyWith(
-              status: LibraryStatus.success,
-              playlists: isNew
-                  ? <Playlist>[saved, ...state.playlists]
-                  : state.playlists
-                      .map((p) => p.id == saved.id ? saved : p)
-                      .toList(),
-              importProgress: null,
-              importCurrentTrack: null,
-              importTotalTracks: null,
-              lastImportResult: importResult,
-            ));
-            event.onDone?.call(null);
-            event.onResult?.call(importResult);
-          },
-        );
-      },
+    await _executePlaylistImport(
+      emit: emit,
+      externalToken: event.cancelToken,
+      runImport: (token, onProgress) =>
+          _musicRepository.importAppleMusicPlaylist(
+        event.playlistUrl,
+        onProgress: onProgress,
+        cancelToken: token,
+      ),
+      onDone: event.onDone,
+      onResult: event.onResult,
     );
   }
 
@@ -579,60 +640,12 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
     ImportYouTubePlaylistEvent event,
     Emitter<LibraryState> emit,
   ) async {
-    emit(state.copyWith(
-      status: LibraryStatus.importing,
-      importProgress: 0.0,
-      errorMessage: null,
-    ));
-
-    final result = await _musicRepository.importYouTubePlaylist(
-      event.playlistUrl,
-    );
-
-    await result.fold(
-      (failure) async {
-        emit(state.copyWith(
-          status: LibraryStatus.error,
-          errorMessage: failure.message,
-          importProgress: null,
-        ));
-        event.onDone?.call(failure.message);
-      },
-      (playlist) async {
-        final persistResult = await _persistImportedPlaylist(playlist);
-        persistResult.fold(
-          (failure) {
-            emit(state.copyWith(
-              status: LibraryStatus.error,
-              errorMessage: failure.message,
-              importProgress: null,
-            ));
-            event.onDone?.call(failure.message);
-          },
-          (savedPair) {
-            final (saved, isNew) = savedPair;
-            final songs = saved.songs ?? const [];
-            final importResult = ImportPlaylistResult(
-              playlist: saved,
-              matchedTracks: songs,
-              unmatchedTracks: const [],
-              totalSourceTracks: songs.length,
-            );
-            emit(state.copyWith(
-              status: LibraryStatus.success,
-              playlists: isNew
-                  ? <Playlist>[saved, ...state.playlists]
-                  : state.playlists
-                      .map((p) => p.id == saved.id ? saved : p)
-                      .toList(),
-              importProgress: null,
-              lastImportResult: importResult,
-            ));
-            event.onDone?.call(null);
-            event.onResult?.call(importResult);
-          },
-        );
-      },
+    await _executePlaylistImport(
+      emit: emit,
+      externalToken: event.cancelToken,
+      runImport: (_, __) => _adaptYouTubeImport(event.playlistUrl),
+      onDone: event.onDone,
+      onResult: event.onResult,
     );
   }
 
@@ -647,202 +660,53 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
       return;
     }
 
+    Playlist preserveMeta(Playlist imported) => imported.copyWith(
+      id: playlist.id,
+      name: playlist.name,
+    );
+
     if (playlist.appleMusicPlaylistId != null) {
-      emit(state.copyWith(
-        status: LibraryStatus.importing,
-        importProgress: 0.0,
-        importCurrentTrack: 0,
-        errorMessage: null,
-      ));
-
-      final appleUrl = 'https://music.apple.com/playlist/${playlist.appleMusicPlaylistId}';
-      final result = await _musicRepository.importAppleMusicPlaylist(
-        appleUrl,
-        onProgress: (progress, current, total) {
-          emit(state.copyWith(
-            importProgress: progress,
-            importCurrentTrack: current,
-            importTotalTracks: total,
-          ));
-        },
+      final appleUrl =
+          'https://music.apple.com/playlist/${playlist.appleMusicPlaylistId}';
+      await _executePlaylistImport(
+        emit: emit,
+        externalToken: event.cancelToken,
+        runImport: (token, onProgress) =>
+            _musicRepository.importAppleMusicPlaylist(
+          appleUrl,
+          onProgress: onProgress,
+          cancelToken: token,
+        ),
+        transformBeforePersist: preserveMeta,
+        onDone: event.onDone,
+        onResult: (r) => event.onResult?.call(r),
       );
-
-      await result.fold(
-        (failure) async {
-          emit(state.copyWith(
-            status: LibraryStatus.error,
-            errorMessage: failure.message,
-            importProgress: null,
-            importCurrentTrack: null,
-            importTotalTracks: null,
-          ));
-          event.onDone?.call(failure.message);
-        },
-        (importResult) async {
-          final refreshedPlaylist = importResult.playlist.copyWith(
-            id: playlist.id,
-            name: playlist.name,
-          );
-          final persistResult =
-              await _persistImportedPlaylist(refreshedPlaylist);
-          persistResult.fold(
-            (failure) {
-              emit(state.copyWith(
-                status: LibraryStatus.error,
-                errorMessage: failure.message,
-                importProgress: null,
-                importCurrentTrack: null,
-                importTotalTracks: null,
-              ));
-              event.onDone?.call(failure.message);
-            },
-            (savedPair) {
-              final (saved, _) = savedPair;
-              final updated = state.playlists
-                  .map((p) => p.id == playlist.id ? saved : p)
-                  .toList();
-              emit(state.copyWith(
-                status: LibraryStatus.success,
-                playlists: updated,
-                importProgress: null,
-                importCurrentTrack: null,
-                importTotalTracks: null,
-                lastImportResult: importResult,
-              ));
-              event.onDone?.call(null);
-              event.onResult?.call(importResult);
-            },
-          );
-        },
-      );
-      return;
-    }
-
-    if (playlist.spotifyPlaylistId != null) {
-      emit(state.copyWith(
-        status: LibraryStatus.importing,
-        importProgress: 0.0,
-        importCurrentTrack: 0,
-        errorMessage: null,
-      ));
-
+    } else if (playlist.spotifyPlaylistId != null) {
       final spotifyUrl =
           'https://open.spotify.com/playlist/${playlist.spotifyPlaylistId}';
-      final result = await _musicRepository.importSpotifyPlaylist(
-        spotifyUrl,
-        onProgress: (progress, current, total) {
-          emit(state.copyWith(
-            importProgress: progress,
-            importCurrentTrack: current,
-            importTotalTracks: total,
-          ));
-        },
-      );
-
-      await result.fold(
-        (failure) async {
-          emit(state.copyWith(
-            status: LibraryStatus.error,
-            errorMessage: failure.message,
-            importProgress: null,
-            importCurrentTrack: null,
-            importTotalTracks: null,
-          ));
-          event.onDone?.call(failure.message);
-        },
-        (importResult) async {
-          final refreshedPlaylist = importResult.playlist.copyWith(
-            id: playlist.id,
-            name: playlist.name,
-          );
-          final persistResult =
-              await _persistImportedPlaylist(refreshedPlaylist);
-          persistResult.fold(
-            (failure) {
-              emit(state.copyWith(
-                status: LibraryStatus.error,
-                errorMessage: failure.message,
-                importProgress: null,
-                importCurrentTrack: null,
-                importTotalTracks: null,
-              ));
-              event.onDone?.call(failure.message);
-            },
-            (savedPair) {
-              final (saved, _) = savedPair;
-              emit(state.copyWith(
-                status: LibraryStatus.success,
-                playlists: state.playlists
-                    .map((p) => p.id == saved.id ? saved : p)
-                    .toList(),
-                importProgress: null,
-                importCurrentTrack: null,
-                importTotalTracks: null,
-                lastImportResult: importResult,
-              ));
-              event.onDone?.call(null);
-              event.onResult?.call(importResult);
-            },
-          );
-        },
+      await _executePlaylistImport(
+        emit: emit,
+        externalToken: event.cancelToken,
+        runImport: (token, onProgress) =>
+            _musicRepository.importSpotifyPlaylist(
+          spotifyUrl,
+          onProgress: onProgress,
+          cancelToken: token,
+        ),
+        transformBeforePersist: preserveMeta,
+        onDone: event.onDone,
+        onResult: (r) => event.onResult?.call(r),
       );
     } else if (playlist.youtubePlaylistId != null) {
-      emit(state.copyWith(
-        status: LibraryStatus.importing,
-        importProgress: 0.0,
-        errorMessage: null,
-      ));
-
       final youtubeUrl =
           'https://www.youtube.com/playlist?list=${playlist.youtubePlaylistId}';
-      final result = await _musicRepository.importYouTubePlaylist(youtubeUrl);
-
-      await result.fold(
-        (failure) async {
-          emit(state.copyWith(
-            status: LibraryStatus.error,
-            errorMessage: failure.message,
-            importProgress: null,
-          ));
-          event.onDone?.call(failure.message);
-        },
-        (refreshedPlaylist) async {
-          final toSave = refreshedPlaylist.copyWith(
-            id: playlist.id,
-            name: playlist.name,
-          );
-          final persistResult = await _persistImportedPlaylist(toSave);
-          persistResult.fold(
-            (failure) {
-              emit(state.copyWith(
-                status: LibraryStatus.error,
-                errorMessage: failure.message,
-                importProgress: null,
-              ));
-              event.onDone?.call(failure.message);
-            },
-            (savedPair) {
-              final (saved, _) = savedPair;
-              final songs = saved.songs ?? const [];
-              final importResult = ImportPlaylistResult(
-                playlist: saved,
-                matchedTracks: songs,
-                unmatchedTracks: const [],
-                totalSourceTracks: songs.length,
-              );
-              emit(state.copyWith(
-                status: LibraryStatus.success,
-                playlists: state.playlists
-                    .map((p) => p.id == saved.id ? saved : p)
-                    .toList(),
-                importProgress: null,
-                lastImportResult: importResult,
-              ));
-              event.onDone?.call(null);
-              event.onResult?.call(importResult);
-            },
-          );
-        },
+      await _executePlaylistImport(
+        emit: emit,
+        externalToken: event.cancelToken,
+        runImport: (_, __) => _adaptYouTubeImport(youtubeUrl),
+        transformBeforePersist: preserveMeta,
+        onDone: event.onDone,
+        onResult: (r) => event.onResult?.call(r),
       );
     } else {
       event.onDone?.call('This playlist was not imported from an external source');
@@ -1007,7 +871,10 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
         ));
       },
       (filePath) {
-        final updatedDownloads = [event.song, ...state.downloads];
+        final alreadyListed = state.downloads.any((s) => s.id == event.song.id);
+        final updatedDownloads = alreadyListed
+            ? state.downloads
+            : [event.song, ...state.downloads];
         final updatedIds = Set<String>.from(state.downloadedSongIds)
           ..add(event.song.id);
         emit(state.copyWith(
@@ -1052,10 +919,19 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
     result.fold(
       (failure) => emit(state.copyWith(errorMessage: failure.message)),
       (updated) {
+        final existing =
+            state.playlists.where((p) => p.id == updated.id).firstOrNull;
+        final pinned = updated.copyWith(
+          isPinned: (existing?.isPinned ?? false) ||
+              SettingsService.instance.isPlaylistPinned(updated.id),
+        );
         final updatedPlaylists = state.playlists.map((p) {
-          return p.id == updated.id ? updated : p;
+          return p.id == pinned.id ? pinned : p;
         }).toList();
-        emit(state.copyWith(playlists: updatedPlaylists));
+        emit(state.copyWith(
+          playlists: updatedPlaylists,
+          clearErrorMessage: true,
+        ));
       },
     );
   }
@@ -1067,27 +943,43 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
     final target =
         state.playlists.where((p) => p.id == event.playlistId).firstOrNull;
     if (target == null) return;
-    final currentSongs = List<Song>.from(target.songs ?? []);
+    final originalSongs = List<Song>.from(target.songs ?? []);
     if (event.oldIndex < 0 ||
-        event.oldIndex >= currentSongs.length ||
+        event.oldIndex >= originalSongs.length ||
         event.newIndex < 0 ||
-        event.newIndex >= currentSongs.length) {
+        event.newIndex >= originalSongs.length) {
       return;
     }
 
-    final song = currentSongs.removeAt(event.oldIndex);
-    currentSongs.insert(event.newIndex, song);
+    final reorderedSongs = List<Song>.from(originalSongs);
+    final song = reorderedSongs.removeAt(event.oldIndex);
+    reorderedSongs.insert(event.newIndex, song);
 
-    final updatedPlaylist = target.copyWith(songs: currentSongs);
-    final updatedPlaylists = state.playlists.map((p) {
-      return p.id == target.id ? updatedPlaylist : p;
-    }).toList();
-    emit(state.copyWith(playlists: updatedPlaylists));
+    final updatedPlaylist = target.copyWith(songs: reorderedSongs);
+    emit(state.copyWith(
+      playlists: state.playlists
+          .map((p) => p.id == target.id ? updatedPlaylist : p)
+          .toList(),
+    ));
 
-    await _libraryRepository.reorderPlaylistSongs(
+    final result = await _libraryRepository.reorderPlaylistSongs(
       event.playlistId,
       event.oldIndex,
       event.newIndex,
+    );
+    if (emit.isDone) return;
+    result.fold(
+      (failure) {
+        final reverted = target.copyWith(songs: originalSongs);
+        emit(state.copyWith(
+          status: LibraryStatus.error,
+          errorMessage: failure.message,
+          playlists: state.playlists
+              .map((p) => p.id == target.id ? reverted : p)
+              .toList(),
+        ));
+      },
+      (_) {},
     );
   }
 
@@ -1116,20 +1008,13 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
     await SettingsService.instance.togglePinPlaylist(event.playlistId);
     final isPinnedNow = SettingsService.instance.isPlaylistPinned(event.playlistId);
     final exists = state.playlists.any((p) => p.id == event.playlistId);
-    final List<Playlist> updatedPlaylists;
-    if (exists) {
-      updatedPlaylists = state.playlists.map((p) {
-        if (p.id == event.playlistId) {
-          return p.copyWith(isPinned: isPinnedNow);
-        }
-        return p;
-      }).toList();
-    } else {
-      updatedPlaylists = [
-        ...state.playlists,
-        Playlist(id: event.playlistId, name: '', isPinned: isPinnedNow),
-      ];
-    }
+    if (!exists) return;
+    final updatedPlaylists = state.playlists.map((p) {
+      if (p.id == event.playlistId) {
+        return p.copyWith(isPinned: isPinnedNow);
+      }
+      return p;
+    }).toList();
     emit(state.copyWith(playlists: updatedPlaylists));
   }
 
@@ -1137,12 +1022,41 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
     UpdatePlaylistCoverEvent event,
     Emitter<LibraryState> emit,
   ) async {
-    final updatedPlaylists = state.playlists.map((p) {
-      if (p.id == event.playlistId) {
-        return p.copyWith(customCoverUrl: event.customCoverUrl);
+    final rawUrl = event.customCoverUrl?.trim();
+    if (rawUrl != null && rawUrl.isNotEmpty) {
+      final hasScheme = rawUrl.startsWith('http://') || rawUrl.startsWith('https://');
+      if (hasScheme && !isSafePublicHttpsUrl(rawUrl)) {
+        emit(state.copyWith(
+          status: LibraryStatus.error,
+          errorMessage: 'Cover URL must be a valid public HTTPS link',
+        ));
+        return;
       }
-      return p;
-    }).toList();
-    emit(state.copyWith(playlists: updatedPlaylists));
+    }
+
+    final target =
+        state.playlists.where((p) => p.id == event.playlistId).firstOrNull;
+    if (target == null) return;
+
+    final updated = target.copyWith(
+      customCoverUrl: rawUrl,
+      updatedAt: DateTime.now(),
+    );
+    emit(state.copyWith(
+      playlists: state.playlists
+          .map((p) => p.id == target.id ? updated : p)
+          .toList(),
+      clearErrorMessage: true,
+    ));
+
+    final result = await _libraryRepository.saveImportedPlaylist(updated);
+    if (emit.isDone) return;
+    result.fold(
+      (failure) => emit(state.copyWith(
+        status: LibraryStatus.error,
+        errorMessage: failure.message,
+      )),
+      (_) {},
+    );
   }
 }
