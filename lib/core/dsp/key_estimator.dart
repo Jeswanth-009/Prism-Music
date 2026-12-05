@@ -70,7 +70,17 @@ class KeyEstimator {
     this.windowSize = 4096,
     this.hopSize = 2048,
     this.sampleRate = 44100,
-  });
+  }) {
+    if (windowSize < 64 || (windowSize & (windowSize - 1)) != 0) {
+      throw ArgumentError.value(windowSize, 'windowSize', 'must be a power of 2 >= 64');
+    }
+    if (hopSize < 1) {
+      throw ArgumentError.value(hopSize, 'hopSize', 'must be >= 1');
+    }
+    if (sampleRate < 8000) {
+      throw ArgumentError.value(sampleRate, 'sampleRate', 'must be >= 8000');
+    }
+  }
 
   /// Estimates the key of mono PCM samples.
   KeyAnalysisResult estimate(Float32List samples) {
@@ -83,6 +93,13 @@ class KeyEstimator {
     }
 
     final chroma = _extractChroma(samples);
+    if (chroma == null) {
+      return const KeyAnalysisResult(
+        keyName: 'C Major',
+        camelotCode: '8B',
+        confidence: 0.0,
+      );
+    }
 
     double bestCorr = -2.0;
     String bestKey = 'C Major';
@@ -90,8 +107,7 @@ class KeyEstimator {
 
     // Test all 12 major keys
     for (int shift = 0; shift < 12; shift++) {
-      final shifted = _rotateList(_majorProfile, shift);
-      final corr = _pearsonCorrelation(chroma, shifted);
+      final corr = _pearsonCorrelationRotated(chroma, _majorProfile, shift);
       if (corr > bestCorr) {
         bestCorr = corr;
         bestKey = '${_pitchClassNames[shift]} Major';
@@ -101,8 +117,7 @@ class KeyEstimator {
 
     // Test all 12 minor keys
     for (int shift = 0; shift < 12; shift++) {
-      final shifted = _rotateList(_minorProfile, shift);
-      final corr = _pearsonCorrelation(chroma, shifted);
+      final corr = _pearsonCorrelationRotated(chroma, _minorProfile, shift);
       if (corr > bestCorr) {
         bestCorr = corr;
         bestKey = '${_pitchClassNames[shift]} Minor';
@@ -117,30 +132,40 @@ class KeyEstimator {
     );
   }
 
-  List<double> _extractChroma(Float32List samples) {
+  List<double>? _extractChroma(Float32List samples) {
     final chroma = List<double>.filled(12, 0.0);
     final window = hannWindow(windowSize);
-    final numFrames = (samples.length - windowSize) ~/ hopSize;
-    if (numFrames <= 0) return chroma;
+    final numFrames = ((samples.length - windowSize) ~/ hopSize) + 1;
+    if (numFrames <= 0) return null;
 
     final freqResolution = sampleRate / windowSize;
     final minBin = (65.0 / freqResolution).floor().clamp(1, windowSize ~/ 2);
     final maxBin = (2000.0 / freqResolution).ceil().clamp(minBin, windowSize ~/ 2);
 
+    // Precompute bin -> pitch class lookup table once outside frame loop
+    final binPitchClass = Int8List(maxBin + 1);
+    for (int k = minBin; k <= maxBin; k++) {
+      final freq = k * freqResolution;
+      final midiNote = 12.0 * (math.log(freq / 440.0) / math.ln2) + 69.0;
+      binPitchClass[k] = (midiNote.round() % 12 + 12) % 12;
+    }
+
+    final real = Float64List(windowSize);
+    final imag = Float64List(windowSize);
+
     for (int f = 0; f < numFrames; f++) {
       final offset = f * hopSize;
-      final inputComplex = List<Complex>.generate(windowSize, (i) {
-        return Complex(samples[offset + i].toDouble() * window[i], 0.0);
-      });
+      for (int i = 0; i < windowSize; i++) {
+        final raw = samples[offset + i];
+        real[i] = (raw.isFinite ? raw.toDouble() : 0.0) * window[i];
+      }
+      imag.fillRange(0, windowSize, 0.0);
 
-      final spectrum = fft(inputComplex);
+      fftInPlace(real, imag);
 
       for (int k = minBin; k <= maxBin; k++) {
-        final freq = k * freqResolution;
-        // Pitch class: 12 * log2(f / 440) + 69
-        final midiNote = 12.0 * (math.log(freq / 440.0) / math.ln2) + 69.0;
-        final pitchClass = (midiNote.round() % 12 + 12) % 12;
-        chroma[pitchClass] += math.log(1.0 + spectrum[k].power);
+        final power = real[k] * real[k] + imag[k] * imag[k];
+        chroma[binPitchClass[k]] += math.log(1.0 + power);
       }
     }
 
@@ -150,28 +175,29 @@ class KeyEstimator {
       sumSq += val * val;
     }
     final norm = math.sqrt(sumSq);
-    if (norm > 1e-9) {
-      for (int i = 0; i < 12; i++) {
-        chroma[i] /= norm;
-      }
+    if (norm <= 1e-9) return null;
+
+    for (int i = 0; i < 12; i++) {
+      chroma[i] /= norm;
     }
 
     return chroma;
   }
 
-  List<double> _rotateList(List<double> list, int shift) {
-    final n = list.length;
-    final result = List<double>.filled(n, 0.0);
+  double _pearsonCorrelationRotated(
+    List<double> x,
+    List<double> profile,
+    int shift,
+  ) {
+    const n = 12;
+    double sumX = 0.0;
+    double sumY = 0.0;
     for (int i = 0; i < n; i++) {
-      result[(i + shift) % n] = list[i];
+      sumX += x[i];
+      sumY += profile[i];
     }
-    return result;
-  }
-
-  double _pearsonCorrelation(List<double> x, List<double> y) {
-    final n = x.length;
-    double meanX = x.reduce((a, b) => a + b) / n;
-    double meanY = y.reduce((a, b) => a + b) / n;
+    final meanX = sumX / n;
+    final meanY = sumY / n;
 
     double num = 0.0;
     double denX = 0.0;
@@ -179,7 +205,7 @@ class KeyEstimator {
 
     for (int i = 0; i < n; i++) {
       final dx = x[i] - meanX;
-      final dy = y[i] - meanY;
+      final dy = profile[(i - shift + n) % n] - meanY;
       num += dx * dy;
       denX += dx * dx;
       denY += dy * dy;
