@@ -31,7 +31,7 @@ abstract final class PrismColors {
 
   // ── Semantic (resolved per brightness in PrismSpec) ───────────────────
   static const danger = Color(0xFFFF5D6C);
-  static const dangerLight = Color(0xFFD64553);
+  static const dangerLight = Color(0xFFC4303E);
   static const successDark = Color(0xFF34C77B);
   static const successLight = Color(0xFF1E8F55);
   static const warningDark = Color(0xFFFFB35C);
@@ -148,26 +148,35 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
 
   static PrismSpec of(BuildContext context) {
     final theme = Theme.of(context);
-    final spec = theme.extension<PrismSpec>();
-    if (spec != null) return spec;
-    // Bare MaterialApps (widget-test harnesses, embedders) mount without
-    // the app theme; derive a quiet default instead of crashing.
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    return PrismSpec(
-      accent: scheme.primary,
-      accentSoft: scheme.primary.withValues(alpha: 0.12),
-      onAccent: PrismColors.onColor(scheme.primary),
-      success: isDark ? PrismColors.successDark : PrismColors.successLight,
-      warning: isDark ? PrismColors.warningDark : PrismColors.warningLight,
-      skeletonBase: scheme.surfaceContainerHigh,
-      skeletonHighlight: scheme.surfaceContainerHighest,
-      hairline: scheme.outlineVariant,
-      scrim: PrismColors.scrim,
-      glassFill: scheme.surfaceContainerHigh.withValues(alpha: isDark ? 0.72 : 0.82),
-      glassHighlight: Colors.white.withValues(alpha: isDark ? 0.14 : 0.72),
-      blurSigma: 20.0,
-    );
+    final resolved = theme.extension<PrismSpec>() ??
+        // Bare MaterialApps (widget-test harnesses, embedders) mount without
+        // the app theme; derive a quiet default instead of crashing.
+        PrismSpec(
+          accent: scheme.primary,
+          accentSoft: scheme.primary.withValues(alpha: 0.12),
+          onAccent: PrismColors.onColor(scheme.primary),
+          success: isDark ? PrismColors.successDark : PrismColors.successLight,
+          warning: isDark ? PrismColors.warningDark : PrismColors.warningLight,
+          skeletonBase: scheme.surfaceContainerHigh,
+          skeletonHighlight: scheme.surfaceContainerHighest,
+          hairline: scheme.outlineVariant,
+          scrim: PrismColors.scrim,
+          glassFill:
+              scheme.surfaceContainerHigh.withValues(alpha: isDark ? 0.72 : 0.82),
+          glassHighlight: Colors.white.withValues(alpha: isDark ? 0.14 : 0.72),
+          blurSigma: 20.0,
+        );
+    final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
+    if (highContrast) {
+      return resolved.copyWith(
+        blurSigma: 0.0,
+        glassFill: scheme.surfaceContainerHigh,
+        hairline: scheme.outline,
+      );
+    }
+    return resolved;
   }
 
   @override
@@ -362,7 +371,10 @@ abstract final class PrismMotion {
   /// Returns true if either the system or user setting requests reduced motion.
   static bool isReducedMotion(BuildContext context) {
     final systemDisabled = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final userDisabled = SettingsService.instance.reducedMotionMode;
+    bool userDisabled = false;
+    try {
+      userDisabled = SettingsService.instance.reducedMotionMode;
+    } catch (_) {}
     return systemDisabled || userDisabled;
   }
 

@@ -1,7 +1,9 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/utils/palette_generator.dart';
 import 'theme_event.dart';
+import '../../theme/look_preset.dart';
 import '../../theme/prism_page_transitions.dart';
 import '../../theme/prism_theme.dart';
 
@@ -30,6 +32,9 @@ class ThemeState extends Equatable {
   /// Whether currently extracting color from image
   final bool isExtractingColor;
 
+  /// Optional look preset pack ID
+  final PrismLookId? lookPresetId;
+
   const ThemeState({
     this.themeMode = ThemeMode.system,
     this.isDynamicColorEnabled = true,
@@ -37,6 +42,7 @@ class ThemeState extends Equatable {
     this.defaultPrimaryColor = PrismColors.accentDark,
     this.layoutMode = LayoutMode.list,
     this.isExtractingColor = false,
+    this.lookPresetId,
   });
 
   /// Get ColorScheme for light theme
@@ -45,17 +51,40 @@ class ThemeState extends Equatable {
   /// Get ColorScheme for dark theme
   ColorScheme get darkColorScheme => _buildColorScheme(Brightness.dark);
 
-  /// Built on demand. ThemeBloc only emits on theme-mode, layout and
-  /// artwork-accent changes, so per-emission construction is rare; the
-  /// [PrismSpec] == implementation keeps AnimatedTheme from re-lerping
-  /// identical themes.
-  ThemeData get lightTheme => _buildTheme(Brightness.light);
+  static ThemeState? _cachedLightState;
+  static ThemeData? _cachedLightTheme;
+  static ThemeState? _cachedDarkState;
+  static ThemeData? _cachedDarkTheme;
 
-  ThemeData get darkTheme => _buildTheme(Brightness.dark);
+  /// Built on demand and memoized per equal [ThemeState].
+  ThemeData get lightTheme {
+    if (_cachedLightState == this && _cachedLightTheme != null) {
+      return _cachedLightTheme!;
+    }
+    final built = _buildTheme(Brightness.light);
+    _cachedLightState = this;
+    _cachedLightTheme = built;
+    return built;
+  }
+
+  ThemeData get darkTheme {
+    if (_cachedDarkState == this && _cachedDarkTheme != null) {
+      return _cachedDarkTheme!;
+    }
+    final built = _buildTheme(Brightness.dark);
+    _cachedDarkState = this;
+    _cachedDarkTheme = built;
+    return built;
+  }
 
   /// The accent for [brightness]: the brand accent as-is, or the artwork
   /// accent toned until it reads as text on the theme's surface.
-  Color _accentFor(Brightness brightness) {
+  Color _accentFor(Brightness brightness, [PrismLookPreset? preset]) {
+    if (preset?.monochromeAccent ?? false) {
+      return brightness == Brightness.dark
+          ? const Color(0xFFFFFFFF)
+          : const Color(0xFF111318);
+    }
     if (primaryColor == defaultPrimaryColor) {
       return brightness == Brightness.dark
           ? PrismColors.accentDark
@@ -111,13 +140,28 @@ class ThemeState extends Equatable {
 
   ColorScheme _buildColorScheme(Brightness brightness) {
     final bool isDark = brightness == Brightness.dark;
-    final accent = _accentFor(brightness);
-    final surface = isDark ? PrismColors.ink : PrismColors.paper;
+    final preset =
+        lookPresetId != null ? PrismLookPreset.fromId(lookPresetId!) : null;
+    final isPureBlack = isDark && (preset?.pureBlackBackground ?? false);
+    final accent = _accentFor(brightness, preset);
+    final surface = isPureBlack
+        ? const Color(0xFF000000)
+        : (isDark ? PrismColors.ink : PrismColors.paper);
     final onSurface = isDark
         ? const Color(0xFFF3F4F9)
         : const Color(0xFF171922);
 
     final onAccent = PrismColors.onColor(accent);
+    final errorColor = isDark ? PrismColors.danger : PrismColors.dangerLight;
+    final primaryContainer = Color.lerp(
+      isDark ? PrismColors.inkRaised : PrismColors.paperRaised,
+      accent,
+      isDark ? 0.22 : 0.14,
+    )!;
+    final onPrimaryContainer = PaletteColor.ensureAccessibleForeground(
+      Color.lerp(onSurface, accent, isDark ? 0.55 : 0.6)!,
+      primaryContainer,
+    );
 
     return ColorScheme(
       brightness: brightness,
@@ -125,39 +169,35 @@ class ThemeState extends Equatable {
       onPrimary: onAccent,
       // Containers follow the accent, so an amber track never sits in a
       // violet container.
-      primaryContainer: Color.lerp(
-        isDark ? PrismColors.inkRaised : PrismColors.paperRaised,
-        accent,
-        isDark ? 0.22 : 0.14,
-      )!,
-      onPrimaryContainer: Color.lerp(onSurface, accent, isDark ? 0.55 : 0.6)!,
+      primaryContainer: primaryContainer,
+      onPrimaryContainer: onPrimaryContainer,
       secondary: accent.withValues(alpha: .55),
       onSecondary: onAccent,
-      secondaryContainer: isDark
-          ? PrismColors.inkHigh
-          : PrismColors.paperHigh,
+      secondaryContainer: isPureBlack
+          ? const Color(0xFF181820)
+          : (isDark ? PrismColors.inkHigh : PrismColors.paperHigh),
       onSecondaryContainer: onSurface,
       tertiary: accent,
-      onTertiary: Colors.white,
-      error: PrismColors.danger,
-      onError: Colors.white,
+      onTertiary: onAccent,
+      error: errorColor,
+      onError: PrismColors.onColor(errorColor),
       surface: surface,
       onSurface: onSurface,
       onSurfaceVariant: isDark
           ? const Color(0xFFA3A9BD)
           : const Color(0xFF494D5C),
-      surfaceContainerLowest: isDark
-          ? const Color(0xFF07080D)
-          : Colors.white,
-      surfaceContainerLow: isDark
-          ? PrismColors.inkLow
-          : PrismColors.paperLow,
-      surfaceContainer: isDark
-          ? PrismColors.inkRaised
-          : PrismColors.paperRaised,
-      surfaceContainerHigh: isDark
-          ? PrismColors.inkHigh
-          : PrismColors.paperHigh,
+      surfaceContainerLowest: isPureBlack
+          ? const Color(0xFF000000)
+          : (isDark ? const Color(0xFF07080D) : Colors.white),
+      surfaceContainerLow: isPureBlack
+          ? const Color(0xFF08080C)
+          : (isDark ? PrismColors.inkLow : PrismColors.paperLow),
+      surfaceContainer: isPureBlack
+          ? const Color(0xFF101016)
+          : (isDark ? PrismColors.inkRaised : PrismColors.paperRaised),
+      surfaceContainerHigh: isPureBlack
+          ? const Color(0xFF181820)
+          : (isDark ? PrismColors.inkHigh : PrismColors.paperHigh),
       surfaceContainerHighest: isDark
           ? PrismColors.inkHighest
           : PrismColors.paperHighest,
@@ -181,6 +221,9 @@ class ThemeState extends Equatable {
   ThemeData _buildTheme(Brightness brightness) {
     final scheme = _buildColorScheme(brightness);
     final isDark = brightness == Brightness.dark;
+    final preset =
+        lookPresetId != null ? PrismLookPreset.fromId(lookPresetId!) : null;
+    final cornerScale = preset?.cornerScale ?? 1.0;
 
     final baseTextTheme = (brightness == Brightness.dark
             ? ThemeData(brightness: Brightness.dark).textTheme
@@ -300,9 +343,9 @@ class ThemeState extends Equatable {
       hairline: scheme.outlineVariant,
       scrim: PrismColors.scrim,
       glassFill: (isDark ? PrismColors.inkRaised : PrismColors.paperRaised)
-          .withValues(alpha: isDark ? 0.72 : 0.84),
+          .withValues(alpha: preset?.glassOpacity ?? (isDark ? 0.72 : 0.84)),
       glassHighlight: Colors.white.withValues(alpha: isDark ? 0.14 : 0.75),
-      blurSigma: 20.0,
+      blurSigma: preset?.blurSigma ?? 20.0,
     );
 
     return ThemeData(
@@ -335,7 +378,7 @@ class ThemeState extends Equatable {
         elevation: 0,
         color: scheme.surfaceContainer,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(PrismRadius.md),
+          borderRadius: BorderRadius.circular(PrismRadius.md * cornerScale),
           side: BorderSide(color: spec.hairline),
         ),
       ),
@@ -389,7 +432,7 @@ class ThemeState extends Equatable {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(14 * cornerScale),
           ),
           textStyle: textTheme.labelLarge?.copyWith(
             fontWeight: FontWeight.w600,
@@ -399,7 +442,7 @@ class ThemeState extends Equatable {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(14 * cornerScale),
           ),
           side: BorderSide(color: spec.hairline),
         ),
@@ -451,6 +494,7 @@ class ThemeState extends Equatable {
     Color? defaultPrimaryColor,
     LayoutMode? layoutMode,
     bool? isExtractingColor,
+    PrismLookId? lookPresetId,
   }) {
     return ThemeState(
       themeMode: themeMode ?? this.themeMode,
@@ -460,6 +504,7 @@ class ThemeState extends Equatable {
       defaultPrimaryColor: defaultPrimaryColor ?? this.defaultPrimaryColor,
       layoutMode: layoutMode ?? this.layoutMode,
       isExtractingColor: isExtractingColor ?? this.isExtractingColor,
+      lookPresetId: lookPresetId ?? this.lookPresetId,
     );
   }
 
@@ -471,5 +516,6 @@ class ThemeState extends Equatable {
         defaultPrimaryColor,
         layoutMode,
         isExtractingColor,
+        lookPresetId,
       ];
 }
