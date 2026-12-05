@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.15] - 2026-12-05
+
+### Fixed
+
+- Decouple search/suggestion generations, fix stale cache and copyWith clears, and stop release logs
+- Fix copyWith clears, cancel active import token, fix rollback races, and unify import flow
+
 ## [1.1.14] - 2026-12-05
 
 ### Changed
@@ -2089,3 +2096,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.12]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.12
 [1.1.13]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.13
 [1.1.14]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.14
+[1.1.15]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.15
