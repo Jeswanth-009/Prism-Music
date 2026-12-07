@@ -1,12 +1,13 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/di/injection.dart';
+import '../../core/services/app_update_service.dart';
 import '../../core/services/chart_service.dart';
 import '../../core/services/curated_playlists.dart';
+import '../../core/services/daily_mix_service.dart';
 import '../../core/services/recommendation_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../domain/entities/album.dart';
@@ -15,10 +16,17 @@ import '../../domain/repositories/music_repository.dart';
 import '../blocs/library/library.dart';
 import '../blocs/player/player.dart';
 import '../theme/prism_theme.dart';
-import '../widgets/common/bouncing_tap_widget.dart';
 import '../widgets/common/shell_insets.dart';
-import '../widgets/prism/prism_artwork.dart';
-import '../widgets/prism/prism_chart_chip.dart';
+import '../widgets/home/home_discovery_tiles.dart';
+import '../widgets/home/home_hero_card.dart';
+import '../widgets/home/home_mood_filter_bar.dart';
+import '../widgets/home/home_mood_matcher.dart';
+import '../widgets/home/home_pinned_playlists_rail.dart';
+import '../widgets/home/home_sections_sheet.dart';
+import '../widgets/home/home_smart_rules_rail.dart';
+import '../widgets/home/home_top_bar.dart';
+import '../widgets/home/prism_update_capsule.dart';
+import '../widgets/prism/prism_daily_mix_card.dart';
 import '../widgets/prism/prism_media_card.dart';
 import '../widgets/prism/prism_section_header.dart';
 import '../widgets/prism/prism_skeleton.dart';
@@ -28,26 +36,13 @@ import 'album_page.dart';
 import 'chart_page.dart';
 import 'charts_hub_page.dart';
 import 'curated_playlist_page.dart';
+import 'daily_mix_page.dart';
+import 'downloads_page.dart';
 import 'genre_browse_page.dart';
-import '../../core/services/user_profile_service.dart';
-import '../../domain/entities/user_profile.dart';
-import '../widgets/profile/profile_switcher_sheet.dart';
+import 'liked_songs_page.dart';
 import 'recently_played_page.dart';
 import 'settings_page.dart';
-import '../widgets/home/home_sections_sheet.dart';
-import '../widgets/home/home_mood_filter_bar.dart';
-import '../widgets/home/home_pinned_playlists_rail.dart';
-import '../widgets/home/home_smart_rules_rail.dart';
-import '../widgets/home/prism_update_capsule.dart';
-import '../../core/services/app_update_service.dart';
-import '../../core/services/daily_mix_service.dart';
-import '../../core/services/living_time_service.dart';
-import '../widgets/prism/prism_daily_mix_card.dart';
-import '../../core/services/chart_cover_resolver.dart';
-import 'daily_mix_page.dart';
-import 'liked_songs_page.dart';
 import 'stats_page.dart';
-import 'downloads_page.dart';
 
 /// Artwork-led Home surface: calm chrome, artwork carries the colour.
 class HomeTab extends StatefulWidget {
@@ -69,16 +64,19 @@ class _HomeTabState extends State<HomeTab>
   String? _error;
   AppUpdateInfo? _updateInfo;
 
+  (int, String?, int, int, String?)? _dailyMixCacheKey;
+  List<DailyMix> _cachedDailyMixes = const [];
+
   @override
   bool get wantKeepAlive => true;
 
   @override
   void initState() {
     super.initState();
-    _load();
-    _loadRecommendations();
-    _loadNewAlbums();
-    _checkAppUpdate();
+    unawaited(_load());
+    unawaited(_loadRecommendations());
+    unawaited(_loadNewAlbums());
+    unawaited(_checkAppUpdate());
   }
 
   Future<void> _checkAppUpdate({bool force = false}) async {
@@ -104,10 +102,12 @@ class _HomeTabState extends State<HomeTab>
       ]);
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       await _settings.initialize();
       final result = await getIt<MusicRepository>().getTrending(
@@ -140,7 +140,9 @@ class _HomeTabState extends State<HomeTab>
   /// Personalised picks. Loads independently of trending so a slow
   /// recommendation fetch never blocks the main feed; empty on failure.
   Future<void> _loadRecommendations() async {
-    setState(() => _loadingRecs = true);
+    if (mounted) {
+      setState(() => _loadingRecs = true);
+    }
     try {
       final songs = await getIt<RecommendationService>().getRecommendations(
         limit: 12,
@@ -168,12 +170,28 @@ class _HomeTabState extends State<HomeTab>
 
   void _play(Song song, {int index = 0, List<Song>? queue}) {
     context.read<PlayerBloc>().add(
-      PlaySongEvent(song: song, queue: queue ?? _songs, queueIndex: index),
-    );
+          PlaySongEvent(song: song, queue: queue ?? _songs, queueIndex: index),
+        );
   }
 
-  String get _greeting {
-    return LivingTimeService.instance.getSoundscape().greeting;
+  List<DailyMix> _dailyMixesFor(LibraryState library) {
+    final key = (
+      library.recentlyPlayed.length,
+      library.recentlyPlayed.firstOrNull?.playableId,
+      library.likedSongs.length,
+      _songs.length,
+      _songs.firstOrNull?.playableId,
+    );
+    if (_dailyMixCacheKey == key) {
+      return _cachedDailyMixes;
+    }
+    _dailyMixCacheKey = key;
+    _cachedDailyMixes = DailyMixService.instance.generateDailyMixes(
+      history: library.recentlyPlayed,
+      likedSongs: library.likedSongs,
+      seedTracks: _songs,
+    );
+    return _cachedDailyMixes;
   }
 
   String get _recommendationSubtitle =>
@@ -202,27 +220,35 @@ class _HomeTabState extends State<HomeTab>
                 0,
               ),
               sliver: SliverToBoxAdapter(
-                child: _TopBar(
+                child: HomeTopBar(
                   onSettings: _openSettings,
                   onCustomize: _openCustomizeSections,
                 ),
               ),
             ),
             SliverToBoxAdapter(
-              child: _GreetingHeader(
+              child: HomeGreetingHeader(
                 showPhase: _settings.isHomeSectionEnabled(
                   HomeSectionId.livingPhase,
                 ),
               ),
             ),
             BlocBuilder<LibraryBloc, LibraryState>(
+              buildWhen: (prev, curr) =>
+                  prev.recentlyPlayed != curr.recentlyPlayed ||
+                  prev.likedSongs != curr.likedSongs ||
+                  prev.downloads != curr.downloads ||
+                  prev.playlists != curr.playlists,
               builder: (context, library) {
                 if (_loading) {
                   return SliverMainAxisGroup(
                     slivers: [
                       if (_settings.isHomeSectionEnabled(HomeSectionId.moodChips))
                         SliverPadding(
-                          padding: const EdgeInsets.only(top: 12, bottom: 4),
+                          padding: const EdgeInsets.only(
+                            top: PrismSpacing.md,
+                            bottom: PrismSpacing.xs,
+                          ),
                           sliver: SliverToBoxAdapter(
                             child: HomeMoodFilterBar(
                               selected: _activeMood,
@@ -231,17 +257,16 @@ class _HomeTabState extends State<HomeTab>
                           ),
                         ),
                       if (_settings.isHomeSectionEnabled(HomeSectionId.hero))
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(
-                PrismSpacing.gutter,
-                PrismSpacing.lg,
-                PrismSpacing.gutter,
-                0,
-              ),
+                        const SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            PrismSpacing.gutter,
+                            PrismSpacing.lg,
+                            PrismSpacing.gutter,
+                            0,
+                          ),
                           sliver: SliverToBoxAdapter(
                             child: _Entrance(
-                              child: _Hero(
-                                greeting: _greeting,
+                              child: HomeHeroCard(
                                 song: null,
                                 isLoading: true,
                                 onPlay: null,
@@ -259,7 +284,9 @@ class _HomeTabState extends State<HomeTab>
                       ),
                       const SliverToBoxAdapter(
                         child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 20),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: PrismSpacing.gutter,
+                          ),
                           child: PrismListSkeleton(count: 4),
                         ),
                       ),
@@ -283,8 +310,7 @@ class _HomeTabState extends State<HomeTab>
                   );
                 }
 
-                final sectionSlivers = <Widget>[];
-                sectionSlivers.add(
+                final sectionSlivers = <Widget>[
                   SliverToBoxAdapter(
                     child: ValueListenableBuilder<AppUpdateInfo?>(
                       valueListenable: AppUpdateService.instance.latestUpdate,
@@ -307,7 +333,8 @@ class _HomeTabState extends State<HomeTab>
                       },
                     ),
                   ),
-                );
+                ];
+
                 for (final sectionId in _settings.homeSectionsOrder) {
                   if (!_settings.isHomeSectionEnabled(sectionId)) continue;
                   final sliver = _buildSectionSliver(sectionId, library);
@@ -338,7 +365,10 @@ class _HomeTabState extends State<HomeTab>
     switch (sectionId) {
       case HomeSectionId.moodChips:
         return SliverPadding(
-          padding: const EdgeInsets.only(top: 12, bottom: 4),
+          padding: const EdgeInsets.only(
+            top: PrismSpacing.md,
+            bottom: PrismSpacing.xs,
+          ),
           sliver: SliverToBoxAdapter(
             child: HomeMoodFilterBar(
               selected: _activeMood,
@@ -353,27 +383,24 @@ class _HomeTabState extends State<HomeTab>
             ? library.recentlyPlayed.first
             : (_songs.isEmpty ? null : _songs.first);
         return SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
-            PrismSpacing.gutter,
-            0,
-            PrismSpacing.gutter,
-            0,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter),
           sliver: SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _Entrance(
-                  child: _Hero(
-                    greeting: _greeting,
+                  child: HomeHeroCard(
                     song: song,
                     isLoading: false,
                     onPlay: song == null
                         ? null
                         : () {
                             if (fromHistory) {
-                              _play(song,
-                                  queue: library.recentlyPlayed, index: 0);
+                              _play(
+                                song,
+                                queue: library.recentlyPlayed,
+                                index: 0,
+                              );
                             } else {
                               _play(song, queue: _songs, index: 0);
                             }
@@ -386,26 +413,28 @@ class _HomeTabState extends State<HomeTab>
                                     ? library.recentlyPlayed
                                     : _songs;
                                 final shuffled = [...source]..shuffle();
-                                _play(shuffled.first,
-                                    queue: shuffled, index: 0);
+                                _play(
+                                  shuffled.first,
+                                  queue: shuffled,
+                                  index: 0,
+                                );
                               },
                   ),
                 ),
                 const SizedBox(height: PrismSpacing.lg),
-                _QuickAccessStrip(
+                HomeQuickAccessStrip(
                   likedCount: library.likedSongs.length,
                   downloadCount: library.downloads.length,
                   onOpenLiked: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                        builder: (_) => const LikedSongsPage()),
+                    MaterialPageRoute(builder: (_) => const LikedSongsPage()),
                   ),
                   onOpenDownloads: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                        builder: (_) => const DownloadsPage()),
+                    MaterialPageRoute(builder: (_) => const DownloadsPage()),
                   ),
                   onOpenRecent: () => Navigator.of(context).push(
                     MaterialPageRoute(
-                        builder: (_) => const RecentlyPlayedPage()),
+                      builder: (_) => const RecentlyPlayedPage(),
+                    ),
                   ),
                   onOpenStats: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const StatsPage()),
@@ -421,11 +450,7 @@ class _HomeTabState extends State<HomeTab>
         return null;
 
       case HomeSectionId.dailyMixes:
-        final mixes = DailyMixService.instance.generateDailyMixes(
-          history: library.recentlyPlayed,
-          likedSongs: library.likedSongs,
-          seedTracks: _songs,
-        );
+        final mixes = _dailyMixesFor(library);
         if (mixes.isEmpty) return null;
         return _sliverSection(
           title: 'Made for you',
@@ -446,9 +471,7 @@ class _HomeTabState extends State<HomeTab>
                   mix: mix,
                   width: 172,
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => DailyMixPage(mix: mix),
-                    ),
+                    MaterialPageRoute(builder: (_) => DailyMixPage(mix: mix)),
                   ),
                 );
               },
@@ -457,12 +480,10 @@ class _HomeTabState extends State<HomeTab>
         );
 
       case HomeSectionId.pinnedPlaylists:
-        final pinnedPlaylists = library.playlists.where(
-          (p) => _settings.pinnedPlaylistIds.contains(p.id),
-        ).toList();
-        if (pinnedPlaylists.isEmpty) {
-          return null;
-        }
+        final pinnedPlaylists = library.playlists
+            .where((p) => _settings.pinnedPlaylistIds.contains(p.id))
+            .toList();
+        if (pinnedPlaylists.isEmpty) return null;
         return SliverToBoxAdapter(
           child: HomePinnedPlaylistsRail(
             pinnedIds: _settings.pinnedPlaylistIds,
@@ -477,16 +498,16 @@ class _HomeTabState extends State<HomeTab>
             .where((s) => s.id != heroSong?.id)
             .take(10)
             .toList();
-        if (continueSongs.isEmpty) {
-          return null;
-        }
+        if (continueSongs.isEmpty) return null;
         return _sliverSection(
           title: 'Jump back in',
           subtitle: 'Continue listening from your recent tracks',
           child: SizedBox(
             height: 190,
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter),
+              padding: const EdgeInsets.symmetric(
+                horizontal: PrismSpacing.gutter,
+              ),
               scrollDirection: Axis.horizontal,
               itemCount: continueSongs.length,
               separatorBuilder: (_, __) =>
@@ -523,7 +544,7 @@ class _HomeTabState extends State<HomeTab>
             ],
           );
         }
-        final displayRecs = _filteredRecommended();
+        final displayRecs = filterSongsByMood(_recommended, _activeMood);
         if (displayRecs.isEmpty) return null;
         return _sliverSection(
           title: 'Recommended for you',
@@ -533,7 +554,9 @@ class _HomeTabState extends State<HomeTab>
           child: SizedBox(
             height: 194,
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter),
+              padding: const EdgeInsets.symmetric(
+                horizontal: PrismSpacing.gutter,
+              ),
               scrollDirection: Axis.horizontal,
               itemCount: displayRecs.length,
               separatorBuilder: (_, __) =>
@@ -544,11 +567,7 @@ class _HomeTabState extends State<HomeTab>
                   url: song.thumbnailUrl,
                   title: song.title,
                   subtitle: song.artist,
-                  onTap: () => _play(
-                    song,
-                    index: index,
-                    queue: displayRecs,
-                  ),
+                  onTap: () => _play(song, index: index, queue: displayRecs),
                 );
               },
             ),
@@ -563,7 +582,9 @@ class _HomeTabState extends State<HomeTab>
           child: SizedBox(
             height: 194,
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter),
+              padding: const EdgeInsets.symmetric(
+                horizontal: PrismSpacing.gutter,
+              ),
               scrollDirection: Axis.horizontal,
               itemCount: _newAlbums.length,
               separatorBuilder: (_, __) =>
@@ -577,9 +598,7 @@ class _HomeTabState extends State<HomeTab>
                   title: album.title,
                   subtitle: album.artist,
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => AlbumPage(album: album),
-                    ),
+                    MaterialPageRoute(builder: (_) => AlbumPage(album: album)),
                   ),
                 );
               },
@@ -598,7 +617,7 @@ class _HomeTabState extends State<HomeTab>
           actionLabel: 'Refresh',
           onAction: _load,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.md),
             child: Column(
               children: [
                 for (var i = 0; i < displayTrending.length; i++)
@@ -632,14 +651,16 @@ class _HomeTabState extends State<HomeTab>
           child: SizedBox(
             height: 150,
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter),
+              padding: const EdgeInsets.symmetric(
+                horizontal: PrismSpacing.gutter,
+              ),
               scrollDirection: Axis.horizontal,
               itemCount: featuredCharts.length,
               separatorBuilder: (_, __) =>
                   const SizedBox(width: PrismSpacing.railGap),
               itemBuilder: (context, index) {
                 final chart = featuredCharts[index];
-                return _ChartCoverTile(
+                return HomeChartCoverTile(
                   chart: chart,
                   accent: switch (chart.source) {
                     ChartSource.appleMusic => PrismColors.brandApple,
@@ -666,7 +687,10 @@ class _HomeTabState extends State<HomeTab>
         );
 
       case HomeSectionId.curatedMoods:
-        final curated = _filteredCuratedPlaylists();
+        final curated = filterCuratedPlaylistsByMood(
+          CuratedPlaylists.all,
+          _activeMood,
+        );
         if (curated.isEmpty) return null;
         return _sliverSection(
           title: 'Made for your mood',
@@ -675,26 +699,25 @@ class _HomeTabState extends State<HomeTab>
               : 'Start a mix and keep it moving',
           actionLabel: 'Browse all',
           onAction: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => const GenreBrowsePage(),
-            ),
+            MaterialPageRoute<void>(builder: (_) => const GenreBrowsePage()),
           ),
           child: SizedBox(
             height: 116,
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter),
+              padding: const EdgeInsets.symmetric(
+                horizontal: PrismSpacing.gutter,
+              ),
               scrollDirection: Axis.horizontal,
               itemCount: curated.length,
               separatorBuilder: (_, __) =>
                   const SizedBox(width: PrismSpacing.railGap),
               itemBuilder: (context, index) {
                 final playlist = curated[index];
-                return _MixTile(
+                return HomeCuratedMixTile(
                   playlist: playlist,
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) =>
-                          CuratedPlaylistPage(playlist: playlist),
+                      builder: (_) => CuratedPlaylistPage(playlist: playlist),
                     ),
                   ),
                 );
@@ -706,122 +729,21 @@ class _HomeTabState extends State<HomeTab>
       case HomeSectionId.historyPrompt:
         return SliverPadding(
           padding: const EdgeInsets.fromLTRB(
-                PrismSpacing.gutter,
-                PrismSpacing.xl,
-                PrismSpacing.gutter,
-                PrismSpacing.xxxl,
-              ),
+            PrismSpacing.gutter,
+            PrismSpacing.xl,
+            PrismSpacing.gutter,
+            PrismSpacing.xxxl,
+          ),
           sliver: SliverToBoxAdapter(
-            child: _HistoryPrompt(
+            child: HomeHistoryPrompt(
               hasHistory: library.recentlyPlayed.isNotEmpty,
               onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const RecentlyPlayedPage(),
-                ),
+                MaterialPageRoute(builder: (_) => const RecentlyPlayedPage()),
               ),
             ),
           ),
         );
     }
-  }
-
-  List<CuratedPlaylist> _filteredCuratedPlaylists() {
-    if (_activeMood == HomeMoodFilter.all) {
-      return CuratedPlaylists.all;
-    }
-    final term = _activeMood.name.toLowerCase();
-    final matches = CuratedPlaylists.all.where((p) {
-      final name = p.name.toLowerCase();
-      final cat = p.category.toLowerCase();
-      final tag = p.seasonalTag?.toLowerCase() ?? '';
-      if (term == 'focus') {
-        return name.contains('focus') ||
-            name.contains('study') ||
-            name.contains('lo-fi') ||
-            tag.contains('lofi') ||
-            tag.contains('lo-fi');
-      }
-      if (term == 'chill') {
-        return name.contains('chill') ||
-            name.contains('coffee') ||
-            name.contains('relax') ||
-            tag.contains('autumn');
-      }
-      if (term == 'workout') {
-        return name.contains('workout') ||
-            name.contains('dance') ||
-            name.contains('party') ||
-            name.contains('hitlist');
-      }
-      if (term == 'energy') {
-        return name.contains('energy') ||
-            name.contains('hit') ||
-            name.contains('trending') ||
-            name.contains('hotlist');
-      }
-      if (term == 'relax') {
-        return name.contains('relax') ||
-            name.contains('ragas') ||
-            name.contains('calm') ||
-            name.contains('lo-fi');
-      }
-      if (term == 'commute') {
-        return name.contains('drive') ||
-            name.contains('commute') ||
-            name.contains('synthwave');
-      }
-      return name.contains(term) || cat.contains(term);
-    }).toList();
-    return matches.isNotEmpty ? matches : CuratedPlaylists.all;
-  }
-
-  List<Song> _filteredRecommended() {
-    if (_activeMood == HomeMoodFilter.all) {
-      return _recommended;
-    }
-    final term = _activeMood.name.toLowerCase();
-    final filtered = _recommended.where((song) {
-      final title = song.title.toLowerCase();
-      final artist = song.artist.toLowerCase();
-      final album = song.album?.toLowerCase() ?? '';
-      if (term == 'focus') {
-        return title.contains('focus') ||
-            title.contains('chill') ||
-            title.contains('lofi') ||
-            artist.contains('lo-fi');
-      }
-      if (term == 'chill') {
-        return title.contains('chill') ||
-            title.contains('slow') ||
-            title.contains('acoustic') ||
-            album.contains('chill');
-      }
-      if (term == 'workout') {
-        return title.contains('workout') ||
-            title.contains('beat') ||
-            title.contains('remix') ||
-            title.contains('dance');
-      }
-      if (term == 'energy') {
-        return title.contains('remix') ||
-            title.contains('party') ||
-            title.contains('bass') ||
-            title.contains('club');
-      }
-      if (term == 'relax') {
-        return title.contains('relax') ||
-            title.contains('sleep') ||
-            title.contains('piano') ||
-            title.contains('calm');
-      }
-      if (term == 'commute') {
-        return title.contains('drive') ||
-            title.contains('road') ||
-            title.contains('trip');
-      }
-      return false;
-    }).toList();
-    return filtered.isNotEmpty ? filtered : _recommended;
   }
 
   void _pushChart(ChartDefinition chart) {
@@ -832,9 +754,7 @@ class _HomeTabState extends State<HomeTab>
 
   void _openCharts() {
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const ChartsHubPage(),
-      ),
+      MaterialPageRoute(builder: (_) => const ChartsHubPage()),
     );
   }
 
@@ -844,45 +764,55 @@ class _HomeTabState extends State<HomeTab>
     String? subtitle,
     String? actionLabel,
     VoidCallback? onAction,
-  }) => SliverPadding(
-    padding: const EdgeInsets.only(top: 8),
-    sliver: SliverMainAxisGroup(
-      slivers: [
-        SliverToBoxAdapter(
-          child: PrismSectionHeader(
-            title: title,
-            actionLabel: actionLabel,
-            onAction: onAction,
-          ),
-        ),
-        if (subtitle != null)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                PrismSpacing.gutter,
-                0,
-                PrismSpacing.gutter,
-                PrismSpacing.md,
-              ),
-              child: Text(
-                subtitle,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+  }) =>
+      SliverPadding(
+        padding: const EdgeInsets.only(top: PrismSpacing.sm),
+        sliver: SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(
+              child: PrismSectionHeader(
+                title: title,
+                actionLabel: actionLabel,
+                onAction: onAction,
               ),
             ),
-          )
-        else
-          const SliverToBoxAdapter(child: SizedBox(height: 2)),
-        SliverToBoxAdapter(child: child),
-      ],
-    ),
-  );
+            if (subtitle != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    PrismSpacing.gutter,
+                    0,
+                    PrismSpacing.gutter,
+                    PrismSpacing.md,
+                  ),
+                  child: Text(
+                    subtitle,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                  ),
+                ),
+              )
+            else
+              const SliverToBoxAdapter(child: SizedBox(height: PrismSpacing.xxs)),
+            SliverToBoxAdapter(child: child),
+          ],
+        ),
+      );
 
-  void _openSettings() {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => const SettingsPage()));
+  Future<void> _openSettings() async {
+    final prevCountry = _settings.countryCode;
+    final prevLangs = List<String>.from(_settings.preferredLanguages);
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const SettingsPage()),
+    );
+    if (!mounted) return;
+    final regionChanged = _settings.countryCode != prevCountry ||
+        prevLangs.join(',') != _settings.preferredLanguages.join(',');
+    setState(() {});
+    if (regionChanged) {
+      unawaited(_load());
+    }
   }
 
   void _openCustomizeSections() {
@@ -890,76 +820,6 @@ class _HomeTabState extends State<HomeTab>
       context,
       onChanged: () => setState(() {}),
     );
-  }
-}
-
-class _TopBar extends StatelessWidget {
-  const _TopBar({required this.onSettings, required this.onCustomize});
-  final VoidCallback onSettings;
-  final VoidCallback onCustomize;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final spec = context.prismSpec;
-    return Row(
-    children: [
-      const PrismLogoMark(size: 34),
-      const SizedBox(width: PrismSpacing.md),
-      Expanded(
-        child: Text(
-          'Prism',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-      ),
-      const SizedBox(width: PrismSpacing.xs),
-      IconButton(
-        onPressed: onCustomize,
-        tooltip: 'Customize Home',
-        icon: const Icon(Icons.tune_rounded, size: PrismIconSize.md),
-      ),
-      IconButton(
-        onPressed: onSettings,
-        tooltip: 'Settings',
-        icon: const Icon(Icons.settings_rounded, size: PrismIconSize.md),
-      ),
-      GestureDetector(
-        onTap: () => ProfileSwitcherSheet.show(context),
-        child: StreamBuilder<UserProfile>(
-          stream: UserProfileService.instance.activeProfileStream,
-          initialData: UserProfileService.instance.getActiveProfile(),
-          builder: (context, snapshot) {
-            final profile = snapshot.data ?? UserProfileService.instance.getActiveProfile();
-            return Semantics(
-              button: true,
-              label: 'Profile: ${profile.name}',
-              child: Tooltip(
-                message: 'Profile: ${profile.name}',
-                child: Container(
-                  width: 32,
-                  height: 32,
-                  margin: const EdgeInsets.only(left: 4),
-                  decoration: BoxDecoration(
-                    color: Color(profile.avatarColorValue),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: spec.hairline, width: 1.5),
-                  ),
-                  child: Center(
-                    child: Text(
-                      profile.avatarEmoji,
-                      style: theme.textTheme.labelMedium,
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    ],
-  );
   }
 }
 
@@ -982,740 +842,6 @@ class _Entrance extends StatelessWidget {
         ),
       ),
       child: child,
-    );
-  }
-}
-
-class _Hero extends StatelessWidget {
-  const _Hero({
-    required this.greeting,
-    required this.song,
-    required this.isLoading,
-    required this.onPlay,
-    required this.onShuffle,
-  });
-
-  final String greeting;
-  final Song? song;
-  final bool isLoading;
-  final VoidCallback? onPlay;
-  final VoidCallback? onShuffle;
-
-  static String _authenticBadge(Song song) {
-    switch (song.source) {
-      case MusicSource.local:
-        return 'Offline';
-      case MusicSource.jiosaavn:
-        return 'JioSaavn · 320 kbps AAC';
-      case MusicSource.youtube:
-      case MusicSource.youtubeMusic:
-        return 'YouTube · 160 kbps Opus';
-      case MusicSource.spotify:
-        return 'Spotify · Matched';
-      case MusicSource.appleMusic:
-        return 'Apple Music · Matched';
-      case MusicSource.unknown:
-        return 'Verified Audio';
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return GestureDetector(
-      onTap: onPlay,
-      child: Container(
-        height: 240,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(PrismRadius.lg),
-          color: theme.colorScheme.surfaceContainerHigh,
-          border: Border.all(color: context.prismSpec.hairline),
-        ),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (song?.thumbnailUrl.isNotEmpty ?? false)
-              CachedNetworkImage(
-                imageUrl: song!.thumbnailUrl,
-                fit: BoxFit.cover,
-              )
-            else
-              Container(
-                color: theme.colorScheme.surfaceContainerHigh,
-                alignment: Alignment.center,
-                child: Icon(
-                  Icons.music_note_rounded,
-                  size: 40,
-                  color: theme.colorScheme.onSurfaceVariant
-                      .withValues(alpha: .4),
-                ),
-              ),
-            // Scrim: dark at the bottom-left where the text sits.
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomLeft,
-                  end: Alignment.topRight,
-                  colors: [
-                    PrismColors.scrimHeavy,
-                    PrismColors.scrim,
-                    Colors.transparent,
-                  ],
-                  stops: const [0, .55, 1],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (song != null)
-                    Text(
-                      _authenticBadge(song!),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: PrismText.overline(context)?.copyWith(
-                        color: PrismColors.onColor(PrismColors.scrim)
-                            .withValues(alpha: 0.85),
-                      ),
-                    ),
-                  const Spacer(),
-                  Text(
-                    song == null
-                        ? (isLoading
-                            ? 'Finding music for you…'
-                            : 'Find your next favourite')
-                        : song!.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      color: PrismColors.onColor(PrismColors.scrim),
-                    ),
-                  ),
-                  const SizedBox(height: PrismSpacing.xxs),
-                  Text(
-                    song?.artist ?? 'Search millions of songs',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: PrismColors.onColor(PrismColors.scrim)
-                          .withValues(alpha: .80),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      FilledButton.icon(
-                        onPressed: onPlay,
-                        icon: const Icon(
-                          Icons.play_arrow_rounded,
-                          size: PrismIconSize.md,
-                        ),
-                        label: const Text('Play'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: scheme.onSurface,
-                          foregroundColor: scheme.surface,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: PrismSpacing.md + 2,
-                            vertical: PrismSpacing.xs + 2,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                      const SizedBox(width: PrismSpacing.sm),
-                      _HeroIconButton(
-                        icon: Icons.shuffle_rounded,
-                        tooltip: 'Shuffle all',
-                        onPressed: onShuffle,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-
-/// Translucent white icon button used on the dark hero scrim.
-class _HeroIconButton extends StatelessWidget {
-  const _HeroIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: PrismColors.onScrim.withValues(alpha: .18),
-        shape: const CircleBorder(
-          side: BorderSide(color: Colors.white24),
-        ),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onPressed,
-          child: SizedBox.square(
-            dimension: 44,
-            child: Icon(icon, color: Colors.white, size: 20),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Flat mix tile for curated playlists.
-class _MixTile extends StatelessWidget {
-  const _MixTile({required this.playlist, required this.onTap});
-
-  final CuratedPlaylist playlist;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final spec = context.prismSpec;
-    return SizedBox(
-      width: 168,
-      child: Material(
-        color: theme.colorScheme.surfaceContainer,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(PrismRadius.lg),
-          side: BorderSide(color: spec.hairline),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(PrismRadius.lg),
-          child: Padding(
-            padding: const EdgeInsets.all(PrismSpacing.md + 2),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: spec.accentSoft,
-                        borderRadius: BorderRadius.circular(PrismRadius.sm),
-                      ),
-                      child: Icon(
-                        playlist.icon,
-                        size: PrismIconSize.sm + 2,
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
-                    if (playlist.seasonalTag != null) ...[
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: PrismSpacing.xs + 2,
-                            vertical: PrismSpacing.xxs),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primary
-                              .withValues(alpha: 0.15),
-                          borderRadius:
-                              BorderRadius.circular(PrismRadius.xs),
-                          border: Border.all(
-                            color: theme.colorScheme.primary
-                                .withValues(alpha: 0.3),
-                            width: 1,
-                          ),
-                        ),
-                        child: Text(
-                          playlist.seasonalTag!,
-                          style: PrismText.overline(context)?.copyWith(
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const Spacer(),
-                Text(
-                  playlist.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall,
-                ),
-                const SizedBox(height: PrismSpacing.xxs),
-                Text(
-                  playlist.category,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _HistoryPrompt extends StatelessWidget {
-  const _HistoryPrompt({required this.hasHistory, required this.onTap});
-
-  final bool hasHistory;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surfaceContainer,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PrismRadius.lg),
-        side: BorderSide(color: context.prismSpec.hairline),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(PrismRadius.lg),
-        child: Padding(
-          padding: const EdgeInsets.all(PrismSpacing.lg),
-          child: Row(
-            children: [
-              Icon(
-                Icons.history_rounded,
-                size: PrismIconSize.lg,
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(width: PrismSpacing.md),
-              Expanded(
-                child: Text(
-                  hasHistory
-                      ? 'Open your recently played songs'
-                      : 'Your listening history will appear here',
-                  style: theme.textTheme.titleSmall,
-                ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Greeting block that opens the day: date overline, phase greeting and
-/// the soundscape tagline washed by its hue. The living-phase identity
-/// lives here instead of a standalone card.
-class _GreetingHeader extends StatelessWidget {
-  const _GreetingHeader({required this.showPhase});
-
-  final bool showPhase;
-
-  static const _weekdays = [
-    'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
-    'Sunday',
-  ];
-  static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final soundscape = LivingTimeService.instance.getSoundscape();
-    final now = DateTime.now();
-    final dateLabel = '${_weekdays[now.weekday - 1]}  ·  '
-        '${_months[now.month - 1]} ${now.day}';
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(0, PrismSpacing.lg, 0, 0),
-      padding: const EdgeInsets.fromLTRB(
-        PrismSpacing.gutter,
-        PrismSpacing.lg,
-        PrismSpacing.gutter,
-        PrismSpacing.lg,
-      ),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            soundscape.primaryAccent.withValues(alpha: 0.10),
-            Colors.transparent,
-          ],
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Flexible(
-                child: Text(
-                  dateLabel.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: PrismText.overline(context)?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              if (showPhase) ...[
-                const SizedBox(width: PrismSpacing.sm),
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: soundscape.primaryAccent,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: PrismSpacing.xs + 2),
-                Flexible(
-                  child: Text(
-                    soundscape.uppercaseTagline,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: PrismText.overline(context)?.copyWith(
-                      color: soundscape.primaryAccent,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: PrismSpacing.xs + 2),
-          Text(
-            soundscape.greeting,
-            style: theme.textTheme.headlineMedium,
-          ),
-          if (showPhase && soundscape.subtitle.isNotEmpty) ...[
-            const SizedBox(height: PrismSpacing.xxs + 1),
-            Text(
-              soundscape.subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Utility strip straight under the hero: the four destinations people
-/// actually open, as one row of quiet tiles.
-class _QuickAccessStrip extends StatelessWidget {
-  const _QuickAccessStrip({
-    required this.likedCount,
-    required this.downloadCount,
-    required this.onOpenLiked,
-    required this.onOpenDownloads,
-    required this.onOpenRecent,
-    required this.onOpenStats,
-  });
-
-  final int likedCount;
-  final int downloadCount;
-  final VoidCallback onOpenLiked;
-  final VoidCallback onOpenDownloads;
-  final VoidCallback onOpenRecent;
-  final VoidCallback onOpenStats;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final spec = context.prismSpec;
-    final tiles = [
-      (
-        icon: Icons.favorite_rounded,
-        label: 'Liked',
-        meta: '$likedCount songs',
-        onTap: onOpenLiked,
-      ),
-      (
-        icon: Icons.download_rounded,
-        label: 'Offline',
-        meta: '$downloadCount saved',
-        onTap: onOpenDownloads,
-      ),
-      (
-        icon: Icons.history_rounded,
-        label: 'Recent',
-        meta: 'History',
-        onTap: onOpenRecent,
-      ),
-      (
-        icon: Icons.leaderboard_rounded,
-        label: 'Stats',
-        meta: 'Rotation',
-        onTap: onOpenStats,
-      ),
-    ];
-
-    return Row(
-      children: [
-        for (var i = 0; i < tiles.length; i++) ...[
-          if (i > 0) const SizedBox(width: PrismSpacing.sm),
-          Expanded(
-            child: Material(
-              color: theme.colorScheme.surfaceContainer,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(PrismRadius.md),
-                side: BorderSide(color: spec.hairline),
-              ),
-              child: InkWell(
-                onTap: tiles[i].onTap,
-                borderRadius: BorderRadius.circular(PrismRadius.md),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: PrismSpacing.sm + 2,
-                    vertical: PrismSpacing.sm + 2,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        tiles[i].icon,
-                        size: PrismIconSize.md,
-                        color: theme.colorScheme.primary,
-                      ),
-                      const SizedBox(height: PrismSpacing.xs + 2),
-                      Text(
-                        tiles[i].label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge,
-                      ),
-                      Text(
-                        tiles[i].meta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: PrismText.tabular(
-                          theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// Charts teaser with the real cover: playlist artwork for Spotify,
-/// the #1 track's art elsewhere — the same covers the chart sites use.
-class _ChartCoverTile extends StatefulWidget {
-  const _ChartCoverTile({
-    required this.chart,
-    required this.accent,
-    required this.onTap,
-  });
-
-  final ChartDefinition chart;
-  final Color accent;
-  final VoidCallback onTap;
-
-  @override
-  State<_ChartCoverTile> createState() => _ChartCoverTileState();
-}
-
-class _ChartCoverTileState extends State<_ChartCoverTile> {
-  String? _cover;
-  ChartResult? _cached;
-  bool _started = false;
-  StreamSubscription<String>? _updateSub;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    _refreshLocal();
-    _updateSub = ChartService.instance.updates.listen((id) {
-      if (id == widget.chart.id && mounted) {
-        _refreshLocal();
-      }
-    });
-    if (_cover == null) {
-      ChartCoverResolver.resolve(widget.chart).then((url) {
-        if (!mounted || url == null || url == _cover) return;
-        setState(() {
-          _cover = url;
-          _cached = ChartService.instance.peekCachedChart(widget.chart);
-        });
-      });
-    }
-  }
-
-  void _refreshLocal() {
-    final cover = ChartCoverResolver.peek(widget.chart);
-    final cached = ChartService.instance.peekCachedChart(widget.chart);
-    if (mounted) {
-      setState(() {
-        _cover = cover ?? _cover;
-        _cached = cached;
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _updateSub?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final spec = context.prismSpec;
-    return BouncingTapWidget(
-      onTap: widget.onTap,
-      child: Container(
-        width: 252,
-        decoration: BoxDecoration(
-          color: Color.alphaBlend(
-            widget.accent.withValues(alpha: 0.14),
-            theme.colorScheme.surfaceContainer,
-          ),
-          borderRadius: BorderRadius.circular(PrismRadius.lg),
-          border: Border.all(color: spec.hairline),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(PrismRadius.lg),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (_cover != null)
-                CachedNetworkImage(
-                  imageUrl: _cover!,
-                  fit: BoxFit.cover,
-                  fadeInDuration: const Duration(milliseconds: 200),
-                  errorWidget: (_, __, ___) => const SizedBox.shrink(),
-                )
-              else
-                Icon(
-                  Icons.leaderboard_rounded,
-                  size: 64,
-                  color: widget.accent.withValues(alpha: 0.25),
-                ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomLeft,
-                    end: Alignment.topRight,
-                    colors: [
-                      PrismColors.scrimHeavy,
-                      PrismColors.scrim,
-                      Colors.transparent,
-                    ],
-                    stops: const [0, .55, 1],
-                  ),
-                ),
-              ),
-              Positioned(
-                left: PrismSpacing.md,
-                right: PrismSpacing.md,
-                bottom: PrismSpacing.md,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: widget.accent,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            chartSourceLabel(widget.chart.source).toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: PrismText.overline(context)?.copyWith(
-                              color: PrismColors.onScrim.withValues(alpha: 0.9),
-                            ),
-                          ),
-                        ),
-                        if (_cached != null && _cached!.songs.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: PrismColors.scrim,
-                              borderRadius: BorderRadius.circular(PrismRadius.pill),
-                            ),
-                            child: Text(
-                              '${_cached!.songs.length}',
-                              style: PrismText.tabular(
-                                PrismText.overline(context)?.copyWith(
-                                  color: PrismColors.onScrim,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: PrismSpacing.xxs + 1),
-                    Text(
-                      widget.chart.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: PrismColors.onScrim,
-                      ),
-                    ),
-                    if (_cached != null && _cached!.songs.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        '#1 · ${_cached!.songs.first.title} — ${_cached!.songs.first.artist}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: PrismColors.onScrim.withValues(alpha: 0.78),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
