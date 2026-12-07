@@ -10,7 +10,9 @@ import '../blocs/theme/theme.dart';
 import '../theme/prism_theme.dart';
 import '../widgets/desktop/desktop_sidebar.dart';
 import '../widgets/desktop/keyboard_shortcut_layer.dart';
+import '../widgets/library/import/p2p_playlist_import_sheet.dart';
 import '../widgets/player/mini_player.dart';
+import '../widgets/prism/prism_artwork.dart';
 import '../widgets/prism/prism_glass_surface.dart';
 import '../widgets/common/adaptive_layout.dart';
 import '../widgets/common/offline_banner.dart';
@@ -68,6 +70,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final Map<int, Widget> _cachedTabWidgets = {};
   Timer? _updateCheckTimer;
   bool _isUpdateDialogShowing = false;
+  bool _showDesktopQueue = true;
+  String? _lastDynamicColorSongId;
   StreamSubscription<void>? _offlineTransitionSub;
   StreamSubscription<GeoRestrictionException>? _geoRestrictionSub;
   StreamSubscription<ParsedDeepLink>? _deepLinkSub;
@@ -84,7 +88,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_shouldCheckUpdates) {
         _checkUpdateOnLaunch();
-        InstanceHealthService().startBackgroundHealthProbes();
+        if (getIt.isRegistered<InstanceHealthService>()) {
+          getIt<InstanceHealthService>().startBackgroundHealthProbes();
+        }
       }
     });
 
@@ -117,7 +123,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
     if (getIt.isRegistered<DeepLinkService>()) {
       final deepLinkService = getIt<DeepLinkService>();
-      deepLinkService.initialize();
+      unawaited(deepLinkService.initialize());
       _deepLinkSub = deepLinkService.linkStream.listen((parsed) {
         if (!mounted) return;
         if (parsed.type == DeepLinkType.song) {
@@ -126,10 +132,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             'Playing shared song${parsed.title != null ? ': ${parsed.title}' : ''}',
           );
         } else if (parsed.type == DeepLinkType.playlist) {
-          showPrismToast(
-            context,
-            'Opening shared playlist${parsed.title != null ? ': ${parsed.title}' : ''}',
-          );
+          if (parsed.id == 'p2p') {
+            unawaited(
+              P2PPlaylistImportSheet.show(context, initialData: parsed.raw),
+            );
+          } else {
+            showPrismToast(
+              context,
+              'Opening shared playlist${parsed.title != null ? ': ${parsed.title}' : ''}',
+            );
+          }
         } else if (parsed.type == DeepLinkType.search &&
             parsed.query != null &&
             parsed.query!.isNotEmpty) {
@@ -140,19 +152,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     DesktopMediaControlsService.instance.initialize(
-      onPlay: () => context.read<PlayerBloc>().add(const ResumeEvent()),
-      onPause: () => context.read<PlayerBloc>().add(const PauseEvent()),
-      onNext: () => context.read<PlayerBloc>().add(const NextEvent()),
-      onPrevious: () => context.read<PlayerBloc>().add(const PreviousEvent()),
+      onPlay: () {
+        if (!mounted) return;
+        context.read<PlayerBloc>().add(const ResumeEvent());
+      },
+      onPause: () {
+        if (!mounted) return;
+        context.read<PlayerBloc>().add(const PauseEvent());
+      },
+      onNext: () {
+        if (!mounted) return;
+        context.read<PlayerBloc>().add(const NextEvent());
+      },
+      onPrevious: () {
+        if (!mounted) return;
+        context.read<PlayerBloc>().add(const PreviousEvent());
+      },
     );
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _deepLinkSub?.cancel();
-    _offlineTransitionSub?.cancel();
-    _geoRestrictionSub?.cancel();
+    if (_deepLinkSub != null) unawaited(_deepLinkSub!.cancel());
+    if (_offlineTransitionSub != null) unawaited(_offlineTransitionSub!.cancel());
+    if (_geoRestrictionSub != null) unawaited(_geoRestrictionSub!.cancel());
     _updateCheckTimer?.cancel();
     super.dispose();
   }
@@ -240,13 +264,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
 
     if (isTablet) {
+      final isWideDesktop = AdaptiveBreakpoints.isWideDesktop(context);
       return KeyboardShortcutLayer(
         onFocusSearch: () => _onTabSelect(1),
         child: Scaffold(
           extendBody: false,
           body: BlocListener<PlayerBloc, PlayerState>(
             listenWhen: (prev, next) =>
-                prev.currentSong?.id != next.currentSong?.id ||
+                prev.currentSong?.playableId != next.currentSong?.playableId ||
+                prev.isPlaying != next.isPlaying ||
                 (next.playbackNotification != null &&
                     next.playbackNotification != prev.playbackNotification),
             listener: (context, state) {
@@ -263,11 +289,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   song: song,
                   isPlaying: state.isPlaying,
                 );
-              }
-              if (song != null && song.thumbnailUrl.isNotEmpty) {
-                context.read<ThemeBloc>().add(
-                  UpdateDynamicColorEvent(imageUrl: song.thumbnailUrl),
-                );
+                if (song.playableId != _lastDynamicColorSongId) {
+                  _lastDynamicColorSongId = song.playableId;
+                  if (song.thumbnailUrl.isNotEmpty) {
+                    context.read<ThemeBloc>().add(
+                      UpdateDynamicColorEvent(imageUrl: song.thumbnailUrl),
+                    );
+                  }
+                }
               }
             },
             child: Row(
@@ -275,6 +304,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 DesktopSidebar(
                   currentIndex: _currentIndex,
                   onSelect: _onTabSelect,
+                  showQueueToggle: isWideDesktop,
+                  isQueueOpen: _showDesktopQueue,
+                  onToggleQueue: () =>
+                      setState(() => _showDesktopQueue = !_showDesktopQueue),
                 ),
                 const VerticalDivider(thickness: 1, width: 1),
                 Expanded(
@@ -294,8 +327,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           }
                           return const Padding(
                             padding: EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
+                              horizontal: PrismSpacing.lg,
+                              vertical: PrismSpacing.sm,
                             ),
                             child: MiniPlayer(),
                           );
@@ -304,6 +337,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ],
                   ),
                 ),
+                if (isWideDesktop && _showDesktopQueue)
+                  BlocBuilder<PlayerBloc, PlayerState>(
+                    buildWhen: (p, c) =>
+                        p.queue != c.queue || p.queueIndex != c.queueIndex,
+                    builder: (context, state) {
+                      if (state.queue.isEmpty) return const SizedBox.shrink();
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const VerticalDivider(thickness: 1, width: 1),
+                          SizedBox(
+                            width: 300,
+                            child: _DesktopQueuePanel(state: state),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
               ],
             ),
           ),
@@ -315,7 +366,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       extendBody: false,
       body: BlocListener<PlayerBloc, PlayerState>(
         listenWhen: (prev, next) =>
-            prev.currentSong?.id != next.currentSong?.id ||
+            prev.currentSong?.playableId != next.currentSong?.playableId ||
             (next.playbackNotification != null &&
                 next.playbackNotification != prev.playbackNotification),
         listener: (context, state) {
@@ -341,10 +392,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onTap: () => _onTabSelect(3),
             ),
             BlocBuilder<PlayerBloc, PlayerState>(
+              buildWhen: (prev, curr) =>
+                  (prev.currentSong == null) != (curr.currentSong == null),
               builder: (context, state) {
                 if (state.currentSong == null) return const SizedBox.shrink();
                 return const Padding(
-                  padding: EdgeInsets.only(bottom: 6),
+                  padding: EdgeInsets.only(bottom: PrismSpacing.xs + 2),
                   child: MiniPlayer(),
                 );
               },
@@ -371,7 +424,7 @@ class _PrismNavBar extends StatelessWidget {
     (icon: Icons.search_rounded, selected: Icons.search_rounded, label: 'Search'),
     (
       icon: Icons.bar_chart_rounded,
-      selected: Icons.bar_chart_rounded,
+      selected: Icons.leaderboard_rounded,
       label: 'Charts',
     ),
     (
@@ -439,7 +492,7 @@ class _PrismNavBar extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            item.icon,
+                            isSelected ? item.selected : item.icon,
                             size: PrismIconSize.lg,
                             color: isSelected
                                 ? scheme.primary
@@ -466,6 +519,143 @@ class _PrismNavBar extends StatelessWidget {
         }),
       ),
     ),
+    );
+  }
+}
+
+class _DesktopQueuePanel extends StatelessWidget {
+  const _DesktopQueuePanel({required this.state});
+
+  final PlayerState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final spec = context.prismSpec;
+
+    return ColoredBox(
+      color: scheme.surfaceContainerLow,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              PrismSpacing.lg,
+              PrismSpacing.xl,
+              PrismSpacing.lg,
+              PrismSpacing.md,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.queue_music_rounded,
+                  size: PrismIconSize.md,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: PrismSpacing.sm),
+                Expanded(
+                  child: Text(
+                    'Up Next',
+                    style: theme.textTheme.titleMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Text(
+                  '${state.queue.length}',
+                  style: PrismText.tabular(
+                    theme.textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(
+                horizontal: PrismSpacing.sm,
+                vertical: PrismSpacing.sm,
+              ),
+              itemCount: state.queue.length,
+              itemBuilder: (context, i) {
+                final song = state.queue[i];
+                final isCurrent = i == state.queueIndex;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: PrismSpacing.xxs),
+                  child: Material(
+                    color: isCurrent ? spec.accentSoft : Colors.transparent,
+                    borderRadius: BorderRadius.circular(PrismRadius.md),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(PrismRadius.md),
+                      onTap: () {
+                        PrismHaptics.selection();
+                        context.read<PlayerBloc>().add(
+                              PlaySongEvent(
+                                song: song,
+                                queue: state.queue,
+                                queueIndex: i,
+                              ),
+                            );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: PrismSpacing.sm,
+                          vertical: PrismSpacing.sm,
+                        ),
+                        child: Row(
+                          children: [
+                            SizedBox.square(
+                              dimension: 40,
+                              child: PrismArtwork(
+                                url: song.thumbnailUrl,
+                                borderRadius: PrismRadius.xs,
+                              ),
+                            ),
+                            const SizedBox(width: PrismSpacing.md),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    song.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: isCurrent
+                                          ? scheme.primary
+                                          : scheme.onSurface,
+                                      fontWeight: isCurrent
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
+                                  ),
+                                  Text(
+                                    song.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -11,9 +11,22 @@ class AdaptiveBreakpoints {
   /// Large tablet / desktop threshold.
   static const double desktopWidth = 1024.0;
 
+  /// Wide desktop threshold where a persistent right-hand queue panel fits cleanly.
+  static const double wideDesktopWidth = 1280.0;
+
   /// Returns true if the device width meets or exceeds tablet sizing.
   static bool isTablet(BuildContext context) {
     return MediaQuery.sizeOf(context).width >= tabletWidth;
+  }
+
+  /// Returns true if the device width meets or exceeds desktop sizing.
+  static bool isDesktop(BuildContext context) {
+    return MediaQuery.sizeOf(context).width >= desktopWidth;
+  }
+
+  /// Returns true if the device width meets or exceeds wide desktop sizing.
+  static bool isWideDesktop(BuildContext context) {
+    return MediaQuery.sizeOf(context).width >= wideDesktopWidth;
   }
 
   /// Returns true if the screen is in landscape orientation.

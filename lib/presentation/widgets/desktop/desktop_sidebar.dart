@@ -13,10 +13,16 @@ class DesktopSidebar extends StatelessWidget {
     super.key,
     required this.currentIndex,
     required this.onSelect,
+    this.showQueueToggle = false,
+    this.isQueueOpen = false,
+    this.onToggleQueue,
   });
 
   final int currentIndex;
   final ValueChanged<int> onSelect;
+  final bool showQueueToggle;
+  final bool isQueueOpen;
+  final VoidCallback? onToggleQueue;
 
   static const _items = [
     (icon: Icons.home_rounded, label: 'Home'),
@@ -30,8 +36,7 @@ class DesktopSidebar extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final spec = context.prismSpec;
-    final isDesktop =
-        MediaQuery.sizeOf(context).width >= AdaptiveBreakpoints.desktopWidth;
+    final isDesktop = AdaptiveBreakpoints.isDesktop(context);
 
     if (!isDesktop) {
       return NavigationRail(
@@ -51,21 +56,60 @@ class DesktopSidebar extends StatelessWidget {
               label: Text(item.label),
             ),
         ],
+        trailing: Expanded(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: PrismSpacing.md),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (showQueueToggle)
+                    IconButton(
+                      tooltip: isQueueOpen ? 'Hide queue' : 'Show queue',
+                      onPressed: () {
+                        PrismHaptics.selection();
+                        onToggleQueue?.call();
+                      },
+                      icon: Icon(
+                        Icons.queue_music_rounded,
+                        color: isQueueOpen
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: 'Settings',
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const SettingsPage()),
+                    ),
+                    icon: Icon(
+                      Icons.settings_rounded,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       );
     }
 
-    return Container(
-      width: 236,
+    return Material(
       color: scheme.surfaceContainerLow,
-      padding: const EdgeInsets.fromLTRB(
-        PrismSpacing.md,
-        PrismSpacing.xl,
-        PrismSpacing.md,
-        PrismSpacing.lg,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      child: SizedBox(
+        width: 236,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            PrismSpacing.md,
+            PrismSpacing.xl,
+            PrismSpacing.md,
+            PrismSpacing.lg,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.sm),
             child: Row(
@@ -144,6 +188,16 @@ class DesktopSidebar extends StatelessWidget {
             ),
           ),
           const Spacer(),
+          if (showQueueToggle)
+            _SidebarTile(
+              icon: Icons.queue_music_rounded,
+              label: 'Queue',
+              selected: isQueueOpen,
+              onTap: () {
+                PrismHaptics.selection();
+                onToggleQueue?.call();
+              },
+            ),
           _SidebarTile(
             icon: Icons.settings_rounded,
             label: 'Settings',
@@ -153,6 +207,8 @@ class DesktopSidebar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }
