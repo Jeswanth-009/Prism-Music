@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.17] - 2026-12-07
+
+### Added
+
+- Wire progressListenable, pause auto-scroll on user drag, fix light-mode contrast, and add progressive blur
+
+### Changed
+
+- Split home_tab widgets, memoize DailyMixes, fix light-mode Hero contrast, and refresh on settings return
+- Stop mobile mini-player rebuilds, fix desktop media sync, add wide-screen queue rail, and polish nav chrome
+
 ## [1.1.16] - 2026-12-05
 
 ### Added
@@ -2113,3 +2124,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.14]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.14
 [1.1.15]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.15
 [1.1.16]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.16
+[1.1.17]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.17
