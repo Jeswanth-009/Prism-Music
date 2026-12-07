@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
@@ -8,7 +9,9 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../domain/entities/song.dart';
+import '../../domain/entities/user_profile.dart';
 import '../../core/di/injection.dart';
+import '../../core/utils/logger.dart';
 import '../../core/services/lastfm_service.dart';
 import '../../core/services/local_backup_service.dart';
 import '../../core/services/permission_service.dart';
@@ -58,7 +61,11 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  final LastFmService _lastFmService = LastFmService();
+  static final RegExp _kidsPinRegex = RegExp(r'^\d{4}$');
+
+  late final LastFmService _lastFmService = getIt.isRegistered<LastFmService>()
+      ? getIt<LastFmService>()
+      : LastFmService();
   final SettingsService _settingsService = SettingsService.instance;
   RecommendationService? _recommendationService;
 
@@ -73,6 +80,8 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _isCheckingUpdate = false;
   BackupSnapshotInfo? _latestBackupInfo;
   String? _cacheUsageSubtitle;
+  bool? _isBatteryOptimizationIgnored;
+  int _crashReportCount = 0;
 
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
@@ -101,7 +110,7 @@ class _SettingsPageState extends State<SettingsPage> {
     super.didChangeDependencies();
     if (!_hasInitialized) {
       _hasInitialized = true;
-      _initialize();
+      unawaited(_initialize());
     }
   }
 
@@ -114,6 +123,11 @@ class _SettingsPageState extends State<SettingsPage> {
       _sharedBackupEnabled = _settingsService.sharedBackupEnabled;
       _prefetchLookahead = _settingsService.prefetchLookahead;
       _recommendationService = getIt<RecommendationService>();
+      _crashReportCount = CrashReportingService.instance.getReports().length;
+      if (!kIsWeb && Platform.isAndroid) {
+        _isBatteryOptimizationIgnored =
+            await PermissionService.hasIgnoreBatteryOptimizations();
+      }
 
       final packageInfo = await PackageInfo.fromPlatform();
       _appVersion = '${packageInfo.version}+${packageInfo.buildNumber}';
@@ -123,7 +137,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
       if (mounted) setState(() {});
     } catch (e) {
-      if (kDebugMode) debugPrint('Initialization error: $e');
+      logError('SettingsPage initialization error', e);
       _initError = e.toString();
       _recommendationService = null;
     }
@@ -455,7 +469,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             Navigator.of(ctx).pop();
                             showPrismToast(ctx, 'Crash logs cleared');
                           }
-                          if (mounted) setState(() {});
+                          if (mounted) setState(() => _crashReportCount = 0);
                         },
                       ),
                     ],
@@ -542,6 +556,58 @@ class _SettingsPageState extends State<SettingsPage> {
     return _selectedCategory == categoryName;
   }
 
+  Future<String?> _promptParentPin(String title) async {
+    final kids = KidsModeService.instance;
+    if (kids.isLockedOut) {
+      if (mounted) {
+        showPrismToast(
+          context,
+          'Too many attempts. Try again in ${kids.remainingLockout.inSeconds}s.',
+        );
+      }
+      return null;
+    }
+    final pinController = TextEditingController();
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: TextField(
+            controller: pinController,
+            keyboardType: TextInputType.number,
+            obscureText: true,
+            maxLength: 4,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: '4-digit PIN',
+              counterText: '',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final pin = pinController.text.trim();
+                if (!_kidsPinRegex.hasMatch(pin)) {
+                  showPrismToast(ctx, 'PIN must be exactly 4 digits');
+                  return;
+                }
+                Navigator.pop(ctx, pin);
+              },
+              child: const Text('Confirm'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      pinController.dispose();
+    }
+  }
+
   Future<void> _toggleKidsMode(bool enable) async {
     final kids = KidsModeService.instance;
     if (enable) {
@@ -557,6 +623,15 @@ class _SettingsPageState extends State<SettingsPage> {
       }
     } else {
       if (kids.hasPin) {
+        if (kids.isLockedOut) {
+          if (mounted) {
+            showPrismToast(
+              context,
+              'Too many attempts. Try again in ${kids.remainingLockout.inSeconds}s.',
+            );
+          }
+          return;
+        }
         final pinController = TextEditingController();
         bool? success;
         try {
@@ -597,7 +672,14 @@ class _SettingsPageState extends State<SettingsPage> {
           setState(() {});
           if (mounted) showPrismToast(context, 'Kids Mode disabled');
         } else if (success == false) {
-          if (mounted) showPrismToast(context, 'Incorrect PIN');
+          if (mounted) {
+            showPrismToast(
+              context,
+              kids.isLockedOut
+                  ? 'Too many attempts. Try again in ${kids.remainingLockout.inSeconds}s.'
+                  : 'Incorrect PIN',
+            );
+          }
         }
       } else {
         await kids.setKidsModeEnabled(false);
@@ -609,6 +691,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _showKidsPinDialog({VoidCallback? onSuccess}) async {
     final kids = KidsModeService.instance;
+    final hasExistingPin = kids.hasPin;
+    final currentPinController = TextEditingController();
     final pinController = TextEditingController();
     final confirmController = TextEditingController();
 
@@ -616,22 +700,36 @@ class _SettingsPageState extends State<SettingsPage> {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text(kids.hasPin ? 'Change Parent PIN' : 'Set 4-Digit Parent PIN'),
+          title: Text(hasExistingPin ? 'Change Parent PIN' : 'Set 4-Digit Parent PIN'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (hasExistingPin) ...[
+                TextField(
+                  controller: currentPinController,
+                  keyboardType: TextInputType.number,
+                  obscureText: true,
+                  maxLength: 4,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Current 4-digit PIN',
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: PrismSpacing.md),
+              ],
               TextField(
                 controller: pinController,
                 keyboardType: TextInputType.number,
                 obscureText: true,
                 maxLength: 4,
-                autofocus: true,
+                autofocus: !hasExistingPin,
                 decoration: const InputDecoration(
                   labelText: 'New 4-digit PIN',
                   counterText: '',
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: PrismSpacing.md),
               TextField(
                 controller: confirmController,
                 keyboardType: TextInputType.number,
@@ -651,9 +749,14 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             FilledButton(
               onPressed: () async {
+                final currentPin = currentPinController.text.trim();
                 final pin = pinController.text.trim();
                 final confirm = confirmController.text.trim();
-                if (pin.length != 4 || int.tryParse(pin) == null) {
+                if (hasExistingPin && !_kidsPinRegex.hasMatch(currentPin)) {
+                  showPrismToast(ctx, 'Current PIN must be exactly 4 digits');
+                  return;
+                }
+                if (!_kidsPinRegex.hasMatch(pin)) {
                   showPrismToast(ctx, 'PIN must be exactly 4 digits');
                   return;
                 }
@@ -661,13 +764,25 @@ class _SettingsPageState extends State<SettingsPage> {
                   showPrismToast(ctx, 'PINs do not match');
                   return;
                 }
-                final ok = await kids.setupPinAndEnable(pin);
+                final ok = await kids.setupPinAndEnable(
+                  pin,
+                  currentPin: hasExistingPin ? currentPin : null,
+                );
                 if (ok) {
                   if (ctx.mounted) Navigator.pop(ctx);
                   onSuccess?.call();
                   if (mounted) {
                     setState(() {});
                     showPrismToast(context, 'Parent PIN set & Kids Mode active');
+                  }
+                } else {
+                  if (ctx.mounted) {
+                    showPrismToast(
+                      ctx,
+                      kids.isLockedOut
+                          ? 'Too many attempts. Try again in ${kids.remainingLockout.inSeconds}s.'
+                          : 'Current PIN is incorrect',
+                    );
                   }
                 }
               },
@@ -677,6 +792,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       );
     } finally {
+      currentPinController.dispose();
       pinController.dispose();
       confirmController.dispose();
     }
@@ -717,7 +833,18 @@ class _SettingsPageState extends State<SettingsPage> {
             value: kids.blockExplicitTracks,
             onChanged: kids.isEnabled
                 ? (enabled) async {
-                    await kids.setBlockExplicitTracks(enabled);
+                    String? enteredPin;
+                    if (!enabled && kids.hasPin) {
+                      enteredPin = await _promptParentPin(
+                        'Enter Parent PIN to disable filter',
+                      );
+                      if (enteredPin == null) return;
+                    }
+                    try {
+                      await kids.setBlockExplicitTracks(enabled, pin: enteredPin);
+                    } on StateError catch (e) {
+                      if (mounted) showPrismToast(context, e.message);
+                    }
                     if (mounted) setState(() {});
                   }
                 : null,
@@ -731,7 +858,18 @@ class _SettingsPageState extends State<SettingsPage> {
             value: kids.maskExplicitLyrics,
             onChanged: kids.isEnabled
                 ? (enabled) async {
-                    await kids.setMaskExplicitLyrics(enabled);
+                    String? enteredPin;
+                    if (!enabled && kids.hasPin) {
+                      enteredPin = await _promptParentPin(
+                        'Enter Parent PIN to disable filter',
+                      );
+                      if (enteredPin == null) return;
+                    }
+                    try {
+                      await kids.setMaskExplicitLyrics(enabled, pin: enteredPin);
+                    } on StateError catch (e) {
+                      if (mounted) showPrismToast(context, e.message);
+                    }
                     if (mounted) setState(() {});
                   }
                 : null,
@@ -762,6 +900,106 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       );
     }
+    final showAccount = _shouldShowSection('Account & Services', const [
+      'account',
+      'profile',
+      'lastfm',
+      'last.fm',
+      'scrobble',
+      'login',
+      'spotify',
+    ]);
+    final showExperience = _shouldShowSection('App Experience', const [
+      'appearance',
+      'theme',
+      'dark',
+      'light',
+      'layout',
+      'player',
+      'accent',
+      'motion',
+      'region',
+      'recommendation',
+      'look',
+      'preset',
+    ]);
+    final showAudio = _shouldShowSection('Audio & DSP', const [
+      'audio',
+      'quality',
+      'equalizer',
+      'eq',
+      'normalization',
+      'lufs',
+      'volume',
+      'fast start',
+      'prefetch',
+      'crossfade',
+      'transition',
+      'bedtime',
+      'sleep timer',
+      'incognito',
+      'language',
+      'battery',
+      'not interested',
+    ]);
+    final showStorage = _shouldShowSection('Downloads & Storage', const [
+      'downloads',
+      'storage',
+      'wifi',
+      'wi-fi',
+      'cellular',
+      'data saver',
+      'artwork',
+      'lyrics',
+      'quota',
+      'cache',
+    ]);
+    final showKids = _shouldShowSection('Kids & Safety', const [
+      'kids',
+      'safety',
+      'pin',
+      'explicit',
+      'parent',
+      'profanity',
+      'child',
+    ]);
+    final showDevices = _shouldShowSection('Connected Devices', const [
+      'connected',
+      'devices',
+      'wear os',
+      'wear',
+      'watch',
+      'companion',
+    ]);
+    final showBackup = _shouldShowSection('Backup & Privacy', const [
+      'backup',
+      'privacy',
+      'export',
+      'import',
+      'restore',
+      'crash',
+      'logs',
+      'sentry',
+      'shared backup',
+    ]);
+    final showAbout = _shouldShowSection('About', const [
+      'about',
+      'version',
+      'update',
+      'license',
+      'licenses',
+      'github',
+      'diagnostics',
+    ]);
+    final anyVisible = showAccount ||
+        showExperience ||
+        showAudio ||
+        showStorage ||
+        showKids ||
+        showDevices ||
+        showBackup ||
+        showAbout;
+
     final theme = Theme.of(context);
     return Scaffold(
       body: CustomScrollView(
@@ -779,51 +1017,64 @@ class _SettingsPageState extends State<SettingsPage> {
                       PrismSpacing.gutter,
                       PrismSpacing.xs,
                     ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(PrismRadius.lg),
-                      onTap: () => ProfileSwitcherSheet.show(context),
-                      child: PrismGlassSurface(
-                        borderRadius: BorderRadius.circular(PrismRadius.lg),
-                        padding: const EdgeInsets.all(PrismSpacing.md),
-                        child: Row(
-                          children: [
-                            CircleAvatar(
-                              backgroundColor: context.prismSpec.accentSoft,
-                              child: Icon(
-                                Icons.person_rounded,
-                                color: theme.colorScheme.primary,
-                              ),
-                            ),
-                            const SizedBox(width: PrismSpacing.md),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    UserProfileService.instance
-                                        .getActiveProfile()
-                                        .name,
+                    child: StreamBuilder<UserProfile>(
+                      stream: UserProfileService.instance.activeProfileStream,
+                      initialData: UserProfileService.instance.getActiveProfile(),
+                      builder: (context, snapshot) {
+                        final profile = snapshot.data ??
+                            UserProfileService.instance.getActiveProfile();
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(PrismRadius.lg),
+                          onTap: () async {
+                            await ProfileSwitcherSheet.show(context);
+                            _forceRebuild();
+                          },
+                          child: PrismGlassSurface(
+                            borderRadius: BorderRadius.circular(PrismRadius.lg),
+                            padding: const EdgeInsets.all(PrismSpacing.md),
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  backgroundColor:
+                                      Color(profile.avatarColorValue),
+                                  child: Text(
+                                    profile.avatarEmoji,
                                     style: theme.textTheme.titleMedium,
                                   ),
-                                  Text(
-                                    _cacheUsageSubtitle ??
-                                        'Preferences & storage studio',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: theme.colorScheme.onSurfaceVariant,
-                                    ),
+                                ),
+                                const SizedBox(width: PrismSpacing.md),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        profile.name,
+                                        style: theme.textTheme.titleMedium,
+                                      ),
+                                      Text(
+                                        _cacheUsageSubtitle ??
+                                            'Preferences & storage studio',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                          color: theme
+                                              .colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ],
                             ),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                   Padding(
@@ -844,7 +1095,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             : null,
                         filled: true,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(PrismRadius.lg),
                           borderSide: BorderSide.none,
                         ),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
@@ -874,35 +1125,51 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  if (_shouldShowSection('Account & Services', ['account', 'profile', 'lastfm', 'last.fm', 'scrobble', 'login'])) ...[
+                  if (!anyVisible)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: PrismSpacing.gutter,
+                        vertical: PrismSpacing.xxl,
+                      ),
+                      child: PrismEmptyState(
+                        icon: Icons.search_off_rounded,
+                        message: 'No settings match "$_searchQuery"',
+                        actionLabel: 'Clear search',
+                        onAction: () {
+                          _searchController.clear();
+                          setState(() => _searchQuery = '');
+                        },
+                      ),
+                    ),
+                  if (showAccount) ...[
                     _buildAccountSection(),
                     const SizedBox(height: 16),
                   ],
-                  if (_shouldShowSection('App Experience', ['appearance', 'theme', 'dark', 'light', 'layout', 'player', 'accent', 'motion', 'region', 'recommendation'])) ...[
+                  if (showExperience) ...[
                     _buildAppExperienceSection(),
                     const SizedBox(height: 16),
                   ],
-                  if (_shouldShowSection('Audio & DSP', ['audio', 'quality', 'equalizer', 'eq', 'normalization', 'lufs', 'volume', 'fast start', 'prefetch'])) ...[
+                  if (showAudio) ...[
                     _buildAudioPlaybackSection(),
                     const SizedBox(height: 16),
                   ],
-                  if (_shouldShowSection('Downloads & Storage', ['downloads', 'storage', 'wifi', 'wi-fi', 'cellular', 'data saver', 'artwork', 'lyrics', 'quota', 'cache'])) ...[
+                  if (showStorage) ...[
                     _buildDataStorageSection(),
                     const SizedBox(height: 16),
                   ],
-                  if (_shouldShowSection('Kids & Safety', ['kids', 'safety', 'pin', 'explicit', 'parent', 'profanity', 'child'])) ...[
+                  if (showKids) ...[
                     _buildKidsSafetySection(),
                     const SizedBox(height: 16),
                   ],
-                  if (_shouldShowSection('Connected Devices', ['connected', 'devices', 'wear os', 'watch', 'companion'])) ...[
+                  if (showDevices) ...[
                     _buildConnectedDevicesSection(),
                     const SizedBox(height: 16),
                   ],
-                  if (_shouldShowSection('Backup & Privacy', ['backup', 'privacy', 'export', 'import', 'restore', 'crash', 'logs'])) ...[
+                  if (showBackup) ...[
                     _buildBackupPrivacySection(),
                     const SizedBox(height: 16),
                   ],
-                  if (_shouldShowSection('About', ['about', 'version', 'update', 'license', 'github', 'diagnostics'])) ...[
+                  if (showAbout) ...[
                     _buildAboutSection(),
                     const SizedBox(height: 16),
                   ],
@@ -1267,6 +1534,7 @@ class _SettingsPageState extends State<SettingsPage> {
       icon: Icons.graphic_eq_rounded,
       children: [
         BlocBuilder<PlayerBloc, PlayerState>(
+          buildWhen: (prev, curr) => prev.audioQuality != curr.audioQuality,
           builder: (context, state) {
             final quality = state.audioQuality;
             // Keep these in sync with the AudioQuality entity bitrates —
@@ -1456,32 +1724,29 @@ class _SettingsPageState extends State<SettingsPage> {
             _forceRebuild();
           },
         ),
-        if (Platform.isAndroid)
+        if (!kIsWeb && Platform.isAndroid)
           SettingRow(
             leading: const Icon(Icons.battery_charging_full_rounded),
             title: 'Unrestricted Battery Usage',
             subtitle:
                 'Prevents Android from stopping audio playback in the background',
-            trailing: FutureBuilder<bool>(
-              future: PermissionService.hasIgnoreBatteryOptimizations(),
-              builder: (context, snapshot) {
-                final isIgnored = snapshot.data ?? false;
-                if (isIgnored) {
-                  return Icon(
+            trailing: _isBatteryOptimizationIgnored == true
+                ? Icon(
                     Icons.check_circle_rounded,
                     color: context.prismSpec.success,
-                    size: 20,
-                  );
-                }
-                return TextButton(
-                  onPressed: () async {
-                    await PermissionService.requestIgnoreBatteryOptimizations();
-                    _forceRebuild();
-                  },
-                  child: const Text('Optimize'),
-                );
-              },
-            ),
+                    size: PrismIconSize.md,
+                  )
+                : TextButton(
+                    onPressed: () async {
+                      await PermissionService.requestIgnoreBatteryOptimizations();
+                      final ignored = await PermissionService
+                          .hasIgnoreBatteryOptimizations();
+                      if (mounted) {
+                        setState(() => _isBatteryOptimizationIgnored = ignored);
+                      }
+                    },
+                    child: const Text('Optimize'),
+                  ),
           ),
       ],
     );
@@ -1765,7 +2030,7 @@ class _SettingsPageState extends State<SettingsPage> {
         SettingRow(
           leading: const Icon(Icons.article_outlined),
           title: 'Diagnostic & Crash Logs',
-          subtitle: 'View, copy or clear local crash reports (${CrashReportingService.instance.getReports().length} logged)',
+          subtitle: 'View, copy or clear local crash reports ($_crashReportCount logged)',
           trailing: const Icon(Icons.chevron_right_rounded, size: 20),
           onTap: () => _showCrashLogsSheet(context),
         ),
@@ -1794,7 +2059,9 @@ class _SettingsPageState extends State<SettingsPage> {
           subtitle: 'Prism Music $_appVersion',
           trailing: const Icon(Icons.copy_rounded, size: 16),
           onTap: () {
-            Clipboard.setData(ClipboardData(text: 'Prism Music $_appVersion'));
+            unawaited(
+              Clipboard.setData(ClipboardData(text: 'Prism Music $_appVersion')),
+            );
             showPrismToast(context, 'Version copied to clipboard');
           },
         ),
@@ -1928,16 +2195,14 @@ class _PillBadge extends StatelessWidget {
         children: [
           Icon(
             icon,
-            size: 14,
-            color: isDark ? Colors.white : theme.colorScheme.primary,
+            size: PrismIconSize.xs,
+            color: isDark ? PrismColors.onScrim : theme.colorScheme.primary,
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: PrismSpacing.xs + 2),
           Text(
             text,
-            style: TextStyle(
-              color: isDark ? Colors.white : theme.colorScheme.onSurface,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: isDark ? PrismColors.onScrim : theme.colorScheme.onSurface,
             ),
           ),
         ],
