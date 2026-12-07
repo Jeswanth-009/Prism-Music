@@ -80,9 +80,9 @@ void main() {
 const baseline = <String, int>{
   'Color(0x…)': 0,
   'Colors.* (except transparent)': 122,
-  'fontSize: <number>': 71,
-  'circular(<number>)': 130,
-  'fontWeight: FontWeight.*': 191,
+  'fontSize: <number>': 68,
+  'circular(<number>)': 126,
+  'fontWeight: FontWeight.*': 185,
   'TextStyle(': 50,
   'Icons.*_outlined / _sharp': 62,
 };
