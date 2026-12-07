@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.18] - 2026-12-07
+
+### Added
+
+- Fix negative-dB curve math, add interactive Bezier EQ graph, and fix slider/lifecycle bugs
+
+### Fixed
+
+- Use shared LastFmService, fix Kids PIN/lockout flow, eliminate per-build I/O, and add search empty state
+
+### Changed
+
+- Split 75KB settings_page into modular sections and wire reactive profile header
+
 ## [1.1.17] - 2026-12-07
 
 ### Added
@@ -2125,3 +2139,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.15]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.15
 [1.1.16]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.16
 [1.1.17]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.17
+[1.1.18]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.18
