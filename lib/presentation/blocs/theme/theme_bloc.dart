@@ -34,6 +34,7 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     on<UpdateDynamicColorEvent>(_onUpdateDynamicColor);
     on<ToggleDynamicColorEvent>(_onToggleDynamicColor);
     on<SetLayoutModeEvent>(_onSetLayoutMode);
+    on<SetLookPresetEvent>(_onSetLookPreset);
     on<ResetThemeEvent>(_onResetTheme);
   }
 
@@ -139,6 +140,18 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
   ) {
     emit(state.copyWith(layoutMode: event.mode));
     SettingsService.instance.setLayoutMode(event.mode.name);
+  }
+
+  void _onSetLookPreset(
+    SetLookPresetEvent event,
+    Emitter<ThemeState> emit,
+  ) {
+    emit(
+      state.copyWith(
+        lookPresetId: event.preset,
+        clearLookPreset: event.preset == null,
+      ),
+    );
   }
 
   void _onResetTheme(

@@ -1,6 +1,8 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter/material.dart';
 
+import '../../theme/look_preset.dart';
+
 /// Base class for all theme events
 abstract class ThemeEvent extends Equatable {
   const ThemeEvent();
@@ -46,6 +48,16 @@ class SetLayoutModeEvent extends ThemeEvent {
 
   @override
   List<Object?> get props => [mode];
+}
+
+/// Set look preset pack
+class SetLookPresetEvent extends ThemeEvent {
+  final PrismLookId? preset;
+
+  const SetLookPresetEvent(this.preset);
+
+  @override
+  List<Object?> get props => [preset];
 }
 
 /// Reset theme to default

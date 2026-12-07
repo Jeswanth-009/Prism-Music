@@ -79,11 +79,11 @@ void main() {
 /// Allowed usage counts per metric. Only ever lower these.
 const baseline = <String, int>{
   'Color(0x…)': 0,
-  'Colors.* (except transparent)': 124,
-  'fontSize: <number>': 77,
-  'circular(<number>)': 135,
-  'fontWeight: FontWeight.*': 194,
-  'TextStyle(': 58,
+  'Colors.* (except transparent)': 122,
+  'fontSize: <number>': 71,
+  'circular(<number>)': 130,
+  'fontWeight: FontWeight.*': 191,
+  'TextStyle(': 50,
   'Icons.*_outlined / _sharp': 62,
 };
 

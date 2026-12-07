@@ -495,6 +495,7 @@ class ThemeState extends Equatable {
     LayoutMode? layoutMode,
     bool? isExtractingColor,
     PrismLookId? lookPresetId,
+    bool clearLookPreset = false,
   }) {
     return ThemeState(
       themeMode: themeMode ?? this.themeMode,
@@ -504,7 +505,8 @@ class ThemeState extends Equatable {
       defaultPrimaryColor: defaultPrimaryColor ?? this.defaultPrimaryColor,
       layoutMode: layoutMode ?? this.layoutMode,
       isExtractingColor: isExtractingColor ?? this.isExtractingColor,
-      lookPresetId: lookPresetId ?? this.lookPresetId,
+      lookPresetId:
+          clearLookPreset ? null : (lookPresetId ?? this.lookPresetId),
     );
   }
 
