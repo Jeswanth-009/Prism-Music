@@ -96,11 +96,19 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
         request.headers['range'] = 'bytes=$start-';
       }
       if (headers != null && headers.isNotEmpty) {
-        final sameHost = currentUri.host == initialUri.host;
+        final sameHost =
+            currentUri.host.toLowerCase() == initialUri.host.toLowerCase() &&
+                currentUri.scheme == initialUri.scheme &&
+                currentUri.port == initialUri.port;
         headers.forEach((key, value) {
           final lower = key.toLowerCase();
           if (lower == 'range' || lower == 'connection' || lower == 'host') return;
-          if (!sameHost && (lower == 'authorization' || lower == 'cookie')) return;
+          if (!sameHost &&
+              lower != 'user-agent' &&
+              lower != 'accept' &&
+              lower != 'accept-language') {
+            return;
+          }
           request.headers[key] = value;
         });
       }
@@ -124,7 +132,10 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
 
       if (!isRedirect) break;
 
-      await response.stream.drain<void>().catchError((_) {});
+      await response.stream
+          .drain<void>()
+          .timeout(const Duration(seconds: 3), onTimeout: () {})
+          .catchError((_) {});
       final location = response.headers['location'];
       if (location == null || location.isEmpty || hop == maxRedirects) {
         closeClient();
@@ -150,6 +161,18 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
 
     int resolvedSourceLength = totalBytes;
     final contentRange = response.headers['content-range'];
+    if (response.statusCode == 206 && contentRange != null) {
+      final rangeMatch = RegExp(r'bytes\s+(\d+)-(\d+)/').firstMatch(contentRange);
+      if (rangeMatch != null) {
+        final rangeStart = int.tryParse(rangeMatch.group(1)!);
+        if (rangeStart != null && rangeStart != start) {
+          closeClient();
+          throw Exception(
+            'Upstream Content-Range start $rangeStart != requested start $start',
+          );
+        }
+      }
+    }
     if (resolvedSourceLength <= 0 && contentRange != null) {
       resolvedSourceLength = parseTotalBytesFromContentRange(contentRange) ?? 0;
     }
@@ -197,19 +220,37 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
       late final StreamController<List<int>> controller;
       StreamSubscription<List<int>>? subscription;
       Timer? idleTimer;
+      void resetChunkWatchdog() {
+        idleTimer?.cancel();
+        idleTimer = Timer(const Duration(seconds: 15), () {
+          closeClient();
+          if (!controller.isClosed) {
+            controller.addError(
+              TimeoutException('Stream stalled waiting for next audio chunk'),
+            );
+            unawaited(controller.close());
+          }
+        });
+      }
       controller = StreamController<List<int>>(
         onListen: () {
-          idleTimer?.cancel();
-          idleTimer = null;
+          resetChunkWatchdog();
           subscription = response.stream.listen(
-            controller.add,
+            (chunk) {
+              resetChunkWatchdog();
+              controller.add(chunk);
+            },
             onError: (Object error, StackTrace stack) {
+              idleTimer?.cancel();
+              idleTimer = null;
               closeClient();
               if (!controller.isClosed) {
                 controller.addError(error, stack);
               }
             },
             onDone: () {
+              idleTimer?.cancel();
+              idleTimer = null;
               closeClient();
               if (!controller.isClosed) {
                 controller.close();
@@ -218,8 +259,15 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
             cancelOnError: false,
           );
         },
-        onPause: () => subscription?.pause(),
-        onResume: () => subscription?.resume(),
+        onPause: () {
+          idleTimer?.cancel();
+          idleTimer = null;
+          subscription?.pause();
+        },
+        onResume: () {
+          resetChunkWatchdog();
+          subscription?.resume();
+        },
         onCancel: () async {
           idleTimer?.cancel();
           idleTimer = null;
@@ -227,12 +275,7 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
           closeClient();
         },
       );
-      idleTimer = Timer(const Duration(seconds: 10), () {
-        closeClient();
-        if (!controller.isClosed) {
-          unawaited(controller.close());
-        }
-      });
+      resetChunkWatchdog();
       byteStream = controller.stream;
     }
 

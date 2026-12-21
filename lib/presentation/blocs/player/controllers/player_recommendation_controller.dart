@@ -102,10 +102,12 @@ class PlayerRecommendationController {
 
     _isFetching = true;
     try {
-      final recommendations = await recommendationService.getRecommendations(
-        currentSong: seedSong,
-        limit: recommendationBatchSize,
-      );
+      final recommendations = await recommendationService
+          .getRecommendations(
+            currentSong: seedSong,
+            limit: recommendationBatchSize,
+          )
+          .timeout(const Duration(seconds: 15));
 
       if (isClosed() || requestGen != _generation) return;
 
@@ -115,9 +117,11 @@ class PlayerRecommendationController {
       }
 
       log?.call('RecommendationService returned 0, trying repository fallback');
-      final fallback = await _musicRepository.getRecommendations(
-        limit: recommendationBatchSize,
-      );
+      final fallback = await _musicRepository
+          .getRecommendations(
+            limit: recommendationBatchSize,
+          )
+          .timeout(const Duration(seconds: 15));
 
       if (isClosed() || requestGen != _generation) return;
 

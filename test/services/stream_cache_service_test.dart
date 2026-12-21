@@ -120,11 +120,13 @@ void main() {
       expect(cache.getCached('v_new'), isNotNull);
     });
 
-    test('getCached matches quality-agnostic fallback like isCached', () {
+    test('getCached and isCached enforce strict quality isolation', () {
       cache.cache('v_any', streamInfo('https://stream.example.com/any'));
 
-      expect(cache.isCached('v_any', AudioQuality.high), isTrue);
-      expect(cache.getCached('v_any', AudioQuality.high)?.url, 'https://stream.example.com/any');
+      expect(cache.isCached('v_any'), isTrue);
+      expect(cache.getCached('v_any')?.url, 'https://stream.example.com/any');
+      expect(cache.isCached('v_any', AudioQuality.high), isFalse);
+      expect(cache.getCached('v_any', AudioQuality.high), isNull);
     });
   });
 }

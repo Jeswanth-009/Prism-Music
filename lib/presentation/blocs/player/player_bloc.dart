@@ -944,8 +944,8 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
           emit,
           failedSong: songToPlay,
           error: playbackError,
-          queue: event.queue ?? state.queue,
-          queueIndex: event.queueIndex ?? state.queueIndex,
+          queue: initialQueue,
+          queueIndex: initialQueueIndex,
           isOffline: resolvedSource.isOffline,
           stackTrace: stackTrace,
           generation: generation,
@@ -957,8 +957,8 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
         emit,
         failedSong: songToPlay,
         error: e,
-        queue: event.queue ?? state.queue,
-        queueIndex: event.queueIndex ?? state.queueIndex,
+        queue: initialQueue,
+        queueIndex: initialQueueIndex,
         isOffline: false,
         stackTrace: stackTrace,
         generation: generation,
@@ -982,6 +982,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
           song: state.currentSong!,
           queue: state.queue,
           queueIndex: state.queueIndex,
+          initialPosition: state.position,
           userInitiated: true,
         ),
       );
@@ -996,6 +997,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
           song: state.currentSong!,
           queue: state.queue,
           queueIndex: state.queueIndex,
+          initialPosition: state.position,
           userInitiated: true,
         ),
       );
@@ -1681,6 +1683,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
             song: state.currentSong!,
             queue: state.queue,
             queueIndex: state.queueIndex,
+            userInitiated: false,
           ),
         );
         return;
@@ -1706,6 +1709,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
           song: state.queue.first,
           queue: state.queue,
           queueIndex: 0,
+          userInitiated: false,
         ),
       );
     } else {

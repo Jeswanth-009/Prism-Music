@@ -123,12 +123,12 @@ class PlayerRecoveryController {
     required bool isOffline,
     required bool isStale,
   }) {
-    _reliability.registerFailure(failedSong.playableId);
-    _mediaResolver.invalidate(failedSong.playableId);
-
     if (isStale) {
       return const RecoveryStaleIgnored();
     }
+
+    _reliability.registerFailure(failedSong.playableId);
+    _mediaResolver.invalidate(failedSong.playableId);
 
     final songId = failedSong.playableId;
     final failedProvenance = (currentSongPlayableId == songId)

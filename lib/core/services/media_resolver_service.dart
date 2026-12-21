@@ -44,6 +44,7 @@ class _PreResolvedEntry {
     if (DateTime.now().difference(resolvedAt) > maxAge) return true;
     // Local files never go stale over time.
     if (source.isOffline) return false;
+    if (source.streamInfo?.isExpired == true) return true;
     return StreamCacheService.isUrlExpired(source.uri);
   }
 }
@@ -51,13 +52,14 @@ class _PreResolvedEntry {
 /// Central resolver that keeps PlayerBloc backend-agnostic.
 class MediaResolverService {
   static const int maxPreResolved = 25;
-  static const int maxInvalidationGenEntries = 200;
 
   final StreamLoaderService _streamLoader;
   final DownloadService _downloadService;
   final LinkedHashMap<String, _PreResolvedEntry> _preResolved = LinkedHashMap();
   final Map<String, Future<ResolvedMediaSource>> _inflightPreResolve = {};
-  final LinkedHashMap<String, int> _invalidationGen = LinkedHashMap();
+  // Monotonic global generation prevents LRU reset back to 0 (cache poisoning).
+  int _globalGen = 1;
+  final Map<String, int> _invalidationGen = {};
 
   void _log(String message) {
     logDebug(message);
@@ -70,6 +72,8 @@ class MediaResolverService {
     final prefix = '${songId}_';
     _preResolved.removeWhere((k, _) => k == songId || k.startsWith(prefix));
   }
+
+  int _genFor(String songId) => _invalidationGen[songId] ?? 0;
 
   MediaResolverService({
     required StreamLoaderService streamLoader,
@@ -101,6 +105,11 @@ class MediaResolverService {
       }
     }
 
+    // Enforce offline policy BEFORE accepting any remote direct stream URL.
+    if (OfflineModeService.instance.isOffline) {
+      throw const SocketException('App is in offline mode and track is not downloaded');
+    }
+
     // Source-aware branch: if provider already supplied a direct stream URL,
     // use it directly and avoid unnecessary resolver round trips.
     if (_hasDirectStream(song) && preferredResolverName == null) {
@@ -112,19 +121,22 @@ class MediaResolverService {
       );
     }
 
-    if (OfflineModeService.instance.isOffline) {
-      throw const SocketException('App is in offline mode and track is not downloaded');
-    }
-
     final key = _cacheKey(songId, preferredQuality);
     if (preferredResolverName == null) {
       final inflight = _inflightPreResolve[key];
       if (inflight != null) {
-        final genBefore = _invalidationGen[songId] ?? 0;
-        final coalesced = await inflight;
-        if ((_invalidationGen[songId] ?? 0) == genBefore &&
-            (coalesced.isOffline || !StreamCacheService.isUrlExpired(coalesced.uri))) {
-          return coalesced;
+        final genBefore = _genFor(songId);
+        try {
+          final coalesced = await inflight;
+          if (_genFor(songId) == genBefore &&
+              (coalesced.isOffline ||
+                  (coalesced.streamInfo?.isExpired != true &&
+                      !StreamCacheService.isUrlExpired(coalesced.uri)))) {
+            return coalesced;
+          }
+        } catch (_) {
+          // Never let a failed speculative pre-resolve poison active playback.
+          _log('MediaResolver: Speculative pre-resolve failed for $songId; resolving fresh');
         }
       }
     }
@@ -226,15 +238,11 @@ class MediaResolverService {
   }
 
   void invalidate(String songId) {
-    final nextGen = (_invalidationGen[songId] ?? 0) + 1;
-    _invalidationGen.remove(songId);
-    while (_invalidationGen.length >= maxInvalidationGenEntries &&
-        _invalidationGen.isNotEmpty) {
-      _invalidationGen.remove(_invalidationGen.keys.first);
-    }
-    _invalidationGen[songId] = nextGen;
+    _invalidationGen[songId] = ++_globalGen;
 
     _removePreResolvedForSong(songId);
+    final prefix = '${songId}_';
+    _inflightPreResolve.removeWhere((k, _) => k == songId || k.startsWith(prefix));
     _streamLoader.invalidateCache(songId);
     YouTubeAudioSource.invalidate(songId);
   }
@@ -266,8 +274,8 @@ class MediaResolverService {
         song.source == MusicSource.youtube ||
         song.source == MusicSource.youtubeMusic;
     final isYouTubeHost =
-        host.contains('youtube.com') || host.contains('youtu.be');
-    final isGoogleVideoHost = host.contains('googlevideo.com');
+        isHostOrSubdomain(host, 'youtube.com') || isHostOrSubdomain(host, 'youtu.be');
+    final isGoogleVideoHost = isHostOrSubdomain(host, 'googlevideo.com');
 
     // For YouTube-family sources, only accept links that look like audio streams.
     if (isYouTubeSource || isYouTubeHost || isGoogleVideoHost) {
@@ -281,6 +289,14 @@ class MediaResolverService {
         '249',
         '250',
         '251',
+        '256',
+        '258',
+        '325',
+        '327',
+        '328',
+        '599',
+        '600',
+        '774',
       };
 
       final hasAudioMime =

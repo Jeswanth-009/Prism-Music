@@ -1,5 +1,6 @@
 import '../../domain/entities/song.dart';
 import '../../domain/entities/stream_info.dart';
+import '../utils/link_validation.dart';
 
 /// Result of evaluating whether a candidate audio stream is the exact same recording.
 class VerificationResult {
@@ -61,22 +62,26 @@ class VerifiedRecordingVerifier {
       }
     }
 
-    // 2. Format & audio validity
+    // 2. Format & audio validity + SSRF safety
     final container = candidateStream.container.toLowerCase();
     final codec = candidateStream.codec.toLowerCase();
-    final hasValidCodec = candidateStream.isAudioOnly ||
-        ['m4a', 'mp4', 'webm', 'opus', 'mp3', 'aac', 'ogg']
+    final hasValidContainerOrCodec =
+        ['m4a', 'mp4', 'webm', 'opus', 'mp3', 'aac', 'ogg', 'flac', 'wav']
             .contains(container) ||
         codec.contains('mp4a') ||
         codec.contains('opus') ||
-        codec.contains('aac');
+        codec.contains('aac') ||
+        codec.contains('flac') ||
+        codec.contains('mp3');
 
-    if (!hasValidCodec || candidateStream.url.isEmpty) {
+    if (!hasValidContainerOrCodec ||
+        candidateStream.url.isEmpty ||
+        !isSafePublicHttpsUrl(candidateStream.url)) {
       return VerificationResult(
         isVerified: false,
         confidence: 0.0,
         durationDeltaSeconds: durationDelta,
-        reason: 'Stream URL is empty or unplayable audio container',
+        reason: 'Stream URL is unsafe/empty or unplayable audio container',
       );
     }
 
@@ -116,7 +121,7 @@ class VerifiedRecordingVerifier {
   static Set<String> _tokenize(String str) {
     return str
         .toLowerCase()
-        .replaceAll(RegExp(r'[^\w\s]'), ' ')
+        .replaceAll(RegExp(r'[^\p{L}\p{N}\p{M}\s]', unicode: true), ' ')
         .split(RegExp(r'\s+'))
         .where((t) => t.length > 1 && !_stopWords.contains(t))
         .toSet();
@@ -139,7 +144,5 @@ class VerifiedRecordingVerifier {
     'lyrics',
     'hd',
     '4k',
-    'remix',
-    'version',
   };
 }

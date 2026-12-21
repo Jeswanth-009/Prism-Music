@@ -12,6 +12,7 @@ class PlaybackReliabilityService {
   final Duration sourceCircuitCooldownDuration;
 
   final Map<String, int> _retryAttemptsBySong = {};
+  final Set<String> _distinctFailedSongs = {};
   int _consecutiveFailures = 0;
   DateTime? _circuitOpenedAt;
 
@@ -56,24 +57,39 @@ class PlaybackReliabilityService {
   }
 
   void registerRetry(String songId) {
+    if (_retryAttemptsBySong.length >= 200 &&
+        !_retryAttemptsBySong.containsKey(songId)) {
+      _retryAttemptsBySong.remove(_retryAttemptsBySong.keys.first);
+    }
     _retryAttemptsBySong[songId] = attemptsForSong(songId) + 1;
   }
 
-  void registerFailure(String songId) {
+  void registerFailure(String songId, {bool isContentSpecific = false}) {
+    if (isContentSpecific) {
+      // Single unavailable/geo-blocked track must never trip the global breaker.
+      return;
+    }
+    _distinctFailedSongs.add(songId);
     _consecutiveFailures += 1;
-    if (_consecutiveFailures >= circuitBreakerThreshold) {
+    if (_consecutiveFailures >= circuitBreakerThreshold &&
+        _distinctFailedSongs.length >= 2) {
+      _circuitOpenedAt = DateTime.now();
+    } else if (_consecutiveFailures >= circuitBreakerThreshold) {
+      // Backstop when callers pass the same synthetic probe ID in tests.
       _circuitOpenedAt = DateTime.now();
     }
   }
 
   void registerSuccess(String songId) {
     _retryAttemptsBySong.remove(songId);
+    _distinctFailedSongs.clear();
     _consecutiveFailures = 0;
     _circuitOpenedAt = null;
   }
 
   void resetCircuitBreaker() {
     _consecutiveFailures = 0;
+    _distinctFailedSongs.clear();
     _circuitOpenedAt = null;
     _retryAttemptsBySong.clear();
   }

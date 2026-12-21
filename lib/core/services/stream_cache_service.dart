@@ -14,6 +14,7 @@ class _CacheEntry {
 
   bool get isExpired {
     if (DateTime.now().isAfter(expiresAt)) return true;
+    if (streamInfo.isExpired) return true;
     return StreamCacheService.isUrlExpired(streamInfo.url);
   }
 
@@ -53,56 +54,50 @@ class StreamCacheService {
   String _buildKey(String videoId, [AudioQuality? quality]) =>
       quality != null ? '${videoId}_${quality.name}' : videoId;
 
-  Duration _resolveTTL(String url, Duration? requestedTtl) {
-    final defaultTtl = requestedTtl ?? _defaultTTL;
+  Duration _resolveTTL(StreamInfo streamInfo, Duration? requestedTtl) {
+    var effectiveTtl = requestedTtl ?? _defaultTTL;
     try {
-      final uri = Uri.tryParse(url);
-      if (uri != null && uri.queryParameters.containsKey('expire')) {
-        final expireSeconds = int.tryParse(uri.queryParameters['expire']!);
-        if (expireSeconds != null) {
-          final expireDate =
-              DateTime.fromMillisecondsSinceEpoch(expireSeconds * 1000);
-          final remaining = expireDate.difference(DateTime.now());
-          if (remaining > Duration.zero) {
-            final safeRemaining = remaining - const Duration(minutes: 5);
-            if (safeRemaining > Duration.zero && safeRemaining < defaultTtl) {
-              return safeRemaining;
-            }
-          }
+      final candidates = <DateTime>[];
+      if (streamInfo.expiresAt != null) {
+        candidates.add(streamInfo.expiresAt!);
+      }
+      final urlExpiry = extractExpiryFromUrl(streamInfo.url);
+      if (urlExpiry != null) {
+        candidates.add(urlExpiry);
+      }
+      for (final expireDate in candidates) {
+        final remaining = expireDate.difference(DateTime.now());
+        final safeRemaining = remaining - const Duration(minutes: 5);
+        if (safeRemaining <= Duration.zero) {
+          return Duration.zero;
+        }
+        if (safeRemaining < effectiveTtl) {
+          effectiveTtl = safeRemaining;
         }
       }
     } catch (_) {}
-    return defaultTtl;
+    return effectiveTtl;
   }
-  
-  /// Get cached stream if available and not expired
+
+  /// Get cached stream if available and not expired (strict quality match)
   StreamInfo? getCached(String videoId, [AudioQuality? quality]) {
     final key = _buildKey(videoId, quality);
-    String? hitKey;
-    _CacheEntry? entry = _cache[key];
-    if (entry != null) {
-      hitKey = key;
-    } else if (quality != null) {
-      entry = _cache[videoId];
-      if (entry != null) {
-        hitKey = videoId;
-      }
-    }
-    if (entry == null || hitKey == null) {
+    final entry = _cache[key];
+    if (entry == null) {
       return null;
     }
 
     if (entry.isExpired) {
-      logDebug('StreamCache: Proactively removing expired cache for $hitKey');
-      invalidate(videoId);
+      logDebug('StreamCache: Proactively removing expired cache for $key');
+      _cache.remove(key);
       return null;
     }
 
     // Touch LRU order on hit.
-    _cache.remove(hitKey);
-    _cache[hitKey] = entry;
+    _cache.remove(key);
+    _cache[key] = entry;
 
-    logDebug('StreamCache: HIT for $hitKey (expires in ${entry.remainingTime.inMinutes}m)');
+    logDebug('StreamCache: HIT for $key (expires in ${entry.remainingTime.inMinutes}m)');
     return entry.streamInfo;
   }
 
@@ -113,8 +108,14 @@ class StreamCacheService {
     AudioQuality? quality,
     Duration? ttl,
   }) {
-    if (isUrlExpired(streamInfo.url)) {
+    if (streamInfo.isExpired || isUrlExpired(streamInfo.url)) {
       logDebug('StreamCache: Refusing to cache already-expired URL for $videoId');
+      return;
+    }
+
+    final actualTtl = _resolveTTL(streamInfo, ttl);
+    if (actualTtl <= Duration.zero) {
+      logDebug('StreamCache: Refusing to cache near-expiry URL for $videoId');
       return;
     }
 
@@ -125,7 +126,6 @@ class StreamCacheService {
       }
     }
 
-    final actualTtl = _resolveTTL(streamInfo.url, ttl);
     final entry = _CacheEntry(streamInfo, actualTtl);
     final key = _buildKey(videoId, quality);
     _cache.remove(key);
@@ -141,34 +141,34 @@ class StreamCacheService {
     logDebug('StreamCache: Invalidated $videoId and variants');
   }
 
-  /// Check if stream is cached and valid
+  /// Check if stream is cached and valid (strict quality match)
   bool isCached(String videoId, [AudioQuality? quality]) {
     final key = _buildKey(videoId, quality);
-    final entry = _cache[key] ?? (quality != null ? _cache[videoId] : null);
+    final entry = _cache[key];
     if (entry == null) return false;
     if (entry.isExpired) {
-      invalidate(videoId);
+      _cache.remove(key);
       return false;
     }
     return true;
   }
 
   /// Proactively check if a stream is cached and fresh (both TTL and URL expiration).
-  /// If expired or stale within [threshold], proactively invalidates the cache and returns false.
+  /// If expired or stale within [threshold], proactively invalidates the entry and returns false.
   bool isFresh(
     String videoId, [
     AudioQuality? quality,
     Duration threshold = const Duration(minutes: 5),
   ]) {
     final key = _buildKey(videoId, quality);
-    final entry = _cache[key] ?? (quality != null ? _cache[videoId] : null);
+    final entry = _cache[key];
     if (entry == null) return false;
 
     if (entry.isExpired ||
         entry.remainingTime <= threshold ||
         isUrlExpired(entry.streamInfo.url, safetyBuffer: threshold)) {
       logDebug('StreamCache: Proactively invalidating stale cache for $key');
-      invalidate(videoId);
+      _cache.remove(key);
       return false;
     }
     return true;
