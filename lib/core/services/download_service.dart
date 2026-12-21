@@ -14,6 +14,7 @@ import 'stream_loader_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import '../utils/link_validation.dart';
 import '../utils/logger.dart';
 import '../utils/path_safety.dart';
 import '../utils/formatters.dart';
@@ -694,20 +695,40 @@ class DownloadService {
         throw Exception('Downloaded content is not a valid audio file (content-type: $contentType)');
       }
 
-      // Compute SHA-256 checksum of the validated file
-      final fileBytes = await tempFile.readAsBytes();
-      final calculatedChecksum = sha256.convert(fileBytes).toString();
+      // Compute SHA-256 checksum via streaming (never load full audio file into RAM)
+      final calculatedChecksum =
+          (await sha256.bind(tempFile.openRead()).first).toString();
 
-      // Atomically promote validated temp file to target path
+      // Atomically promote validated temp file while preserving previous valid file on failure
       final targetFile = File(filePath);
-      if (await targetFile.exists()) {
-        await targetFile.delete();
+      final backupFile = File('$filePath.bak');
+      if (await backupFile.exists()) {
+        try {
+          await backupFile.delete();
+        } catch (_) {}
       }
-      await tempFile.rename(filePath);
+      var hadExisting = false;
+      if (await targetFile.exists()) {
+        await targetFile.rename(backupFile.path);
+        hadExisting = true;
+      }
+      try {
+        await tempFile.rename(filePath);
+        if (hadExisting && await backupFile.exists()) {
+          await backupFile.delete();
+        }
+      } catch (renameError) {
+        if (hadExisting && await backupFile.exists()) {
+          await backupFile.rename(filePath);
+        }
+        rethrow;
+      }
 
       // 1. Download and persist high-resolution offline artwork alongside audio
       String? localArtworkPath;
-      if (song.thumbnailUrl.isNotEmpty && isAcceptableStreamUrl(song.thumbnailUrl)) {
+      if (_settingsService.offlineArtworkPersistence &&
+          song.thumbnailUrl.isNotEmpty &&
+          isSafePublicHttpsUrl(song.thumbnailUrl)) {
         try {
           final downloadDir = await _getDownloadDirectory();
           final artworkName =
@@ -716,7 +737,10 @@ class DownloadService {
           await _dio.download(
             song.thumbnailUrl,
             artworkFile.path,
-            options: Options(receiveTimeout: const Duration(seconds: 15)),
+            options: Options(
+              receiveTimeout: const Duration(seconds: 15),
+              followRedirects: false,
+            ),
           );
           if (await artworkFile.exists() && await artworkFile.length() > 512) {
             localArtworkPath = artworkFile.path;
@@ -728,19 +752,21 @@ class DownloadService {
 
       // 2. Fetch and persist offline word/synced lyrics alongside audio
       String? localLyricsPath;
-      try {
-        final lyrics = await _fetchOfflineLyrics(song);
-        if (lyrics != null && lyrics.trim().isNotEmpty) {
-          final downloadDir = await _getDownloadDirectory();
-          final lyricsName =
-              '${sanitizePathComponent(song.playableId, maxLength: 64)}_lyrics.lrc';
-          final lyricsFile = File('${downloadDir.path}/$lyricsName');
-          await lyricsFile.writeAsString(lyrics, flush: true);
-          localLyricsPath = lyricsFile.path;
-          logDebug('Offline lyrics saved to $localLyricsPath');
+      if (_settingsService.offlineLyricsPersistence) {
+        try {
+          final lyrics = await _fetchOfflineLyrics(song);
+          if (lyrics != null && lyrics.trim().isNotEmpty) {
+            final downloadDir = await _getDownloadDirectory();
+            final lyricsName =
+                '${sanitizePathComponent(song.playableId, maxLength: 64)}_lyrics.lrc';
+            final lyricsFile = File('${downloadDir.path}/$lyricsName');
+            await lyricsFile.writeAsString(lyrics, flush: true);
+            localLyricsPath = lyricsFile.path;
+            logDebug('Offline lyrics saved to $localLyricsPath');
+          }
+        } catch (e) {
+          logDebug('Offline lyrics caching skipped or failed: $e');
         }
-      } catch (e) {
-        logDebug('Offline lyrics caching skipped or failed: $e');
       }
 
       // Save enriched metadata to Hive
@@ -969,8 +995,8 @@ class DownloadService {
 
       final expectedChecksum = info['checksum'] as String?;
       if (expectedChecksum != null && expectedChecksum.isNotEmpty) {
-        final bytes = await file.readAsBytes();
-        final actualChecksum = sha256.convert(bytes).toString();
+        final actualChecksum =
+            (await sha256.bind(file.openRead()).first).toString();
         if (actualChecksum != expectedChecksum) {
           logError('Integrity check failed: checksum mismatch (expected $expectedChecksum, got $actualChecksum)');
           return false;
