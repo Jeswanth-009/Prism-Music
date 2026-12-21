@@ -30,7 +30,7 @@ class GenreDetailPage extends StatelessWidget {
                   title: Text(
                     genre.name,
                     style: theme.textTheme.titleLarge?.copyWith(
-                      color: PrismColors.onScrim,
+                      color: theme.colorScheme.onSurface,
                     ),
                   ),
                   background: Stack(
@@ -120,10 +120,12 @@ class GenreDetailPage extends StatelessWidget {
               if (genre.playlists.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
-                  child: PrismErrorState(
+                  child: PrismEmptyState(
+                    icon: Icons.queue_music_rounded,
                     title: 'No playlists available',
                     message: 'No curated playlists found for ${genre.name}.',
-                    onRetry: () => Navigator.maybePop(context),
+                    actionLabel: 'Go back',
+                    onAction: () => Navigator.maybePop(context),
                   ),
                 )
               else

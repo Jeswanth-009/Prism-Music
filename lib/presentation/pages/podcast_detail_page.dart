@@ -339,12 +339,6 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                 ),
             ],
           ),
-          const Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: MiniPlayer(),
-          ),
         ],
       ),
     );

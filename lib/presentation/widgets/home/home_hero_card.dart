@@ -190,10 +190,10 @@ class _HeroIconButton extends StatelessWidget {
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onPressed,
-          child: const SizedBox.square(
-            dimension: 44,
+          child: SizedBox.square(
+            dimension: 48,
             child: Icon(
-              Icons.shuffle_rounded,
+              icon,
               color: PrismColors.onScrim,
               size: PrismIconSize.md,
             ),

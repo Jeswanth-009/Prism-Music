@@ -35,9 +35,20 @@ class _LastFmLoginDialogState extends State<LastFmLoginDialog> {
     }
 
     setState(() => _isLoading = true);
-    await widget.onLogin(
-        _usernameController.text, _passwordController.text);
-    if (mounted) setState(() => _isLoading = false);
+    try {
+      await widget.onLogin(
+        _usernameController.text.trim(),
+        _passwordController.text,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Login failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   @override

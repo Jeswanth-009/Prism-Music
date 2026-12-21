@@ -98,7 +98,7 @@ class DailyMixPage extends StatelessWidget {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${mix.songs.length} songs',
+                                '${mix.songs.length} ${mix.songs.length == 1 ? 'song' : 'songs'}',
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),
@@ -123,9 +123,8 @@ class DailyMixPage extends StatelessWidget {
                           child: FilledButton.icon(
                             style: FilledButton.styleFrom(
                               backgroundColor: mix.primaryAccent,
-                              foregroundColor:
-                                  PrismColors.onColor(
-                                Theme.of(context).colorScheme.primary,
+                              foregroundColor: PrismColors.onColor(
+                                mix.primaryAccent,
                               ),
                             ),
                             onPressed: mix.songs.isEmpty ? null : () => _play(context, 0),

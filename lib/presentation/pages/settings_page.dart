@@ -121,7 +121,9 @@ class _SettingsPageState extends State<SettingsPage> {
       _initError = e.toString();
       _recommendationService = null;
     }
-    if (mounted) setState(() => _isInitialized = true);
+    if (mounted) {
+      setState(() => _isInitialized = _initError == null);
+    }
   }
 
   Future<void> _refreshStorageInfo() async {

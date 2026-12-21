@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../theme/prism_theme.dart';
@@ -48,22 +51,68 @@ class PrismArtwork extends StatelessWidget {
       child: fallback,
     );
 
-    final Widget image = url.isEmpty
-        ? fallbackWidget
-        : CachedNetworkImage(
-            imageUrl: url,
-            fit: fit,
-            width: width,
-            height: height,
-            placeholder: (_, __) => fallbackWidget,
-            errorWidget: (_, __, ___) => fallbackWidget,
-          );
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cacheW = (width != null && width!.isFinite && width! > 0)
+        ? (width! * dpr).round()
+        : null;
+    final cacheH = (height != null && height!.isFinite && height! > 0)
+        ? (height! * dpr).round()
+        : null;
+
+    final Widget image;
+    if (url.isEmpty) {
+      image = fallbackWidget;
+    } else if (_isLocalArtwork(url)) {
+      final file = _resolveLocalFile(url);
+      image = file == null
+          ? fallbackWidget
+          : Image.file(
+              file,
+              fit: fit,
+              width: width,
+              height: height,
+              cacheWidth: cacheW,
+              cacheHeight: cacheH,
+              errorBuilder: (_, __, ___) => fallbackWidget,
+            );
+    } else {
+      image = CachedNetworkImage(
+        imageUrl: url,
+        fit: fit,
+        width: width,
+        height: height,
+        memCacheWidth: cacheW,
+        memCacheHeight: cacheH,
+        placeholder: (_, __) => fallbackWidget,
+        errorWidget: (_, __, ___) => fallbackWidget,
+      );
+    }
 
     if (isCircular) {
       return ClipOval(child: image);
     }
     if (borderRadius == null) return image;
     return ClipRRect(borderRadius: BorderRadius.circular(radius), child: image);
+  }
+
+  static bool _isLocalArtwork(String raw) {
+    if (kIsWeb) return false;
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('file://')) return true;
+    return trimmed.startsWith('/') ||
+        RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed);
+  }
+
+  static File? _resolveLocalFile(String raw) {
+    try {
+      final trimmed = raw.trim();
+      if (trimmed.startsWith('file://')) {
+        return File.fromUri(Uri.parse(trimmed));
+      }
+      return File(trimmed);
+    } catch (_) {
+      return null;
+    }
   }
 }
 
@@ -113,6 +162,26 @@ class _ArtworkFallback extends StatelessWidget {
       ),
     );
   }
+
+  static bool _isLocalArtwork(String raw) {
+    if (kIsWeb) return false;
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('file://')) return true;
+    return trimmed.startsWith('/') ||
+        RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed);
+  }
+
+  static File? _resolveLocalFile(String raw) {
+    try {
+      final trimmed = raw.trim();
+      if (trimmed.startsWith('file://')) {
+        return File.fromUri(Uri.parse(trimmed));
+      }
+      return File(trimmed);
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 /// The spectrum logo mark — the one place gradients are allowed.
@@ -136,5 +205,25 @@ class PrismLogoMark extends StatelessWidget {
         size: size * 0.55,
       ),
     );
+  }
+
+  static bool _isLocalArtwork(String raw) {
+    if (kIsWeb) return false;
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('file://')) return true;
+    return trimmed.startsWith('/') ||
+        RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed);
+  }
+
+  static File? _resolveLocalFile(String raw) {
+    try {
+      final trimmed = raw.trim();
+      if (trimmed.startsWith('file://')) {
+        return File.fromUri(Uri.parse(trimmed));
+      }
+      return File(trimmed);
+    } catch (_) {
+      return null;
+    }
   }
 }

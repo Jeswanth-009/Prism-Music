@@ -29,6 +29,12 @@ class _CastDevicePickerDialogState extends State<CastDevicePickerDialog> {
   }
 
   @override
+  void dispose() {
+    CastService.instance.stopDiscovery();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cast = CastService.instance;
