@@ -21,8 +21,7 @@ android {
 
     lint {
         disable.add("EasterEgg")
-        disable.add("StopShip")
-        abortOnError = false
+        abortOnError = true
     }
 
     compileOptions {
@@ -58,10 +57,10 @@ android {
     signingConfigs {
         create("release") {
             if (keystorePropertiesFile.exists()) {
-                storeFile = file(keystoreProperties["storeFile"] as String)
-                storePassword = keystoreProperties["storePassword"] as String
-                keyAlias = keystoreProperties["keyAlias"] as String
-                keyPassword = keystoreProperties["keyPassword"] as String
+                storeFile = file(requireNotNull(keystoreProperties.getProperty("storeFile")) { "Missing storeFile in key.properties" })
+                storePassword = requireNotNull(keystoreProperties.getProperty("storePassword")) { "Missing storePassword in key.properties" }
+                keyAlias = requireNotNull(keystoreProperties.getProperty("keyAlias")) { "Missing keyAlias in key.properties" }
+                keyPassword = requireNotNull(keystoreProperties.getProperty("keyPassword")) { "Missing keyPassword in key.properties" }
             }
         }
     }

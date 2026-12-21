@@ -27,7 +27,9 @@ class WearOsBridge(private val context: Context, messenger: BinaryMessenger) : M
         const val ACTION_SET_VOLUME = "com.prismmusic.wear.ACTION_SET_VOLUME"
         const val STATUS_UPDATE = "com.prismmusic.wear.STATUS_UPDATE"
 
-        var activeBridge: WearOsBridge? = null
+        private var activeBridgeRef: java.lang.ref.WeakReference<WearOsBridge>? = null
+        val activeBridge: WearOsBridge?
+            get() = activeBridgeRef?.get()
     }
 
     private val receiver = object : BroadcastReceiver() {
@@ -54,7 +56,7 @@ class WearOsBridge(private val context: Context, messenger: BinaryMessenger) : M
     }
 
     init {
-        activeBridge = this
+        activeBridgeRef = java.lang.ref.WeakReference(this)
         channel.setMethodCallHandler(this)
         registerReceiver()
     }
@@ -81,6 +83,10 @@ class WearOsBridge(private val context: Context, messenger: BinaryMessenger) : M
     }
 
     fun unregisterReceiver() {
+        channel.setMethodCallHandler(null)
+        if (activeBridge === this) {
+            activeBridgeRef = null
+        }
         if (isReceiverRegistered) {
             try {
                 context.unregisterReceiver(receiver)
@@ -92,7 +98,9 @@ class WearOsBridge(private val context: Context, messenger: BinaryMessenger) : M
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "isCompanionAvailable" -> {
-                result.success(true)
+                val probe = Intent(STATUS_UPDATE)
+                val matches = context.packageManager.queryBroadcastReceivers(probe, 0)
+                result.success(matches.isNotEmpty())
             }
             "updatePlaybackState" -> {
                 val title = call.argument<String>("title") ?: ""
@@ -102,9 +110,8 @@ class WearOsBridge(private val context: Context, messenger: BinaryMessenger) : M
                 val isPlaying = call.argument<Boolean>("isPlaying") ?: false
                 val artworkUrl = call.argument<String>("artworkUrl") ?: ""
 
-                // Broadcast state to Wear OS smartwatch listeners
+                // Broadcast state to same-signer Wear OS companion listeners protected by CONTROL permission
                 val broadcastIntent = Intent(STATUS_UPDATE).apply {
-                    setPackage(context.packageName)
                     putExtra("title", title)
                     putExtra("artist", artist)
                     putExtra("durationMs", durationMs)

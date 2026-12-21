@@ -23,6 +23,41 @@ class PrismAppWidgetProvider : AppWidgetProvider() {
         private var lastArtist: String = "No song playing"
         private var lastIsPlaying: Boolean = false
         private var lastArtworkBitmap: Bitmap? = null
+        private const val PREFS_NAME = "prism_widget_prefs"
+        private const val KEY_TITLE = "title"
+        private const val KEY_ARTIST = "artist"
+        private const val KEY_IS_PLAYING = "is_playing"
+        private const val KEY_ARTWORK_PATH = "artwork_path"
+
+        private fun restoreStateIfNeeded(context: Context) {
+            if (lastTitle == "Prism Music" && lastArtist == "No song playing" && lastArtworkBitmap == null) {
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                lastTitle = prefs.getString(KEY_TITLE, "Prism Music") ?: "Prism Music"
+                lastArtist = prefs.getString(KEY_ARTIST, "No song playing") ?: "No song playing"
+                lastIsPlaying = prefs.getBoolean(KEY_IS_PLAYING, false)
+                val savedPath = prefs.getString(KEY_ARTWORK_PATH, null)
+                if (!savedPath.isNullOrEmpty() && isAllowedArtworkPath(context, savedPath)) {
+                    lastArtworkBitmap = decodeSampledBitmapFromFile(savedPath, 256, 256)
+                }
+            }
+        }
+
+        private fun isAllowedArtworkPath(context: Context, path: String): Boolean {
+            return try {
+                val target = File(path).canonicalFile
+                val allowedRoots = listOfNotNull(
+                    context.cacheDir?.canonicalFile,
+                    context.filesDir?.canonicalFile,
+                    context.getExternalFilesDir(null)?.canonicalFile,
+                    context.externalCacheDir?.canonicalFile
+                )
+                allowedRoots.any { root ->
+                    target.path.startsWith(root.path + File.separator)
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         fun updateWidget(
             context: Context,
@@ -35,19 +70,34 @@ class PrismAppWidgetProvider : AppWidgetProvider() {
             lastTitle = title.ifEmpty { "Prism Music" }
             lastArtist = artist.ifEmpty { "No song playing" }
             lastIsPlaying = isPlaying
+            var persistedPath: String? = null
 
             if (artworkBytes != null && artworkBytes.isNotEmpty()) {
+                val old = lastArtworkBitmap
                 lastArtworkBitmap = decodeSampledBitmapFromByteArray(artworkBytes, 256, 256)
-            } else if (!artworkPath.isNullOrEmpty()) {
+                if (old != null && old !== lastArtworkBitmap) old.recycle()
+            } else if (!artworkPath.isNullOrEmpty() && isAllowedArtworkPath(context, artworkPath)) {
                 val file = File(artworkPath)
+                val old = lastArtworkBitmap
                 if (file.exists()) {
                     lastArtworkBitmap = decodeSampledBitmapFromFile(file.absolutePath, 256, 256)
+                    persistedPath = file.absolutePath
                 } else {
                     lastArtworkBitmap = null
                 }
+                if (old != null && old !== lastArtworkBitmap) old.recycle()
             } else if (title.isEmpty() || title == "Prism Music") {
+                lastArtworkBitmap?.recycle()
                 lastArtworkBitmap = null
             }
+
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_TITLE, lastTitle)
+                .putString(KEY_ARTIST, lastArtist)
+                .putBoolean(KEY_IS_PLAYING, lastIsPlaying)
+                .putString(KEY_ARTWORK_PATH, persistedPath)
+                .apply()
 
             val appWidgetManager = AppWidgetManager.getInstance(context)
             val thisWidget = ComponentName(context, PrismAppWidgetProvider::class.java)
@@ -65,6 +115,7 @@ class PrismAppWidgetProvider : AppWidgetProvider() {
                     inJustDecodeBounds = true
                 }
                 BitmapFactory.decodeFile(path, options)
+                if (options.outWidth <= 0 || options.outHeight <= 0) return null
                 options.inSampleSize = calculateInSampleSize(options, reqWidth, reqHeight)
                 options.inJustDecodeBounds = false
                 BitmapFactory.decodeFile(path, options)
@@ -79,6 +130,7 @@ class PrismAppWidgetProvider : AppWidgetProvider() {
                     inJustDecodeBounds = true
                 }
                 BitmapFactory.decodeByteArray(data, 0, data.size, options)
+                if (options.outWidth <= 0 || options.outHeight <= 0) return null
                 options.inSampleSize = calculateInSampleSize(options, reqWidth, reqHeight)
                 options.inJustDecodeBounds = false
                 BitmapFactory.decodeByteArray(data, 0, data.size, options)
@@ -184,6 +236,7 @@ class PrismAppWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
+        restoreStateIfNeeded(context)
         for (widgetId in appWidgetIds) {
             val views = buildRemoteViews(context, lastTitle, lastArtist, lastIsPlaying, lastArtworkBitmap)
             appWidgetManager.updateAppWidget(widgetId, views)
@@ -191,45 +244,15 @@ class PrismAppWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        // SEC-05: Playback button intents are routed exclusively to the non-exported
+        // WidgetActionReceiver. Never accept ACTION_PREVIOUS / PLAY_PAUSE / NEXT on
+        // this exported AppWidgetProvider.
         super.onReceive(context, intent)
-        when (intent.action) {
-            ACTION_PREVIOUS, ACTION_PLAY_PAUSE, ACTION_NEXT -> {
-                // Verify intent sender holds CONTROL signature permission or is from our package (SEC-05)
-                val isSelf = intent.component?.packageName == context.packageName || intent.`package` == context.packageName
-                val hasPermission = context.checkCallingOrSelfPermission("com.prismmusic.prism_music.permission.CONTROL") == android.content.pm.PackageManager.PERMISSION_GRANTED
-                if (!isSelf && !hasPermission) {
-                    return
-                }
-
-                when (intent.action) {
-                    ACTION_PREVIOUS -> sendMediaKeyEvent(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-                    ACTION_PLAY_PAUSE -> sendMediaKeyEvent(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-                    ACTION_NEXT -> sendMediaKeyEvent(context, KeyEvent.KEYCODE_MEDIA_NEXT)
-                }
-            }
-        }
     }
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
         lastArtworkBitmap?.recycle()
         lastArtworkBitmap = null
-    }
-
-    private fun sendMediaKeyEvent(context: Context, keyCode: Int) {
-        try {
-            val downIntent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
-                setPackage(context.packageName)
-                putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-            }
-            val upIntent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
-                setPackage(context.packageName)
-                putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_UP, keyCode))
-            }
-            context.sendBroadcast(downIntent)
-            context.sendBroadcast(upIntent)
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
     }
 }
