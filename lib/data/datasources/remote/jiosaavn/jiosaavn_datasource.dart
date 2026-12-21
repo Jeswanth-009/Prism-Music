@@ -355,12 +355,15 @@ class JioSaavnDataSourceImpl implements JioSaavnDataSource {
                 break;
             }
 
-            final rawCandidate = decryptedUrl.replaceAll('_96.mp4', targetSuffix);
-            final parsedCandidate = Uri.parse(rawCandidate);
-            final candidateDecryptedUrl = parsedCandidate.isScheme('http')
-                ? parsedCandidate.replace(scheme: 'https').toString()
-                : rawCandidate;
-            final uri = Uri.parse(candidateDecryptedUrl);
+            final parsedBase = Uri.parse(decryptedUrl);
+            final updatedPath = parsedBase.path.endsWith('_96.mp4')
+                ? '${parsedBase.path.substring(0, parsedBase.path.length - 7)}$targetSuffix'
+                : parsedBase.path;
+            final uri = parsedBase.replace(
+              scheme: parsedBase.isScheme('http') ? 'https' : parsedBase.scheme,
+              path: updatedPath,
+            );
+            final candidateDecryptedUrl = uri.toString();
             final originalHost = uri.host;
             
             // Try to find a working CDN host
@@ -377,7 +380,8 @@ class JioSaavnDataSourceImpl implements JioSaavnDataSource {
             ) async {
               // 1. If we have a cached working host, test it first
               if (_workingCdnHost != null && hosts.contains(_workingCdnHost)) {
-                final testUrl = targetTemplate.replaceFirst(originalHost, _workingCdnHost!);
+                final templateUri = Uri.parse(targetTemplate);
+                final testUrl = templateUri.replace(host: _workingCdnHost!).toString();
                 try {
                   debugPrint('JioSaavnDataSource: Testing cached CDN $_workingCdnHost');
                   final headResponse = await _client
@@ -520,9 +524,20 @@ class JioSaavnDataSourceImpl implements JioSaavnDataSource {
         paddingLength > decryptedBytes.length) {
       throw const FormatException('Invalid PKCS5 padding in decrypted JioSaavn URL');
     }
+    for (var i = decryptedBytes.length - paddingLength;
+        i < decryptedBytes.length;
+        i++) {
+      if (decryptedBytes[i] != paddingLength) {
+        throw const FormatException('Corrupted PKCS5 padding byte in JioSaavn URL');
+      }
+    }
     final unpadded = decryptedBytes.sublist(0, decryptedBytes.length - paddingLength);
-    
-    return utf8.decode(unpadded);
+    final decoded = utf8.decode(unpadded);
+    final parsed = Uri.tryParse(decoded);
+    if (parsed != null && parsed.isScheme('http')) {
+      return parsed.replace(scheme: 'https').toString();
+    }
+    return decoded;
   }
 
   // ─────────────────────────────────────────────────────────────────────────────

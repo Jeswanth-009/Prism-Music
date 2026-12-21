@@ -42,11 +42,19 @@ abstract class AppleMusicDataSource {
 class AppleMusicDataSourceImpl implements AppleMusicDataSource {
   final Dio _dio;
 
-  AppleMusicDataSourceImpl({Dio? dio}) : _dio = dio ?? Dio();
+  AppleMusicDataSourceImpl({Dio? dio})
+      : _dio = dio ??
+            Dio(
+              BaseOptions(
+                connectTimeout: const Duration(seconds: 10),
+                sendTimeout: const Duration(seconds: 10),
+                receiveTimeout: const Duration(seconds: 15),
+              ),
+            );
 
   static const String _defaultUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
   @override
   Future<AppleMusicPlaylistDetails?> getPlaylistDetails(
@@ -61,26 +69,41 @@ class AppleMusicDataSourceImpl implements AppleMusicDataSource {
     }
 
     try {
-      final response = await _dio.get<String>(
-        trimmedUrl,
-        options: Options(
-          headers: {
-            'User-Agent': _defaultUserAgent,
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.9',
-          },
-          responseType: ResponseType.plain,
-          followRedirects: true,
-          maxRedirects: 3,
-          validateStatus: (status) => status != null && status < 500,
-        ),
-      );
-
-      final finalUri = response.realUri;
-      if (!finalUri.isScheme('https') || !isAppleMusicPlaylistHost(finalUri.host)) {
-        return null;
+      var currentUri = uri;
+      Response<String>? response;
+      const maxRedirects = 3;
+      for (var hop = 0; hop <= maxRedirects; hop++) {
+        if (cancelToken?.isCancelled ?? false) return null;
+        if (!currentUri.isScheme('https') ||
+            !isAppleMusicPlaylistHost(currentUri.host)) {
+          return null;
+        }
+        final res = await _dio.get<String>(
+          currentUri.toString(),
+          options: Options(
+            headers: {
+              'User-Agent': _defaultUserAgent,
+              'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+              'Accept-Language': 'en-US,en;q=0.9',
+            },
+            responseType: ResponseType.plain,
+            followRedirects: false,
+            receiveTimeout: const Duration(seconds: 15),
+            validateStatus: (status) => status != null && status < 500,
+          ),
+        );
+        final status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400) {
+          final loc = res.headers.value('location');
+          if (loc == null || loc.isEmpty || hop == maxRedirects) return null;
+          currentUri = currentUri.resolve(loc);
+          continue;
+        }
+        response = res;
+        break;
       }
-      if (response.statusCode != 200 || response.data == null) {
+
+      if (response == null || response.statusCode != 200 || response.data == null) {
         return null;
       }
 
