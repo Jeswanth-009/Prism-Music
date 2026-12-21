@@ -12,7 +12,6 @@ on:
   push:
     tags:
       - "alpha-v*"
-      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -332,3 +331,7 @@ jobs:
         if: env.SIGNED_BUILD != 'true'
         run: |
           echo "::warning::Release artifacts were built with debug signing and uploaded as workflow artifacts, but will NOT be published as a GitHub release because production signing keys are missing."
+
+      - name: Clean up decoded signing material
+        if: always()
+        run: rm -f android/release-keystore.jks android/key.properties

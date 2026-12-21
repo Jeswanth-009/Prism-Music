@@ -597,15 +597,21 @@ jobs:
             echo "Tag ${TAG} already exists on remote; skipping tag creation."
           else
             git tag -a "$TAG" -m "Release $TAG" -f
+            TAG_PUSHED="false"
             for i in 1 2 3 4 5; do
               echo "Pushing tag ${TAG} to remote (attempt $i)..."
               if git push origin "$TAG"; then
                 echo "Tag ${TAG} pushed successfully."
+                TAG_PUSHED="true"
                 break
               fi
               echo "Tag push failed (likely transient packfile lock on GitHub). Retrying in 5 seconds..."
               sleep 5
             done
+            if [[ "$TAG_PUSHED" != "true" ]]; then
+              echo "ERROR: Failed to push tag ${TAG} after 5 attempts; aborting release." >&2
+              exit 1
+            fi
           fi
           echo "tag=$TAG"                                >> "$GITHUB_OUTPUT"
           echo "release_name=Prism Music $TAG"           >> "$GITHUB_OUTPUT"
