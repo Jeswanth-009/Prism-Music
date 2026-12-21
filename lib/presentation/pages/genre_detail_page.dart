@@ -122,8 +122,8 @@ class GenreDetailPage extends StatelessWidget {
                   hasScrollBody: false,
                   child: PrismEmptyState(
                     icon: Icons.queue_music_rounded,
-                    title: 'No playlists available',
-                    message: 'No curated playlists found for ${genre.name}.',
+                    message: 'No playlists available',
+                    hint: 'No curated playlists found for ${genre.name}.',
                     actionLabel: 'Go back',
                     onAction: () => Navigator.maybePop(context),
                   ),

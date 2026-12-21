@@ -162,26 +162,6 @@ class _ArtworkFallback extends StatelessWidget {
       ),
     );
   }
-
-  static bool _isLocalArtwork(String raw) {
-    if (kIsWeb) return false;
-    final trimmed = raw.trim();
-    if (trimmed.startsWith('file://')) return true;
-    return trimmed.startsWith('/') ||
-        RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed);
-  }
-
-  static File? _resolveLocalFile(String raw) {
-    try {
-      final trimmed = raw.trim();
-      if (trimmed.startsWith('file://')) {
-        return File.fromUri(Uri.parse(trimmed));
-      }
-      return File(trimmed);
-    } catch (_) {
-      return null;
-    }
-  }
 }
 
 /// The spectrum logo mark — the one place gradients are allowed.
@@ -205,25 +185,5 @@ class PrismLogoMark extends StatelessWidget {
         size: size * 0.55,
       ),
     );
-  }
-
-  static bool _isLocalArtwork(String raw) {
-    if (kIsWeb) return false;
-    final trimmed = raw.trim();
-    if (trimmed.startsWith('file://')) return true;
-    return trimmed.startsWith('/') ||
-        RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed);
-  }
-
-  static File? _resolveLocalFile(String raw) {
-    try {
-      final trimmed = raw.trim();
-      if (trimmed.startsWith('file://')) {
-        return File.fromUri(Uri.parse(trimmed));
-      }
-      return File(trimmed);
-    } catch (_) {
-      return null;
-    }
   }
 }
