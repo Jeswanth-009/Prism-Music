@@ -350,7 +350,7 @@ class SpotifyDataSourceImpl implements SpotifyDataSource {
         tracks: tracks,
         totalTracks: total > 0 ? total : tracks.length,
         isEmbedFallback: false,
-        hasMoreTracks: tracks.length < total && (cancelToken?.isCancelled ?? false),
+        hasMoreTracks: tracks.length < total,
       );
     } catch (_) {
       return null;

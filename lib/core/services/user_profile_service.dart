@@ -122,16 +122,41 @@ class UserProfileService {
     }
   }
 
-  /// Delete a profile (cannot delete if it's the only one left)
+  /// Delete a profile and clean up its profile-scoped Hive boxes.
+  /// Cannot delete the sole remaining profile or the built-in default profile.
   Future<bool> deleteProfile(String profileId) async {
     await initialize();
+    if (profileId == defaultProfile.id) return false;
     final all = getAllProfiles();
     if (all.length <= 1) return false;
 
     await _box?.delete(profileId);
 
+    // Clean up profile-scoped Hive boxes so deleted users' history/likes/playlists
+    // are not left orphaned on disk.
+    for (final base in const [
+      'listening_history',
+      'liked_songs',
+      'search_history',
+      'playlists',
+      'favorite_artists',
+    ]) {
+      final boxName = '${base}_$profileId';
+      try {
+        if (Hive.isBoxOpen(boxName)) {
+          await Hive.box(boxName).close();
+        }
+        await Hive.deleteBoxFromDisk(boxName);
+      } catch (e) {
+        debugPrint('UserProfileService: Failed deleting box $boxName: $e');
+      }
+    }
+
     if (_activeProfile?.id == profileId) {
-      final fallback = all.firstWhere((p) => p.id != profileId, orElse: () => defaultProfile);
+      final fallback = all.firstWhere(
+        (p) => p.id != profileId,
+        orElse: () => defaultProfile,
+      );
       await switchProfile(fallback.id);
     }
 

@@ -253,20 +253,37 @@ class CastService {
     String? renderingControlUrl;
 
     try {
-      final res = await _httpClient
-          .get(location)
+      final req = http.Request('GET', location)..followRedirects = false;
+      final streamed = await _httpClient
+          .send(req)
           .timeout(const Duration(seconds: 3));
-      if (res.statusCode == 200 && res.bodyBytes.length <= 256 * 1024) {
-        final lowerBody = res.body.toLowerCase();
-        if (!lowerBody.contains('<!doctype') && !lowerBody.contains('<!entity')) {
-          final description = parseDeviceDescription(res.body, location);
-          avTransportUrl = description.avTransportUrl;
-          renderingControlUrl = description.renderingControlUrl;
-          final friendlyName = description.friendlyName;
-          if (friendlyName != null && friendlyName.isNotEmpty) {
-            name = friendlyName;
+      if (streamed.statusCode == 200) {
+        const maxDescBytes = 256 * 1024;
+        final bytes = <int>[];
+        var tooLarge = false;
+        await for (final chunk
+            in streamed.stream.timeout(const Duration(seconds: 3))) {
+          if (bytes.length + chunk.length > maxDescBytes) {
+            tooLarge = true;
+            break;
+          }
+          bytes.addAll(chunk);
+        }
+        if (!tooLarge) {
+          final body = String.fromCharCodes(bytes);
+          final lowerBody = body.toLowerCase();
+          if (!lowerBody.contains('<!doctype') && !lowerBody.contains('<!entity')) {
+            final description = parseDeviceDescription(body, location);
+            avTransportUrl = description.avTransportUrl;
+            renderingControlUrl = description.renderingControlUrl;
+            final friendlyName = description.friendlyName;
+            if (friendlyName != null && friendlyName.isNotEmpty) {
+              name = friendlyName;
+            }
           }
         }
+      } else {
+        await streamed.stream.drain<void>().catchError((_) {});
       }
     } catch (e) {
       logDebug('CastService: cannot read description $location: $e');
@@ -363,7 +380,10 @@ class CastService {
       final parsed = Uri.tryParse(controlUrl);
       if (parsed != null) {
         final resolved = parsed.hasScheme ? parsed : baseUri.resolve(controlUrl);
-        if (resolved.isScheme('http') && resolved.host == device.host) {
+        if (resolved.isScheme('http') &&
+            resolved.host == device.host &&
+            resolved.port == device.port &&
+            resolved.userInfo.isEmpty) {
           return resolved;
         }
       }

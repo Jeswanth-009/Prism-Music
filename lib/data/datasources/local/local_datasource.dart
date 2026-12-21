@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -172,13 +173,20 @@ class LocalDataSourceImpl implements LocalDataSource {
   Box? _metaBox;
 
   final Map<String, Future<void>> _playlistLocks = {};
+  StreamSubscription<dynamic>? _profileSubscription;
 
   LocalDataSourceImpl() {
     _ensureSchemaVersion();
     _scopedProfileId = UserProfileService.instance.getActiveProfile().id;
-    UserProfileService.instance.activeProfileStream.listen((profile) {
+    _profileSubscription =
+        UserProfileService.instance.activeProfileStream.listen((profile) {
       setScopeProfile(profile.id);
     });
+  }
+
+  Future<void> dispose() async {
+    await _profileSubscription?.cancel();
+    _profileSubscription = null;
   }
 
   String? _scopedProfileId;

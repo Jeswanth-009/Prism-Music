@@ -477,7 +477,7 @@ class LyricsDataSourceImpl implements LyricsDataSource {
       'lrclib',
       'unison',
       'genius',
-      'youtube_transcript',
+      'youtube_transcripts',
       'jiosaavn',
     ];
 

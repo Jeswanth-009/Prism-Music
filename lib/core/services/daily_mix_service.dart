@@ -52,7 +52,9 @@ class DailyMixService {
     final allSongs = <Song>[];
 
     for (final s in [...history, ...likedSongs, ...seedTracks]) {
-      if (seenIds.add(s.id) && s.duration.inSeconds >= 45) {
+      // Keep unknown-duration tracks (Duration.zero) while filtering short clips (1..44s).
+      if (seenIds.add(s.id) &&
+          (s.duration == Duration.zero || s.duration.inSeconds >= 45)) {
         allSongs.add(s);
       }
     }

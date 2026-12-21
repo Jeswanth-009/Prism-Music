@@ -192,13 +192,17 @@ class ChartService {
   /// Initialize persistent Hive cache and hydrate in-memory index.
   Future<void> init() async {
     if (_initialized) return;
-    _initialized = true;
-    if (_skipDiskCache) return;
+    if (_skipDiskCache) {
+      _initialized = true;
+      return;
+    }
     try {
       _cacheBox ??= await Hive.openBox<dynamic>(_cacheBoxName);
       _hydrateFromBox();
+      _initialized = true;
     } catch (e) {
       debugPrint('ChartService: Hive cache unavailable ($e), using memory only');
+      _initialized = false;
     }
   }
 

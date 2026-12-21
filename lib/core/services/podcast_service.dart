@@ -7,13 +7,25 @@ import 'package:xml/xml.dart' as xml;
 
 import '../../domain/entities/podcast.dart';
 import '../../domain/entities/song.dart';
-import '../utils/path_safety.dart';
+import '../utils/link_validation.dart';
 
 /// Service managing podcast discovery, episode parsing, and subscriptions.
 class PodcastService {
   static final PodcastService instance = PodcastService._();
-  PodcastService._({Dio? dio}) : _dio = dio ?? Dio();
-  factory PodcastService({Dio? dio}) => instance;
+  PodcastService._({Dio? dio})
+      : _dio = dio ??
+            Dio(
+              BaseOptions(
+                connectTimeout: const Duration(seconds: 10),
+                sendTimeout: const Duration(seconds: 10),
+                receiveTimeout: const Duration(seconds: 15),
+              ),
+            );
+  factory PodcastService({Dio? dio}) =>
+      dio != null ? PodcastService._(dio: dio) : instance;
+
+  static const int _maxRssBytes = 5 * 1024 * 1024; // 5 MB safety cap
+  static const int _maxEpisodes = 500;
 
   final Dio _dio;
   static const String _subscriptionsBoxName = 'podcast_subscriptions_box';
@@ -24,14 +36,16 @@ class PodcastService {
   bool _initialized = false;
 
   Future<void> initialize() async {
-    if (_initialized) return;
+    if (_initialized && (_subsBox?.isOpen ?? false) && (_progressBox?.isOpen ?? false)) {
+      return;
+    }
     try {
       _subsBox = await Hive.openBox(_subscriptionsBoxName);
       _progressBox = await Hive.openBox(_progressBoxName);
       _initialized = true;
     } catch (e) {
       debugPrint('PodcastService: Initialization warning: $e');
-      _initialized = true;
+      _initialized = false;
     }
   }
 
@@ -75,23 +89,45 @@ class PodcastService {
     return searchPodcasts(query, limit: 12);
   }
 
-  /// Fetch and parse episodes from a podcast's RSS feed
+  /// Fetch and parse episodes from a podcast's RSS feed (SSRF-safe, bounded).
   Future<List<PodcastEpisode>> fetchEpisodes(Podcast podcast) async {
-    if (podcast.feedUrl.isEmpty || !isAcceptableStreamUrl(podcast.feedUrl)) return [];
+    if (podcast.feedUrl.isEmpty || !isSafePublicHttpsUrl(podcast.feedUrl)) {
+      return [];
+    }
 
     try {
-      final response = await _dio.get<String>(
-        podcast.feedUrl,
-        options: Options(
-          responseType: ResponseType.plain,
-          followRedirects: true,
-          maxRedirects: 3,
-        ),
-      );
+      var currentUrl = podcast.feedUrl;
+      const maxRedirects = 3;
+      for (var hop = 0; hop <= maxRedirects; hop++) {
+        if (!isSafePublicHttpsUrl(currentUrl)) return [];
+        final response = await _dio.get<ResponseBody>(
+          currentUrl,
+          options: Options(
+            responseType: ResponseType.stream,
+            followRedirects: false,
+            receiveTimeout: const Duration(seconds: 15),
+            validateStatus: (s) => s != null && s < 400,
+          ),
+        );
+        final status = response.statusCode ?? 200;
+        if (status >= 300 && status < 400) {
+          final loc = response.headers.value('location');
+          if (loc == null || loc.isEmpty || hop == maxRedirects) return [];
+          currentUrl = Uri.parse(currentUrl).resolve(loc).toString();
+          continue;
+        }
+        if (status != 200 || response.data == null) return [];
 
-      if (!isAcceptableStreamUrl(response.realUri.toString())) return [];
-      if (response.statusCode == 200 && response.data != null) {
-        return parseRssFeed(response.data!, podcast);
+        final bytes = <int>[];
+        await for (final chunk in response.data!.stream) {
+          if (bytes.length + chunk.length > _maxRssBytes) {
+            debugPrint('PodcastService: RSS feed exceeded ${_maxRssBytes}B cap for ${podcast.title}');
+            return [];
+          }
+          bytes.addAll(chunk);
+        }
+        final xmlText = utf8.decode(bytes, allowMalformed: true);
+        return parseRssFeed(xmlText, podcast);
       }
     } catch (e) {
       debugPrint('PodcastService: fetchEpisodes error for ${podcast.title}: $e');
@@ -103,19 +139,27 @@ class PodcastService {
   /// Parse RSS feed XML into episode entities
   List<PodcastEpisode> parseRssFeed(String xmlContent, Podcast podcast) {
     final episodes = <PodcastEpisode>[];
+    if (xmlContent.length > _maxRssBytes) return episodes;
+    final lowerHead = xmlContent.length > 2048
+        ? xmlContent.substring(0, 2048).toLowerCase()
+        : xmlContent.toLowerCase();
+    if (lowerHead.contains('<!doctype') || lowerHead.contains('<!entity')) {
+      return episodes;
+    }
 
     try {
       final document = xml.XmlDocument.parse(xmlContent);
       final items = document.findAllElements('item');
 
       for (final item in items) {
+        if (episodes.length >= _maxEpisodes) break;
         final title = item.findElements('title').firstOrNull?.innerText.trim() ?? '';
         final desc = item.findElements('description').firstOrNull?.innerText.trim() ??
             item.findElements('itunes:summary').firstOrNull?.innerText.trim() ?? '';
         final enclosure = item.findElements('enclosure').firstOrNull;
         final audioUrl = enclosure?.getAttribute('url')?.trim() ?? '';
 
-        if (audioUrl.isEmpty || !isAcceptableStreamUrl(audioUrl)) continue;
+        if (audioUrl.isEmpty || !isSafePublicHttpsUrl(audioUrl)) continue;
 
         // Parse pubDate (ISO-8601 or RFC 822 / RFC 1123 RSS date)
         DateTime? pubDate;
@@ -136,9 +180,11 @@ class PodcastService {
           duration = _parseDuration(durationStr);
         }
 
-        // Artwork
-        final itunesImage = item.findElements('itunes:image').firstOrNull?.getAttribute('href');
-        final artworkUrl = itunesImage ?? podcast.artworkUrl;
+        // Artwork (validate scheme/host)
+        final itunesImage = item.findElements('itunes:image').firstOrNull?.getAttribute('href')?.trim();
+        final artworkUrl = (itunesImage != null && isSafePublicHttpsUrl(itunesImage))
+            ? itunesImage
+            : podcast.artworkUrl;
 
         final episodeId = item.findElements('guid').firstOrNull?.innerText.trim() ??
             '${podcast.id}_${title.hashCode}';

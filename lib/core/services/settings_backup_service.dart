@@ -268,9 +268,8 @@ class SettingsBackupService {
       }
 
       if (settings.containsKey('download_storage_quota_mb')) {
-        final quota =
-            ((settings['download_storage_quota_mb'] as num?)?.toInt() ?? 2048)
-                .clamp(256, 131072);
+        final rawQuota = (settings['download_storage_quota_mb'] as num?)?.toInt() ?? 0;
+        final quota = rawQuota == 0 ? 0 : rawQuota.clamp(256, 131072);
         await s.setDownloadStorageQuotaMB(quota);
         restoredCount++;
       }
