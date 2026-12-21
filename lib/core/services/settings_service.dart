@@ -755,12 +755,21 @@ class SettingsService {
     }
   }
 
-  /// Set custom download folder path
+  /// Set custom download folder path (rejects empty, relative, or filesystem root paths)
   Future<void> setDownloadFolderPath(String? path) async {
-    if (path == null) {
+    if (path == null || path.trim().isEmpty) {
       await _settingsBox?.delete(_downloadFolderKey);
     } else {
-      await _settingsBox?.put(_downloadFolderKey, path);
+      final trimmed = path.trim();
+      final isAbsolute =
+          trimmed.startsWith('/') || RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed);
+      final normalized = trimmed.replaceAll(RegExp(r'[\\/]+$'), '');
+      final isDriveRoot =
+          normalized.isEmpty || RegExp(r'^[A-Za-z]:$').hasMatch(normalized);
+      if (!isAbsolute || isDriveRoot || trimmed.contains('..')) {
+        throw ArgumentError('Invalid download folder path: must be a non-root absolute directory.');
+      }
+      await _settingsBox?.put(_downloadFolderKey, trimmed);
     }
     DownloadPathGuard.invalidateCache();
     logDebug('SettingsService: Download folder set to ${path ?? "default"}');

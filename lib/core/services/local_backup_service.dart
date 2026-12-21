@@ -928,6 +928,28 @@ class LocalBackupService {
       );
       map['thumbnails'] = thumbs;
     }
+    if (boxName == 'playlists' && map['songs'] is List) {
+      final rawSongs = map['songs'] as List;
+      final sanitizedSongs = <Map<String, dynamic>>[];
+      for (final entry in rawSongs) {
+        if (entry is Map) {
+          final songMap = _sanitizeRestoredEntry(
+            'songs',
+            entry,
+            downloadRoots,
+          );
+          for (final pathKey in const [
+            'localPath',
+            'localArtworkPath',
+            'localLyricsPath',
+          ]) {
+            songMap.remove(pathKey);
+          }
+          sanitizedSongs.add(songMap);
+        }
+      }
+      map['songs'] = sanitizedSongs;
+    }
     if (boxName == 'downloads') {
       for (final pathKey in const ['localPath', 'localArtworkPath', 'localLyricsPath']) {
         final dynamic path = map[pathKey];

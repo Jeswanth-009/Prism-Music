@@ -6,8 +6,10 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../domain/entities/playlist.dart';
 import '../../domain/entities/song.dart';
+import '../utils/link_validation.dart';
 import '../utils/logger.dart';
 import '../utils/media_share_helper.dart';
+import '../utils/path_safety.dart';
 
 /// Service responsible for exporting playlist data to standard formats (M3U8, JSON)
 /// and sharing via system share dialog.
@@ -17,10 +19,11 @@ class PlaylistExportService {
   static const PlaylistExportService instance = PlaylistExportService();
 
   /// Sanitizes playlist name for use in filesystem filenames.
-  static String sanitizeFilename(String name) {
-    final sanitized = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
-    return sanitized.isEmpty ? 'playlist' : sanitized;
-  }
+  static String sanitizeFilename(String name) =>
+      sanitizePathComponent(name, maxLength: 100);
+
+  static String _sanitizeM3uLine(String value) =>
+      value.replaceAll(RegExp(r'[\r\n\x00-\x1F\x7F]+'), ' ').trim();
 
   /// Exports the playlist as an extended M3U8 file (.m3u8) with track metadata
   /// and stream/YouTube links, then opens the system share sheet.
@@ -29,22 +32,29 @@ class PlaylistExportService {
       final songs = playlist.songs ?? const <Song>[];
       final buffer = StringBuffer();
       buffer.writeln('#EXTM3U');
-      buffer.writeln('#PLAYLIST:${playlist.name}');
+      buffer.writeln('#PLAYLIST:${_sanitizeM3uLine(playlist.name)}');
       if (playlist.description != null && playlist.description!.trim().isNotEmpty) {
-        buffer.writeln('#COMMENT:${playlist.description!.trim()}');
+        buffer.writeln('#COMMENT:${_sanitizeM3uLine(playlist.description!)}');
       }
 
       for (final song in songs) {
-        final durationSec = song.duration.inSeconds;
-        buffer.writeln('#EXTINF:$durationSec,${song.artist} - ${song.title}');
+        final durationSec = song.duration.inSeconds.clamp(0, 86400);
+        final safeArtist = _sanitizeM3uLine(song.artist);
+        final safeTitle = _sanitizeM3uLine(song.title);
         final reliableUrl = MediaShareHelper.buildReliableSongUrl(song);
-        if (reliableUrl != null) {
-          buffer.writeln(reliableUrl);
-        } else if (song.streamUrl != null && song.streamUrl!.startsWith('http')) {
-          buffer.writeln(song.streamUrl);
-        } else {
-          buffer.writeln('https://music.youtube.com/watch?v=${song.youtubeId ?? song.id}');
+        String? exportUrl;
+        if (reliableUrl != null && isSafePublicHttpsUrl(reliableUrl)) {
+          exportUrl = _sanitizeM3uLine(reliableUrl);
+        } else if (song.streamUrl != null &&
+            isSafePublicHttpsUrl(song.streamUrl!)) {
+          exportUrl = _sanitizeM3uLine(song.streamUrl!);
+        } else if (song.youtubeId != null &&
+            MediaShareHelper.isValidYouTubeVideoId(song.youtubeId!)) {
+          exportUrl = 'https://music.youtube.com/watch?v=${song.youtubeId}';
         }
+        if (exportUrl == null) continue;
+        buffer.writeln('#EXTINF:$durationSec,$safeArtist - $safeTitle');
+        buffer.writeln(exportUrl);
       }
 
       final tempDir = await getTemporaryDirectory();

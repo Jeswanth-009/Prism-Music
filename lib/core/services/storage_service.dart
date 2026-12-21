@@ -91,7 +91,10 @@ class StorageService {
             if (lower.endsWith('.m4a') ||
                 lower.endsWith('.mp3') ||
                 lower.endsWith('.opus') ||
-                lower.endsWith('.aac')) {
+                lower.endsWith('.aac') ||
+                lower.endsWith('.flac') ||
+                lower.endsWith('.wav') ||
+                lower.endsWith('.ogg')) {
               downloadsCount++;
               try {
                 downloadsBytes += await entity.length();
@@ -171,24 +174,55 @@ class StorageService {
       }
     } catch (_) {}
 
-    // Delete temporary files safely (skip active Hive database and lock files)
+    // Delete temporary files safely (skip active Hive files, locks, and app updates)
     try {
       final tempDir = await getTemporaryDirectory();
       if (await tempDir.exists()) {
         await for (final entity in tempDir.list(followLinks: false)) {
           final lower = entity.path.toLowerCase();
-          if (lower.endsWith('.hive') || lower.endsWith('.lock')) {
+          final base = entity.uri.pathSegments
+              .where((s) => s.isNotEmpty)
+              .lastOrNull
+              ?.toLowerCase();
+          if (base == 'app_updates' ||
+              lower.endsWith('.hive') ||
+              lower.endsWith('.lock')) {
             continue;
           }
-          try {
-            await entity.delete(recursive: true);
-          } catch (_) {}
+          if (entity is Directory) {
+            await _deleteDirPreservingCritical(entity);
+          } else {
+            try {
+              await entity.delete();
+            } catch (_) {}
+          }
         }
       }
     } catch (_) {}
 
     final afterBreakdown = await getStorageBreakdown();
     final freed = beforeBreakdown.cacheBytes - afterBreakdown.cacheBytes;
-    return freed > 0 ? freed : beforeBreakdown.cacheBytes;
+    return freed > 0 ? freed : 0;
+  }
+
+  Future<void> _deleteDirPreservingCritical(Directory dir) async {
+    try {
+      await for (final entity in dir.list(followLinks: false)) {
+        final lower = entity.path.toLowerCase();
+        if (lower.endsWith('.hive') || lower.endsWith('.lock')) {
+          continue;
+        }
+        if (entity is Directory) {
+          await _deleteDirPreservingCritical(entity);
+        } else {
+          try {
+            await entity.delete();
+          } catch (_) {}
+        }
+      }
+      if (await dir.list(followLinks: false).isEmpty) {
+        await dir.delete();
+      }
+    } catch (_) {}
   }
 }

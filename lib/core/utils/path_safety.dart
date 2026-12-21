@@ -6,18 +6,49 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../services/settings_service.dart';
+import 'link_validation.dart';
 import 'logger.dart';
+
+const Set<String> _windowsReservedNames = {
+  'CON',
+  'PRN',
+  'AUX',
+  'NUL',
+  'COM1',
+  'COM2',
+  'COM3',
+  'COM4',
+  'COM5',
+  'COM6',
+  'COM7',
+  'COM8',
+  'COM9',
+  'LPT1',
+  'LPT2',
+  'LPT3',
+  'LPT4',
+  'LPT5',
+  'LPT6',
+  'LPT7',
+  'LPT8',
+  'LPT9',
+};
 
 /// Sanitizes an untrusted string (provider id, song title, restored backup
 /// value) for use as a single filename component.
 ///
 /// Keeps only `[A-Za-z0-9_-]` so separators, colons and traversal sequences
-/// cannot survive, collapses runs of removed characters, and caps the length.
+/// cannot survive, collapses runs of removed characters, guards Windows
+/// reserved device names, and caps the length.
 String sanitizePathComponent(String input, {int maxLength = 120}) {
   final cleaned = input.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), ' ').trim();
   final collapsed = cleaned.replaceAll(RegExp(r'\s+'), '-');
   final capped = collapsed.length > maxLength ? collapsed.substring(0, maxLength) : collapsed;
-  return capped.isEmpty ? 'unknown' : capped;
+  if (capped.isEmpty) return 'unknown';
+  if (_windowsReservedNames.contains(capped.toUpperCase())) {
+    return 'file-$capped';
+  }
+  return capped;
 }
 
 /// Random id usable in filenames (never derived from provider data).
@@ -27,16 +58,17 @@ String secureFileId() {
   return values.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
 }
 
-/// True when [url] is an acceptable remote media URL: https only, except for
-/// plain-http loopback addresses which may be used by local tooling.
-bool isAcceptableStreamUrl(String url) {
-  final uri = Uri.tryParse(url);
-  if (uri == null || !uri.hasScheme) return false;
-  if (uri.scheme == 'https') return true;
-  if (uri.scheme == 'http') {
-    const loopbackHosts = {'127.0.0.1', 'localhost', '::1'};
-    if (loopbackHosts.contains(uri.host)) return true;
-    return kDebugMode && uri.host == '10.0.2.2';
+/// True when [url] is an acceptable remote media URL.
+/// Enforces strict public HTTPS (SSRF-safe). Plain-HTTP loopback addresses are
+/// permitted only in debug builds when [allowDebugLoopback] is explicitly true.
+bool isAcceptableStreamUrl(String url, {bool allowDebugLoopback = false}) {
+  if (isSafePublicHttpsUrl(url)) return true;
+  if (kDebugMode && allowDebugLoopback) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri != null && uri.isScheme('http') && uri.userInfo.isEmpty) {
+      const loopbackHosts = {'127.0.0.1', 'localhost', '::1', '10.0.2.2'};
+      return loopbackHosts.contains(uri.host.toLowerCase());
+    }
   }
   return false;
 }
@@ -102,7 +134,13 @@ class DownloadPathGuard {
 
     try {
       final custom = SettingsService.instance.downloadFolderPath;
-      if (custom != null && custom.isNotEmpty) roots.add(custom);
+      if (custom != null && custom.isNotEmpty) {
+        final canonical = p.canonicalize(custom);
+        final isRoot = p.dirname(canonical) == canonical;
+        if (!isRoot) {
+          roots.add(canonical);
+        }
+      }
     } catch (_) {}
 
     try {
@@ -110,9 +148,9 @@ class DownloadPathGuard {
       if (ext != null) roots.add(ext.path);
     } catch (_) {}
 
-    try {
+    if (!kIsWeb && Platform.isAndroid) {
       roots.add('/storage/emulated/0/Download/PrismMusic');
-    } catch (_) {}
+    }
 
     for (final getter in <Future<Directory> Function()>[
       getApplicationDocumentsDirectory,

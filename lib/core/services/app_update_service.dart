@@ -559,17 +559,56 @@ class AppUpdateService {
       }
 
       final savePath = '${updatesDir.path}/PrismMusic_$safeVersion.apk';
+      final tempPath = '$savePath.tmp';
       final file = File(savePath);
-      if (await file.exists()) {
-        await file.delete();
+      final tempFile = File(tempPath);
+      if (await tempFile.exists()) {
+        await tempFile.delete();
+      }
+
+      // Per-hop redirect validation before downloading payload bytes
+      var currentUrl = downloadUrl;
+      const maxRedirects = 4;
+      for (var hop = 0; hop <= maxRedirects; hop++) {
+        if (!_isAllowedReleaseHost(currentUrl)) {
+          downloadState.value = downloadState.value.copyWith(
+            status: UpdateStatus.failed,
+            errorMessage: 'Download redirected to an untrusted host.',
+          );
+          return;
+        }
+        final probe = await _dio.head<void>(
+          currentUrl,
+          cancelToken: _downloadCancelToken,
+          options: Options(
+            followRedirects: false,
+            validateStatus: (s) => s != null && s < 400,
+            headers: const {'User-Agent': 'Prism-Music-App'},
+          ),
+        );
+        final status = probe.statusCode ?? 200;
+        if (status >= 300 && status < 400) {
+          final loc = probe.headers.value('location');
+          if (loc == null || loc.isEmpty || hop == maxRedirects) {
+            downloadState.value = downloadState.value.copyWith(
+              status: UpdateStatus.failed,
+              errorMessage: 'Download redirect chain invalid or too deep.',
+            );
+            return;
+          }
+          currentUrl = Uri.parse(currentUrl).resolve(loc).toString();
+          continue;
+        }
+        break;
       }
 
       final response = await _dio.download(
-        downloadUrl,
-        savePath,
+        currentUrl,
+        tempPath,
         cancelToken: _downloadCancelToken,
         options: Options(
-          headers: {
+          followRedirects: false,
+          headers: const {
             'User-Agent': 'Prism-Music-App',
           },
         ),
@@ -595,8 +634,8 @@ class AppUpdateService {
 
       final finalUrl = response.realUri.toString();
       if (!_isAllowedReleaseHost(finalUrl)) {
-        if (await file.exists()) {
-          await file.delete();
+        if (await tempFile.exists()) {
+          await tempFile.delete();
         }
         downloadState.value = downloadState.value.copyWith(
           status: UpdateStatus.failed,
@@ -606,12 +645,12 @@ class AppUpdateService {
       }
 
       // Verify file downloaded successfully
-      if (await file.exists() && await file.length() > 0) {
+      if (await tempFile.exists() && await tempFile.length() > 0) {
         // SEC-13 / FIX-16: Fail-closed checksum verification against authentic release hash
         final shaUrl = info.apkSha256DownloadUrl;
         if (shaUrl == null || shaUrl.isEmpty || !_isAllowedReleaseHost(shaUrl)) {
           logError('AppUpdateService: Missing or untrusted APK SHA-256 URL; aborting install.');
-          await file.delete();
+          await tempFile.delete();
           downloadState.value = downloadState.value.copyWith(
             status: UpdateStatus.failed,
             errorMessage: 'Integrity check failed: release checksum is missing or untrusted.',
@@ -620,26 +659,53 @@ class AppUpdateService {
         }
 
         try {
-          final shaRes = await _client.get(
-            Uri.parse(shaUrl),
-            headers: const {'User-Agent': 'Prism-Music-App'},
-          ).timeout(const Duration(seconds: 10));
-
-          if (shaRes.statusCode != 200) {
-            logError('AppUpdateService: Checksum fetch failed with HTTP ${shaRes.statusCode}');
-            await file.delete();
-            downloadState.value = downloadState.value.copyWith(
-              status: UpdateStatus.failed,
-              errorMessage: 'Integrity check failed: unable to fetch checksum (HTTP ${shaRes.statusCode}).',
-            );
-            return;
+          var shaCurrentUrl = shaUrl;
+          String? shaBody;
+          for (var hop = 0; hop <= maxRedirects; hop++) {
+            if (!_isAllowedReleaseHost(shaCurrentUrl)) {
+              throw const FormatException('Checksum redirected to untrusted host');
+            }
+            final request = http.Request('GET', Uri.parse(shaCurrentUrl))
+              ..followRedirects = false
+              ..headers['User-Agent'] = 'Prism-Music-App';
+            final streamed = await _client
+                .send(request)
+                .timeout(const Duration(seconds: 10));
+            final code = streamed.statusCode;
+            if (code >= 300 && code < 400) {
+              final loc = streamed.headers['location'];
+              await streamed.stream.drain<void>().catchError((_) {});
+              if (loc == null || loc.isEmpty || hop == maxRedirects) {
+                throw const FormatException('Checksum redirect invalid');
+              }
+              shaCurrentUrl = Uri.parse(shaCurrentUrl).resolve(loc).toString();
+              continue;
+            }
+            if (code != 200) {
+              await streamed.stream.drain<void>().catchError((_) {});
+              logError('AppUpdateService: Checksum fetch failed with HTTP $code');
+              await tempFile.delete();
+              downloadState.value = downloadState.value.copyWith(
+                status: UpdateStatus.failed,
+                errorMessage: 'Integrity check failed: unable to fetch checksum (HTTP $code).',
+              );
+              return;
+            }
+            final bytes = <int>[];
+            await for (final chunk in streamed.stream.timeout(const Duration(seconds: 10))) {
+              if (bytes.length + chunk.length > 4096) {
+                throw const FormatException('Checksum payload too large');
+              }
+              bytes.addAll(chunk);
+            }
+            shaBody = utf8.decode(bytes);
+            break;
           }
-
           final expectedHash =
-              shaRes.body.trim().split(RegExp(r'\s+')).first.toLowerCase();
+              (shaBody ?? '').trim().split(RegExp(r'\s+')).first.toLowerCase();
           if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(expectedHash)) {
             logError('AppUpdateService: Malformed SHA-256 checksum payload.');
-            await file.delete();
+            await tempFile.delete();
             downloadState.value = downloadState.value.copyWith(
               status: UpdateStatus.failed,
               errorMessage: 'Integrity check failed: invalid checksum format.',
@@ -647,25 +713,29 @@ class AppUpdateService {
             return;
           }
 
-          final digest = await crypto.sha256.bind(file.openRead()).first;
+          final digest = await crypto.sha256.bind(tempFile.openRead()).first;
           final actualHash = digest.toString().toLowerCase();
 
           if (actualHash != expectedHash) {
             logError(
               'AppUpdateService: Integrity check failed! Expected: $expectedHash, Actual: $actualHash',
             );
-            await file.delete();
+            await tempFile.delete();
             downloadState.value = downloadState.value.copyWith(
               status: UpdateStatus.failed,
               errorMessage: 'Integrity check failed: checksum mismatch.',
             );
             return;
           }
+          if (await file.exists()) {
+            await file.delete();
+          }
+          await tempFile.rename(savePath);
           logDebug('AppUpdateService: APK integrity verified via SHA-256 ($actualHash)');
         } catch (shaErr) {
           logError('AppUpdateService: Error verifying APK checksum', shaErr);
-          if (await file.exists()) {
-            await file.delete();
+          if (await tempFile.exists()) {
+            await tempFile.delete();
           }
           downloadState.value = downloadState.value.copyWith(
             status: UpdateStatus.failed,
@@ -916,6 +986,12 @@ class AppUpdateService {
     final uri = Uri.tryParse(rawUrl);
     if (uri == null || uri.scheme.toLowerCase() != 'https') return false;
     if (uri.userInfo.isNotEmpty) return false;
+    final lowerPath = uri.path.toLowerCase();
+    if (lowerPath.contains('..') ||
+        lowerPath.contains('%2e') ||
+        lowerPath.contains('\\')) {
+      return false;
+    }
     final host = uri.host.toLowerCase();
     if (host == 'github.com') {
       return uri.path.startsWith(_repoReleasePrefix);

@@ -30,7 +30,14 @@ class _PartyModeSheetState extends State<PartyModeSheet> {
     setState(() => _loading = true);
     try {
       if (start) {
-        await _service.startServer();
+        final started = await _service.startServer();
+        if (!started && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not start Party Mode server (port may be busy).'),
+            ),
+          );
+        }
       } else {
         await _service.stopServer();
       }
@@ -53,10 +60,12 @@ class _PartyModeSheetState extends State<PartyModeSheet> {
     final spec = context.prismSpec;
     final isRunning = _service.isRunning;
     final pin = _service.pin;
-    final shareUrl = '${_service.serverUrl}?pin=$pin';
+    // Fragment (#pin=) keeps the PIN out of HTTP request lines and server logs
+    // and matches the embedded web client's window.location.hash parser.
+    final shareUrl = '${_service.serverUrl}#pin=$pin';
 
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,

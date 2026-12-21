@@ -83,8 +83,24 @@ class CollaborativeQueueService {
     if (store.length > 200) {
       store.removeWhere((_, list) =>
           list.every((t) => now.difference(t) > const Duration(minutes: 1)));
-      if (store.length > 200) {
-        store.clear();
+      // Evict oldest single non-locked entries (never wipe active lockouts)
+      while (store.length > 200) {
+        String? oldestKey;
+        DateTime? oldestTime;
+        for (final entry in store.entries) {
+          if (entry.value.isEmpty) {
+            oldestKey = entry.key;
+            break;
+          }
+          final last = entry.value.last;
+          if (entry.value.length < 5 &&
+              (oldestTime == null || last.isBefore(oldestTime))) {
+            oldestTime = last;
+            oldestKey = entry.key;
+          }
+        }
+        if (oldestKey == null) break;
+        store.remove(oldestKey);
       }
     }
     final attempts = store.putIfAbsent(ip, () => []);
@@ -130,8 +146,9 @@ class CollaborativeQueueService {
       _server = await HttpServer.bind(
         InternetAddress.anyIPv4,
         _port,
-        shared: true,
+        shared: false,
       );
+      _server!.idleTimeout = const Duration(seconds: 15);
 
       logDebug('Party Mode server started at port $_port on host $_localIp');
 
@@ -180,6 +197,24 @@ class CollaborativeQueueService {
       return;
     }
 
+    // DNS rebinding guard: validate Host header against exact allowed hosts
+    final hostHeader = request.headers.value(HttpHeaders.hostHeader)?.toLowerCase();
+    final allowedHosts = <String>{
+      if (_localIp != null) '${_localIp!.toLowerCase()}:$_port',
+      '127.0.0.1:$_port',
+      'localhost:$_port',
+      if (_localIp != null) _localIp!.toLowerCase(),
+      '127.0.0.1',
+      'localhost',
+    };
+    if (hostHeader != null && !allowedHosts.contains(hostHeader)) {
+      request.response.statusCode = HttpStatus.forbidden;
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode({'error': 'Invalid Host header'}));
+      await request.response.close();
+      return;
+    }
+
     final origin = request.headers.value('origin');
     final allowedOrigins = <String>{
       if (_localIp != null)
@@ -187,7 +222,14 @@ class CollaborativeQueueService {
       Uri(scheme: 'http', host: '127.0.0.1', port: _port).toString(),
       Uri(scheme: 'http', host: 'localhost', port: _port).toString(),
     };
-    if (origin != null && allowedOrigins.contains(origin)) {
+    if (origin != null) {
+      if (!allowedOrigins.contains(origin)) {
+        request.response.statusCode = HttpStatus.forbidden;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(jsonEncode({'error': 'Cross-origin request rejected'}));
+        await request.response.close();
+        return;
+      }
       request.response.headers.add('Access-Control-Allow-Origin', origin);
       request.response.headers.add('Vary', 'Origin');
     }
@@ -204,12 +246,32 @@ class CollaborativeQueueService {
 
     try {
       if (path == '/' || path == '/index.html' || path == '/party') {
+        if (request.method != 'GET') {
+          request.response.statusCode = HttpStatus.methodNotAllowed;
+          await request.response.close();
+          return;
+        }
         await _serveWebClient(request);
       } else if (path == '/api/session') {
+        if (request.method != 'GET') {
+          request.response.statusCode = HttpStatus.methodNotAllowed;
+          await request.response.close();
+          return;
+        }
         await _serveSessionState(request);
       } else if (path == '/api/search') {
+        if (request.method != 'GET') {
+          request.response.statusCode = HttpStatus.methodNotAllowed;
+          await request.response.close();
+          return;
+        }
         await _handleSearch(request);
-      } else if (path == '/api/queue/add' && request.method == 'POST') {
+      } else if (path == '/api/queue/add') {
+        if (request.method != 'POST') {
+          request.response.statusCode = HttpStatus.methodNotAllowed;
+          await request.response.close();
+          return;
+        }
         await _handleQueueAdd(request);
       } else {
         request.response.statusCode = HttpStatus.notFound;

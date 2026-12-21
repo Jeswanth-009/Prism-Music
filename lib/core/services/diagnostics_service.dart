@@ -135,9 +135,23 @@ class DiagnosticsService {
   /// Redacts Personally Identifiable Information (user directories, IP addresses, tokens) from [text].
   static String sanitizeText(String text) => PiiSanitizer.sanitize(text);
 
+  static dynamic _sanitizeValue(dynamic value) {
+    if (value is String) return PiiSanitizer.sanitize(value);
+    if (value is Map) {
+      return value.map(
+        (k, v) => MapEntry(k.toString(), _sanitizeValue(v)),
+      );
+    }
+    if (value is List) {
+      return value.map(_sanitizeValue).toList();
+    }
+    return value;
+  }
+
   /// Generates an entirely local, privacy-sanitized diagnostics bundle.
   Future<Map<String, dynamic>> generateSanitizedLocalBundle() async {
     final raw = await collectDiagnostics();
+    final sanitizedSystem = _sanitizeValue(raw) as Map<String, dynamic>;
     final sanitizedMap = <String, dynamic>{
       'diagnosticsVersion': 1,
       'exportedAt': DateTime.now().toUtc().toIso8601String(),
@@ -146,7 +160,7 @@ class DiagnosticsService {
         'piiSanitized': true,
         'mode': 'local_export_only',
       },
-      'system': raw,
+      'system': sanitizedSystem,
     };
     return sanitizedMap;
   }

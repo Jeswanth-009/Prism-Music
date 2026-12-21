@@ -58,16 +58,21 @@ Future<void> initializeDependencies() async {
   getIt.registerLazySingleton<Dio>(() {
     final dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 15),
+      sendTimeout: const Duration(seconds: 15),
       receiveTimeout: const Duration(seconds: 20),
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       },
     ));
-    
-    // Add interceptors for logging and error handling (debug mode only)
+
+    // Add interceptors for error logging only (never log headers/tokens/queries)
     if (kDebugMode) {
       dio.interceptors.add(LogInterceptor(
+        request: false,
+        requestHeader: false,
         requestBody: false,
+        responseHeader: false,
         responseBody: false,
         error: true,
       ));

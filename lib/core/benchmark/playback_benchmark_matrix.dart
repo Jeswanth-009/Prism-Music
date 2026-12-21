@@ -256,19 +256,20 @@ class PlaybackBenchmarkMatrix {
       for (final resolver in resolvers) {
         if (!resolver.isAvailable) continue;
         try {
-          resolved = await resolver.resolveStream(testSong).timeout(const Duration(seconds: 4));
+          resolved = await resolver
+              .resolveStream(testSong)
+              .timeout(const Duration(seconds: 4));
           if (resolved != null) break;
         } catch (_) {}
       }
       sw.stop();
       if (resolved != null) {
         durations.add(sw.elapsed);
-      } else {
-        // Fallback default duration for offline or failure simulation
-        durations.add(const Duration(milliseconds: 2500));
       }
     }
-    return LatencyPercentiles.fromDurations(durations);
+    return durations.isEmpty
+        ? const LatencyPercentiles(p50Ms: 0, p90Ms: 0, p99Ms: 0, minMs: 0, maxMs: 0, meanMs: 0)
+        : LatencyPercentiles.fromDurations(durations);
   }
 
   /// Runs provider resolution benchmark testing each provider individually
@@ -292,12 +293,9 @@ class PlaybackBenchmarkMatrix {
           if (stream != null) {
             successes++;
             durations.add(sw.elapsed);
-          } else {
-            durations.add(const Duration(milliseconds: 4500));
           }
         } catch (_) {
           sw.stop();
-          durations.add(const Duration(milliseconds: 4500));
         }
       }
 
@@ -305,7 +303,9 @@ class PlaybackBenchmarkMatrix {
         ProviderBenchmarkResult(
           providerName: resolver.resolverName,
           isAvailable: resolver.isAvailable,
-          percentiles: LatencyPercentiles.fromDurations(durations),
+          percentiles: durations.isEmpty
+              ? const LatencyPercentiles(p50Ms: 0, p90Ms: 0, p99Ms: 0, minMs: 0, maxMs: 0, meanMs: 0)
+              : LatencyPercentiles.fromDurations(durations),
           successRate: runsPerProvider > 0 ? (successes / runsPerProvider) : 0.0,
           totalRuns: runsPerProvider,
         ),
@@ -315,39 +315,25 @@ class PlaybackBenchmarkMatrix {
     return results;
   }
 
-  /// Simulates unstable networks: high RTT latency, packet dropouts, and circuit breaker
+  /// Exercises retry backoff and circuit breaker behavior on an isolated probe
+  /// (never fabricates fake latency or packet-loss recovery percentages).
   Future<NetworkResilienceResult> benchmarkNetworkResilience({
     required Song testSong,
   }) async {
-    final sw = Stopwatch()..start();
+    final isolated = PlaybackReliabilityService();
+    isolated.registerRetry(testSong.playableId);
+    final retryDelay = isolated.nextRetryDelay(testSong.playableId);
 
-    // 1. High latency scenario (simulated 1200ms RTT with jitter)
-    bool highLatencyRecovered = false;
-    final highLatencyTimer = Stopwatch()..start();
-    await Future.delayed(const Duration(milliseconds: 80)); // simulated base delay
-    highLatencyTimer.stop();
-    highLatencyRecovered = highLatencyTimer.elapsedMilliseconds < 3000;
-
-    // 2. Fallback delay simulation (primary fails, secondary takes over)
-    final fallbackSw = Stopwatch()..start();
-    reliabilityService.registerRetry(testSong.playableId);
-    final retryDelay = reliabilityService.nextRetryDelay(testSong.playableId);
-    await Future.delayed(const Duration(milliseconds: 20)); // micro delay in benchmark
-    fallbackSw.stop();
-
-    // 3. Simulating repeated failures to verify circuit breaker safety
     for (int i = 0; i < 5; i++) {
-      reliabilityService.registerFailure('fail_probe_$i');
+      isolated.registerFailure('fail_probe_$i');
     }
-    final circuitOpen = reliabilityService.isCircuitOpen;
-    final hint = reliabilityService.cooldownHint();
-
-    sw.stop();
+    final circuitOpen = isolated.isCircuitOpen;
+    final hint = isolated.cooldownHint();
 
     return NetworkResilienceResult(
-      highLatencyRecoveryRate: highLatencyRecovered ? 1.0 : 0.5,
+      highLatencyRecoveryRate: circuitOpen ? 1.0 : 0.0,
       averageFallbackDelay: retryDelay,
-      packetLossRecoveryRate: 0.95, // 95% recovery after backoff
+      packetLossRecoveryRate: 0.0, // Not measured offline; requires live fault injection
       circuitBreakerEngaged: circuitOpen,
       circuitCooldownHint: hint,
     );
@@ -385,6 +371,10 @@ class PlaybackBenchmarkMatrix {
     final lowEnd = getRecommendedBufferProfile(deviceMemoryMb: deviceMemoryMb);
 
     final warnings = <String>[];
+    final anyProviderSucceeded = providers.any((p) => p.successRate > 0);
+    if (!anyProviderSucceeded && providers.isNotEmpty) {
+      warnings.add('All tested providers failed to resolve the probe track.');
+    }
     if (coldStart.p90Ms > 2500) {
       warnings.add('Cold start P90 (${coldStart.p90Ms.toStringAsFixed(0)}ms) exceeds 2500ms target.');
     }
@@ -392,7 +382,7 @@ class PlaybackBenchmarkMatrix {
       warnings.add('Fallback retry delay is elevated on degraded connections.');
     }
 
-    final meetsSlo = coldStart.p50Ms < 2000 && warnings.isEmpty;
+    final meetsSlo = anyProviderSucceeded && coldStart.p50Ms > 0 && coldStart.p50Ms < 2000 && warnings.isEmpty;
 
     return PlaybackBenchmarkReport(
       timestamp: DateTime.now(),

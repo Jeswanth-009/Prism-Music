@@ -23,6 +23,7 @@ class KidsModeService extends ChangeNotifier {
   static const String _kMaskLyricsKey = 'kids_mask_lyrics';
   static const String _kPinHashKey = 'kids_mode_pin_hash';
   static const String _kSaltKey = 'kids_mode_salt';
+  static const String _kHasPinFlagKey = 'kids_mode_has_pin';
   static const String _kFailedAttemptsKey = 'kids_mode_failed_attempts';
   static const String _kLockoutUntilKey = 'kids_mode_lockout_until';
 
@@ -33,6 +34,7 @@ class KidsModeService extends ChangeNotifier {
   bool _isEnabled = false;
   bool _blockExplicitTracks = true;
   bool _maskExplicitLyrics = true;
+  bool _hasPinSetFlag = false;
   String? _pinHash;
   String? _salt;
   int _failedAttempts = 0;
@@ -41,7 +43,7 @@ class KidsModeService extends ChangeNotifier {
   bool get isEnabled => _isEnabled;
   bool get blockExplicitTracks => _isEnabled ? _blockExplicitTracks : false;
   bool get maskExplicitLyrics => _isEnabled ? _maskExplicitLyrics : false;
-  bool get hasPin => _pinHash != null && _pinHash!.isNotEmpty;
+  bool get hasPin => _hasPinSetFlag || (_pinHash != null && _pinHash!.isNotEmpty);
   bool get isLockedOut =>
       _lockoutUntil != null && DateTime.now().isBefore(_lockoutUntil!);
   Duration get remainingLockout =>
@@ -87,6 +89,7 @@ class KidsModeService extends ChangeNotifier {
     try {
       _pinHash = null;
       _salt = null;
+      _hasPinSetFlag = false;
       _failedAttempts = 0;
       _lockoutUntil = null;
 
@@ -96,6 +99,8 @@ class KidsModeService extends ChangeNotifier {
           _box?.get(_kBlockExplicitKey, defaultValue: true) as bool? ?? true;
       _maskExplicitLyrics =
           _box?.get(_kMaskLyricsKey, defaultValue: true) as bool? ?? true;
+      _hasPinSetFlag =
+          _box?.get(_kHasPinFlagKey, defaultValue: false) as bool? ?? false;
       _failedAttempts =
           (_box?.get(_kFailedAttemptsKey, defaultValue: 0) as num?)?.toInt() ?? 0;
       final lockoutMs = _box?.get(_kLockoutUntilKey) as int?;
@@ -106,6 +111,10 @@ class KidsModeService extends ChangeNotifier {
       try {
         _pinHash = await _secureStorage.read(key: _kPinHashKey);
         _salt = await _secureStorage.read(key: _kSaltKey);
+        if (_pinHash != null && _pinHash!.isNotEmpty) {
+          _hasPinSetFlag = true;
+          await _box?.put(_kHasPinFlagKey, true);
+        }
       } catch (e) {
         if (e is! MissingPluginException) {
           debugPrint('KidsModeService secure storage read error: $e');
@@ -180,10 +189,12 @@ class KidsModeService extends ChangeNotifier {
 
     _pinHash = hash;
     _salt = salt;
+    _hasPinSetFlag = true;
     _isEnabled = true;
     _failedAttempts = 0;
     _lockoutUntil = null;
     await _box?.put(_kEnabledKey, true);
+    await _box?.put(_kHasPinFlagKey, true);
     await _box?.put(_kFailedAttemptsKey, 0);
     await _box?.delete(_kLockoutUntilKey);
 
@@ -191,22 +202,10 @@ class KidsModeService extends ChangeNotifier {
     return true;
   }
 
-  /// Disables Kids Mode after verifying 4-digit PIN
+  /// Disables Kids Mode after verifying 4-digit PIN (lockout-enforced)
   Future<bool> verifyPinAndDisable(String pin) async {
     if (isLockedOut) return false;
     if (!verifyPin(pin)) {
-      _failedAttempts++;
-      await _box?.put(_kFailedAttemptsKey, _failedAttempts);
-      if (_failedAttempts >= 5) {
-        final backoffSec =
-            (30 * (1 << (_failedAttempts - 5).clamp(0, 10))).clamp(30, 900);
-        _lockoutUntil = DateTime.now().add(Duration(seconds: backoffSec));
-        await _box?.put(
-          _kLockoutUntilKey,
-          _lockoutUntil!.millisecondsSinceEpoch,
-        );
-      }
-      notifyListeners();
       return false;
     }
 
@@ -219,6 +218,29 @@ class KidsModeService extends ChangeNotifier {
 
     notifyListeners();
     return true;
+  }
+
+  void _recordFailedPinAttempt() {
+    _failedAttempts++;
+    unawaited(_box?.put(_kFailedAttemptsKey, _failedAttempts));
+    if (_failedAttempts >= 5) {
+      final backoffSec =
+          (30 * (1 << (_failedAttempts - 5).clamp(0, 10))).clamp(30, 900);
+      _lockoutUntil = DateTime.now().add(Duration(seconds: backoffSec));
+      unawaited(
+        _box?.put(_kLockoutUntilKey, _lockoutUntil!.millisecondsSinceEpoch),
+      );
+    }
+    notifyListeners();
+  }
+
+  void _resetPinAttempts() {
+    if (_failedAttempts != 0 || _lockoutUntil != null) {
+      _failedAttempts = 0;
+      _lockoutUntil = null;
+      unawaited(_box?.put(_kFailedAttemptsKey, 0));
+      unawaited(_box?.delete(_kLockoutUntilKey));
+    }
   }
 
   /// Sets Kids Mode enabled state directly (requires verifyPinAndDisable when a PIN is set)
@@ -234,20 +256,36 @@ class KidsModeService extends ChangeNotifier {
   /// Alias for setKidsModeEnabled
   Future<void> setEnabledWithoutPin(bool enabled) => setKidsModeEnabled(enabled);
 
-  /// Verifies entered PIN against stored cryptographic hash
+  /// Verifies entered PIN against stored cryptographic hash.
+  /// Fail-closed if a PIN is flagged as configured but secure storage failed.
+  /// Enforces brute-force lockout across ALL PIN-gated entry points.
   bool verifyPin(String pin) {
     if (isLockedOut) return false;
-    if (_pinHash == null || _salt == null) return true; // No PIN set
-    if (!_pinRegex.hasMatch(pin)) return false;
+    if (_pinHash == null || _salt == null) {
+      if (_hasPinSetFlag) {
+        // Fail closed when secure storage read failed for an existing PIN
+        return false;
+      }
+      return true; // No PIN configured yet
+    }
+    if (!_pinRegex.hasMatch(pin)) {
+      _recordFailedPinAttempt();
+      return false;
+    }
     final hash = _hashPin(pin, _salt!);
-    if (_constantTimeEquals(hash, _pinHash!)) return true;
+    if (_constantTimeEquals(hash, _pinHash!)) {
+      _resetPinAttempts();
+      return true;
+    }
 
     final legacyHash = _legacyHashPin(pin, _salt!);
     if (_constantTimeEquals(legacyHash, _pinHash!)) {
       _pinHash = hash;
+      _resetPinAttempts();
       unawaited(_persistUpgradedHash(hash, _salt!));
       return true;
     }
+    _recordFailedPinAttempt();
     return false;
   }
 
