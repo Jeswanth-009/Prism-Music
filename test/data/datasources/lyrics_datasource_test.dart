@@ -107,7 +107,8 @@ void main() {
       expect(plain.contains('\x00'), isFalse);
       expect(plain.contains('\x07'), isFalse);
       expect(plain.contains('<script>'), isFalse);
-      expect(plain, startsWith('Line1alert(1) '));
+      expect(plain.contains('alert(1)'), isFalse);
+      expect(plain, startsWith('Line1 '));
     });
   });
 }

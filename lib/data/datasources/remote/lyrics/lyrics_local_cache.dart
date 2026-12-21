@@ -203,6 +203,10 @@ class LyricsLocalCache {
   }) async {
     try {
       final box = await _getBox();
+      if (box.length >= _maxEntries) {
+        final oldestKey = box.keys.first;
+        await box.delete(oldestKey);
+      }
       final key = cacheKey(
         title,
         artist,
@@ -227,7 +231,7 @@ class LyricsLocalCache {
     Duration? duration,
     String? version,
     String provider = 'LRCLIB',
-    Duration maxAge = const Duration(days: 3),
+    Duration maxAge = const Duration(hours: 2),
   }) async {
     try {
       final box = await _getBox();

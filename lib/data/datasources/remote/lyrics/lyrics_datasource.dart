@@ -61,7 +61,6 @@ class LyricsDataSourceImpl implements LyricsDataSource {
   static const int _maxSyncedLines = 2000;
   static const int _maxSyncedLineChars = 500;
   static final RegExp _controlChars = RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]');
-  static final RegExp _dangerousHtml = RegExp(r'<\s*(script|style)\b', caseSensitive: false);
   static final RegExp _htmlTags = RegExp(r'<[^>]*>');
 
   static const Set<String> regionalAndScraperProviderIds = {
@@ -165,11 +164,15 @@ class LyricsDataSourceImpl implements LyricsDataSource {
     }
   }
 
+  static final RegExp _scriptStyleBlock = RegExp(
+    r'<(script|style)\b[^>]*>[\s\S]*?</\1>',
+    caseSensitive: false,
+  );
+
   static String _sanitizeString(String raw, int maxLen) {
     var s = raw.replaceAll(_controlChars, '');
-    if (_dangerousHtml.hasMatch(s)) {
-      s = s.replaceAll(_htmlTags, '');
-    }
+    s = s.replaceAll(_scriptStyleBlock, '');
+    s = s.replaceAll(_htmlTags, '');
     return s.length > maxLen ? s.substring(0, maxLen) : s;
   }
 
@@ -184,7 +187,15 @@ class LyricsDataSourceImpl implements LyricsDataSource {
             startTimeMs: line.startTimeMs,
             endTimeMs: line.endTimeMs,
             text: _sanitizeString(line.text, _maxSyncedLineChars),
-            words: line.words,
+            words: line.words
+                ?.map(
+                  (w) => LyricWord(
+                    startTimeMs: w.startTimeMs,
+                    endTimeMs: w.endTimeMs,
+                    text: _sanitizeString(w.text, 128),
+                  ),
+                )
+                .toList(),
           ),
         )
         .toList();
@@ -192,9 +203,11 @@ class LyricsDataSourceImpl implements LyricsDataSource {
       songId: lyrics.songId,
       plainLyrics: cleanPlain,
       syncedLyrics: cleanSynced,
-      source: lyrics.source,
+      source: _sanitizeString(lyrics.source, 80),
       syncType: lyrics.syncType,
-      providerId: lyrics.providerId,
+      providerId: lyrics.providerId != null
+          ? _sanitizeString(lyrics.providerId!, 64)
+          : null,
     );
   }
 
