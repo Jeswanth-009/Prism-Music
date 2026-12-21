@@ -55,7 +55,7 @@ class CrossfadeEngine {
       return;
     }
 
-    _fadeTimer?.cancel();
+    cancel();
     _isCrossfading = true;
 
     // Start incoming player at 0.0 volume
@@ -65,40 +65,62 @@ class CrossfadeEngine {
     }
 
     final completer = Completer<void>();
+    _activeCompleter = completer;
     final stopwatch = Stopwatch()..start();
     const tickInterval = Duration(milliseconds: 50);
+    var tickInFlight = false;
 
     _fadeTimer = Timer.periodic(tickInterval, (timer) async {
-      final elapsed = stopwatch.elapsed;
-      final (outGain, inGain) = computeEqualPowerGains(elapsed, fadeDuration);
-
+      if (tickInFlight || completer.isCompleted) return;
+      tickInFlight = true;
       try {
-        await outgoingPlayer.setVolume(outGain);
-        await incomingPlayer.setVolume(inGain);
-      } catch (e) {
-        debugPrint('CrossfadeEngine: Error adjusting volumes: $e');
-      }
+        final elapsed = stopwatch.elapsed;
+        final (outGain, inGain) = computeEqualPowerGains(elapsed, fadeDuration);
 
-      if (elapsed >= fadeDuration) {
-        timer.cancel();
-        _isCrossfading = false;
         try {
-          await outgoingPlayer.stop();
-          await outgoingPlayer.setVolume(1.0); // Reset for next use
-          await incomingPlayer.setVolume(1.0);
-        } catch (_) {}
-        onComplete?.call();
-        completer.complete();
+          await outgoingPlayer.setVolume(outGain);
+          await incomingPlayer.setVolume(inGain);
+        } catch (e) {
+          debugPrint('CrossfadeEngine: Error adjusting volumes: $e');
+        }
+
+        if (elapsed >= fadeDuration) {
+          timer.cancel();
+          stopwatch.stop();
+          _fadeTimer = null;
+          _isCrossfading = false;
+          try {
+            await outgoingPlayer.stop();
+            await outgoingPlayer.setVolume(1.0); // Reset for next use
+            await incomingPlayer.setVolume(1.0);
+          } catch (_) {}
+          onComplete?.call();
+          if (!completer.isCompleted) {
+            completer.complete();
+          }
+          if (identical(_activeCompleter, completer)) {
+            _activeCompleter = null;
+          }
+        }
+      } finally {
+        tickInFlight = false;
       }
     });
 
     return completer.future;
   }
 
-  /// Cancels any active crossfade operation immediately.
+  Completer<void>? _activeCompleter;
+
+  /// Cancels any active crossfade operation immediately and completes waiters.
   void cancel() {
     _fadeTimer?.cancel();
     _fadeTimer = null;
     _isCrossfading = false;
+    final completer = _activeCompleter;
+    _activeCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
   }
 }

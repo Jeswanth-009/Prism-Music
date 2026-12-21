@@ -97,6 +97,7 @@ class SilenceDetector {
     }
 
     int endSample = totalSamples;
+    var foundTailNonSilence = false;
     for (int k = totalSamples - blockSize; k >= 0; k -= blockSize) {
       double sumSquares = 0.0;
       for (int j = 0; j < blockSize; j++) {
@@ -107,7 +108,23 @@ class SilenceDetector {
       final rms = math.sqrt(sumSquares / blockSize);
       if (rms >= linearThreshold) {
         endSample = k + blockSize;
+        foundTailNonSilence = true;
         break;
+      }
+    }
+    if (!foundTailNonSilence) {
+      final rem = totalSamples % blockSize;
+      if (rem > 0) {
+        double sumSquares = 0.0;
+        for (int j = 0; j < rem; j++) {
+          final raw = samples[j];
+          final s = raw.isFinite ? raw : 0.0;
+          sumSquares += s * s;
+        }
+        final rms = math.sqrt(sumSquares / rem);
+        if (rms >= linearThreshold) {
+          endSample = rem;
+        }
       }
     }
 

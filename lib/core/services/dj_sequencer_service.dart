@@ -89,22 +89,33 @@ class DjSequencerService {
       iterations++;
 
       for (int i = 0; i < ordered.length - 2; i++) {
-        for (int j = i + 2; j < ordered.length; j++) {
-          final a = ordered[i];
-          final b = ordered[i + 1];
-          final c = ordered[j - 1];
+        for (int j = i + 2; j <= ordered.length; j++) {
           final d = (j < ordered.length) ? ordered[j] : null;
 
-          final currentSegmentCost = _calculateBlendCost(a, b, scans[a.id]!, scans[b.id]!, flow) +
-              (d != null ? _calculateBlendCost(c, d, scans[c.id]!, scans[d.id]!, flow) : 0.0);
+          // Compute exact full cost for segment [i..j] so asymmetric flows
+          // (build/windDown) cannot regress internal edge directions.
+          double segmentCost(List<Song> list) {
+            var sum = 0.0;
+            final end = d != null ? j : j - 1;
+            for (int k = i; k < end; k++) {
+              final s1 = list[k];
+              final s2 = list[k + 1];
+              sum += _calculateBlendCost(s1, s2, scans[s1.id]!, scans[s2.id]!, flow);
+            }
+            return sum;
+          }
 
-          final reversedSegmentCost = _calculateBlendCost(a, c, scans[a.id]!, scans[c.id]!, flow) +
-              (d != null ? _calculateBlendCost(b, d, scans[b.id]!, scans[d.id]!, flow) : 0.0);
+          final currentSegmentCost = segmentCost(ordered);
+          final candidate = List<Song>.from(ordered);
+          candidate.replaceRange(i + 1, j, ordered.sublist(i + 1, j).reversed);
+          final reversedSegmentCost = segmentCost(candidate);
 
           if (reversedSegmentCost < currentSegmentCost - 0.01) {
-            // Reverse sub-list from i + 1 to j - 1
-            final segment = ordered.sublist(i + 1, j).reversed.toList();
-            ordered.replaceRange(i + 1, j, segment);
+            ordered.replaceRange(
+              i + 1,
+              j,
+              ordered.sublist(i + 1, j).reversed,
+            );
             improved = true;
             break;
           }
@@ -185,16 +196,17 @@ class DjSequencerService {
     }
   }
 
-  /// Octave-free BPM ratio difference (e.g. 70 bpm matches 140 bpm)
+  /// Symmetric octave-free BPM ratio difference (e.g. 70 bpm matches 140 bpm)
   double _calculateOctaveFreeBpmGap(double bpmA, double bpmB) {
-    if (bpmA <= 0 || bpmB <= 0) return 0.3;
+    if (!bpmA.isFinite || !bpmB.isFinite || bpmA <= 0 || bpmB <= 0) return 0.3;
 
     final scales = [0.5, 1.0, 2.0];
     double minGap = double.infinity;
 
     for (final scale in scales) {
       final scaledB = bpmB * scale;
-      final gap = ((bpmA - scaledB) / bpmA).abs();
+      final denom = bpmA < scaledB ? bpmA : scaledB;
+      final gap = ((bpmA - scaledB) / denom).abs();
       if (gap < minGap) minGap = gap;
     }
 

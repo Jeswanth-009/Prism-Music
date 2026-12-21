@@ -93,13 +93,15 @@ class OnsetDetector {
         currMag[k] = mag;
         frameEnergy += power;
 
-        final diff = mag - prevMag[k];
-        if (diff > 0.0) {
-          currentFlux += diff;
+        if (f > 0) {
+          final diff = mag - prevMag[k];
+          if (diff > 0.0) {
+            currentFlux += diff;
+          }
         }
       }
 
-      flux[f] = currentFlux;
+      flux[f] = f == 0 ? 0.0 : currentFlux;
       energy[f] = frameEnergy;
       final tmp = prevMag;
       prevMag = currMag;
