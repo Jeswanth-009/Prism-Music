@@ -560,6 +560,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     if (state.cachedAllResults != null &&
         effectiveQuery.isNotEmpty &&
         effectiveQuery == state.query.trim()) {
+      _searchGeneration++;
       final cached = state.cachedAllResults!;
       SearchResults sliced;
       switch (event.filter) {
@@ -579,7 +580,15 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
           sliced = SearchResults(playlists: cached.playlists);
           break;
         case SearchFilter.videos:
-          sliced = SearchResults(songs: cached.songs.where((s) => s.youtubeId != null).toList());
+          sliced = SearchResults(
+            songs: cached.songs
+                .where(
+                  (s) =>
+                      (s.youtubeId != null && s.youtubeId!.isNotEmpty) ||
+                      s.source == MusicSource.youtube,
+                )
+                .toList(),
+          );
           break;
         case SearchFilter.downloads:
           final dlService = _downloadService ??
@@ -587,12 +596,15 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
           sliced = SearchResults(songs: dlService?.searchDownloadedSongs(effectiveQuery) ?? <Song>[]);
           break;
       }
+      final keepTopResult =
+          event.filter == SearchFilter.all || event.filter == SearchFilter.songs;
       emit(state.copyWith(
         filter: event.filter,
         results: sliced,
         status: SearchStatus.success,
         hasMore: false,
         page: 1,
+        clearTopResult: !keepTopResult,
         clearErrorMessage: true,
         isOfflineResults: event.filter == SearchFilter.downloads,
       ));

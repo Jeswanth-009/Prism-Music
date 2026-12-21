@@ -55,8 +55,12 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
 
     // If a direct color is provided, use it
     if (event.primaryColor != null) {
-      if (state.primaryColor != event.primaryColor) {
-        emit(state.copyWith(primaryColor: event.primaryColor));
+      ++_colorExtractionGen;
+      if (state.primaryColor != event.primaryColor || state.isExtractingColor) {
+        emit(state.copyWith(
+          primaryColor: event.primaryColor,
+          isExtractingColor: false,
+        ));
       }
       return;
     }
@@ -65,9 +69,14 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     final imageUrl = event.imageUrl;
     if (imageUrl != null && imageUrl.isNotEmpty) {
       if (_colorCache.containsKey(imageUrl)) {
-        final cached = _colorCache[imageUrl]!;
-        if (state.primaryColor != cached) {
-          emit(state.copyWith(primaryColor: cached));
+        ++_colorExtractionGen;
+        final cached = _colorCache.remove(imageUrl)!;
+        _colorCache[imageUrl] = cached; // Promote LRU
+        if (state.primaryColor != cached || state.isExtractingColor) {
+          emit(state.copyWith(
+            primaryColor: cached,
+            isExtractingColor: false,
+          ));
         }
         return;
       }
@@ -79,13 +88,18 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
         final ImageProvider provider =
             (imageUrl.startsWith('http://') || imageUrl.startsWith('https://'))
                 ? CachedNetworkImageProvider(imageUrl)
-                : FileImage(File(imageUrl));
+                : FileImage(
+                    imageUrl.startsWith('file://')
+                        ? File.fromUri(Uri.parse(imageUrl))
+                        : File(imageUrl),
+                  );
         final paletteGenerator = await PaletteGenerator.fromImageProvider(
           provider,
+          size: const Size(112, 112),
           maximumColorCount: 20,
         );
 
-        if (gen != _colorExtractionGen) return;
+        if (emit.isDone || gen != _colorExtractionGen) return;
 
         // Get the dominant color or vibrant color
         Color? extractedColor = paletteGenerator.dominantColor?.color ??
@@ -111,10 +125,9 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
           emit(state.copyWith(isExtractingColor: false));
         }
       } catch (e) {
-        if (gen == _colorExtractionGen) {
-          // Fallback to default on error
+        if (!emit.isDone && gen == _colorExtractionGen) {
+          // Preserve existing accent on transient network/decode failure
           emit(state.copyWith(
-            primaryColor: state.defaultPrimaryColor,
             isExtractingColor: false,
           ));
         }
@@ -126,9 +139,11 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     ToggleDynamicColorEvent event,
     Emitter<ThemeState> emit,
   ) {
+    ++_colorExtractionGen;
     final enabled = !state.isDynamicColorEnabled;
     emit(state.copyWith(
       isDynamicColorEnabled: enabled,
+      isExtractingColor: false,
       primaryColor: enabled ? state.primaryColor : state.defaultPrimaryColor,
     ));
     SettingsService.instance.setDynamicAccent(enabled);
@@ -158,6 +173,7 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     ResetThemeEvent event,
     Emitter<ThemeState> emit,
   ) {
+    ++_colorExtractionGen;
     emit(const ThemeState());
     SettingsService.instance.setThemeMode(ThemeMode.system);
     SettingsService.instance.setDynamicAccent(true);

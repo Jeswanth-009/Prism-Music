@@ -1024,8 +1024,7 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
   ) async {
     final rawUrl = event.customCoverUrl?.trim();
     if (rawUrl != null && rawUrl.isNotEmpty) {
-      final hasScheme = rawUrl.startsWith('http://') || rawUrl.startsWith('https://');
-      if (hasScheme && !isSafePublicHttpsUrl(rawUrl)) {
+      if (!isSafePublicHttpsUrl(rawUrl)) {
         emit(state.copyWith(
           status: LibraryStatus.error,
           errorMessage: 'Cover URL must be a valid public HTTPS link',
@@ -1053,6 +1052,9 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
     if (emit.isDone) return;
     result.fold(
       (failure) => emit(state.copyWith(
+        playlists: state.playlists
+            .map((p) => p.id == target.id ? target : p)
+            .toList(),
         status: LibraryStatus.error,
         errorMessage: failure.message,
       )),

@@ -43,7 +43,10 @@ class MediaSessionCoordinator {
   }
 
   /// Called once when the PlayerBloc is created.
+  Object? _boundOwner;
+
   void bindBloc({
+    Object? owner,
     required Future<void> Function() onNext,
     required Future<void> Function() onPrevious,
     required Future<void> Function() onStop,
@@ -54,6 +57,7 @@ class MediaSessionCoordinator {
     required bool Function() hasNext,
     required bool Function() hasPrevious,
   }) {
+    _boundOwner = owner;
     _onNext = onNext;
     _onPrevious = onPrevious;
     _onStop = onStop;
@@ -63,6 +67,21 @@ class MediaSessionCoordinator {
     _onPlayMedia = onPlayMedia;
     _hasNext = hasNext;
     _hasPrevious = hasPrevious;
+  }
+
+  /// Releases bloc closures on disposal without clearing a replacement bloc.
+  void unbindBloc({Object? owner}) {
+    if (owner != null && !identical(_boundOwner, owner)) return;
+    _boundOwner = null;
+    _onNext = null;
+    _onPrevious = null;
+    _onStop = null;
+    _onToggleLike = null;
+    _onToggleShuffle = null;
+    _onCycleRepeat = null;
+    _onPlayMedia = null;
+    _hasNext = null;
+    _hasPrevious = null;
   }
 
   /// Car Mode / Android Auto play selection → route to bloc's playback logic.

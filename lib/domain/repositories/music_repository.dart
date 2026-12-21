@@ -1,3 +1,4 @@
+import 'package:equatable/equatable.dart';
 import 'package:fpdart/fpdart.dart' show Either;
 import '../../core/error/failures.dart';
 import '../../core/utils/cancellation_token.dart';
@@ -191,7 +192,7 @@ abstract class MusicRepository {
 }
 
 /// Search results containing all types
-class SearchResults {
+class SearchResults extends Equatable {
   final List<Song> songs;
   final List<Artist> artists;
   final List<Album> albums;
@@ -220,6 +221,9 @@ class SearchResults {
       playlists: playlists ?? this.playlists,
     );
   }
+
+  @override
+  List<Object?> get props => [songs, artists, albums, playlists];
 }
 
 /// Extended artist details with songs and albums

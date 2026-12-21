@@ -162,6 +162,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     // live bloc state — the notification therefore always reflects the real
     // queue (including appended recommendations).
     MediaSessionCoordinator.instance.bindBloc(
+      owner: this,
       onNext: () async {
         if (!isClosed) add(const NextEvent());
       },
@@ -2445,7 +2446,9 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     VideoPositionChangedEvent event,
     Emitter<PlayerState> emit,
   ) {
+    if (!state.isVideoMode) return;
     _videoPosition = event.position;
+    _progressController.updatePosition(event.position);
     if (!isClosed) {
       emit(state.copyWith(position: event.position));
     }
@@ -2475,6 +2478,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   @override
   Future<void> close() async {
     WidgetsBinding.instance.removeObserver(this);
+    MediaSessionCoordinator.instance.unbindBloc(owner: this);
     cancelSleepTimer();
     _cancelTrackStartWatchdog();
     _prefetchTimer?.cancel();
