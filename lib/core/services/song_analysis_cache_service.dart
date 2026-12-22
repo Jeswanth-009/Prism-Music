@@ -9,6 +9,29 @@ import '../dsp/silence_detector.dart';
 import '../models/song_scan_data.dart';
 import '../utils/logger.dart';
 
+List<double> _computeWaveformEnvelope(Float32List samples, {int buckets = 48}) {
+  if (samples.isEmpty || buckets <= 0) return const [];
+  final raw = List<double>.filled(buckets, 0.0);
+  double maxPeak = 0.0;
+  for (int b = 0; b < buckets; b++) {
+    final start = (b * samples.length) ~/ buckets;
+    final end = ((b + 1) * samples.length) ~/ buckets;
+    double peak = 0.0;
+    for (int i = start; i < end && i < samples.length; i++) {
+      final v = samples[i];
+      if (!v.isFinite) continue;
+      final a = v.abs();
+      if (a > peak) peak = a;
+    }
+    raw[b] = peak;
+    if (peak > maxPeak) maxPeak = peak;
+  }
+  if (maxPeak <= 1e-6) {
+    return List<double>.filled(buckets, 0.1, growable: false);
+  }
+  return raw.map((p) => (p / maxPeak).clamp(0.08, 1.0)).toList(growable: false);
+}
+
 SongScanData _runPcmAnalysisPayload(
   ({String songId, TransferableTypedData pcm, int sampleRate}) args,
 ) {
@@ -24,6 +47,7 @@ SongScanData _runPcmAnalysisPayload(
   final onsetResult = onsetDetector.analyze(monoSamples);
   final keyResult = keyEstimator.estimate(monoSamples);
   final silenceResult = silenceDetector.detect(monoSamples);
+  final peaks = _computeWaveformEnvelope(monoSamples);
 
   return SongScanData(
     songId: args.songId,
@@ -35,6 +59,7 @@ SongScanData _runPcmAnalysisPayload(
     tailSilenceSeconds: silenceResult.tailSilenceSeconds,
     bestPartStartSeconds: onsetResult.bestPartStartSeconds,
     bestPartEndSeconds: onsetResult.bestPartEndSeconds,
+    waveformPeaks: peaks,
     scannedAt: DateTime.now(),
   );
 }
@@ -79,6 +104,13 @@ class SongAnalysisCacheService {
   /// Saves physical scan results for [data.songId] with bounded LRU eviction.
   Future<void> saveScanData(SongScanData data) async {
     if (data.songId.trim().isEmpty) return;
+    if (!data.integratedLufs.isFinite ||
+        !data.truePeakDbfs.isFinite ||
+        !data.bpm.isFinite ||
+        !data.leadSilenceSeconds.isFinite ||
+        !data.tailSilenceSeconds.isFinite) {
+      return;
+    }
     try {
       final box = await _getBox();
       await box.put(data.songId, data.toMap());
@@ -178,6 +210,7 @@ class SongAnalysisCacheService {
     final onsetResult = onsetDetector.analyze(monoSamples);
     final keyResult = keyEstimator.estimate(monoSamples);
     final silenceResult = silenceDetector.detect(monoSamples);
+    final peaks = _computeWaveformEnvelope(monoSamples);
 
     return SongScanData(
       songId: songId,
@@ -189,6 +222,7 @@ class SongAnalysisCacheService {
       tailSilenceSeconds: silenceResult.tailSilenceSeconds,
       bestPartStartSeconds: onsetResult.bestPartStartSeconds,
       bestPartEndSeconds: onsetResult.bestPartEndSeconds,
+      waveformPeaks: peaks,
       scannedAt: DateTime.now(),
     );
   }

@@ -48,6 +48,7 @@ class BiquadBand {
   }
 
   void _updateCoefficients() {
+    final wasBypassed = _isBypassed;
     if ((_gainDb).abs() < 0.05) {
       // Flat bypass
       _isBypassed = true;
@@ -56,10 +57,12 @@ class BiquadBand {
       _b2 = 0.0;
       _a1 = 0.0;
       _a2 = 0.0;
+      if (!wasBypassed) reset();
       return;
     }
 
     _isBypassed = false;
+    if (wasBypassed) reset();
     final nyquist = sampleRate / 2.0;
     final maxFreq = math.max(10.0, nyquist - 100.0);
     final f0 = centerFrequency.clamp(10.0, maxFreq);

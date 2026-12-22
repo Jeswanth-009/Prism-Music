@@ -40,13 +40,24 @@ class _WaveformScrubberState extends State<WaveformScrubber> {
   @override
   void didUpdateWidget(covariant WaveformScrubber oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.scanData?.songId != widget.scanData?.songId) {
+    if (oldWidget.scanData?.songId != widget.scanData?.songId ||
+        oldWidget.scanData?.waveformPeaks != widget.scanData?.waveformPeaks) {
       _initBars();
       _dragProgress = null;
     }
   }
 
   void _initBars() {
+    final realPeaks = widget.scanData?.waveformPeaks;
+    if (realPeaks != null && realPeaks.isNotEmpty) {
+      // Resample real scanned peak envelope into _barCount bars
+      _barHeights = List.generate(_barCount, (i) {
+        final idx = (i * realPeaks.length) ~/ _barCount;
+        final peak = realPeaks[idx.clamp(0, realPeaks.length - 1)];
+        return (peak.isFinite ? peak : 0.15).clamp(0.12, 1.0);
+      });
+      return;
+    }
     final rand = math.Random(widget.scanData?.songId.hashCode ?? 42);
     _barHeights = List.generate(_barCount, (i) {
       // Create musical energy curve (lower at edges, energetic in middle climax)
@@ -121,7 +132,7 @@ class _WaveformScrubberState extends State<WaveformScrubber> {
                         borderRadius: BorderRadius.circular(12),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.amber.withOpacity(0.4),
+                            color: Colors.amber.withValues(alpha: 0.4),
                             blurRadius: 6,
                             offset: const Offset(0, 2),
                           ),
@@ -196,7 +207,7 @@ class _WaveformScrubberState extends State<WaveformScrubber> {
                     barHeights: _barHeights,
                     progress: effectiveProgress,
                     activeColor: accent,
-                    inactiveColor: theme.colorScheme.onSurface.withOpacity(0.2),
+                    inactiveColor: theme.colorScheme.onSurface.withValues(alpha: 0.2),
                   ),
                 ),
               ),
@@ -290,6 +301,7 @@ class _WaveformPainter extends CustomPainter {
   bool shouldRepaint(covariant _WaveformPainter oldDelegate) {
     return oldDelegate.progress != progress ||
         oldDelegate.activeColor != activeColor ||
-        oldDelegate.inactiveColor != inactiveColor;
+        oldDelegate.inactiveColor != inactiveColor ||
+        oldDelegate.barHeights != barHeights;
   }
 }

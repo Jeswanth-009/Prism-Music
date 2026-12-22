@@ -178,7 +178,113 @@ class EbuR128LoudnessMeter {
     return (lufs * 10).roundToDouble() / 10.0;
   }
 
-  /// Calculates true peak in dBFS.
+  /// Computes stereo integrated loudness in LUFS per ITU-R BS.1770-4
+  /// by summing channel mean-square powers (`z_L + z_R`) across 400ms blocks.
+  double calculateIntegratedLufsStereo(Float32List left, Float32List right) {
+    final len = math.min(left.length, right.length);
+    if (len == 0) return -70.0;
+
+    final subSize = (0.100 * sampleRate).round().clamp(1, 1 << 20);
+    final blockSize = subSize * 4;
+
+    double lHsS1 = 0.0, lHsS2 = 0.0, lHpS1 = 0.0, lHpS2 = 0.0;
+    double rHsS1 = 0.0, rHsS2 = 0.0, rHpS1 = 0.0, rHpS2 = 0.0;
+
+    double filterSample(double raw, bool isRight) {
+      final x = raw.isFinite ? raw : 0.0;
+      if (!isRight) {
+        final y1 = _b0Hs * x + lHsS1;
+        lHsS1 = _b1Hs * x - _a1Hs * y1 + lHsS2;
+        lHsS2 = _b2Hs * x - _a2Hs * y1;
+        final y2 = _b0Hp * y1 + lHpS1;
+        lHpS1 = _b1Hp * y1 - _a1Hp * y2 + lHpS2;
+        lHpS2 = _b2Hp * y1 - _a2Hp * y2;
+        if (!lHsS1.isFinite || !lHsS2.isFinite || !lHpS1.isFinite || !lHpS2.isFinite || !y2.isFinite) {
+          lHsS1 = lHsS2 = lHpS1 = lHpS2 = 0.0;
+          return 0.0;
+        }
+        return y2;
+      } else {
+        final y1 = _b0Hs * x + rHsS1;
+        rHsS1 = _b1Hs * x - _a1Hs * y1 + rHsS2;
+        rHsS2 = _b2Hs * x - _a2Hs * y1;
+        final y2 = _b0Hp * y1 + rHpS1;
+        rHpS1 = _b1Hp * y1 - _a1Hp * y2 + rHpS2;
+        rHpS2 = _b2Hp * y1 - _a2Hp * y2;
+        if (!rHsS1.isFinite || !rHsS2.isFinite || !rHpS1.isFinite || !rHpS2.isFinite || !y2.isFinite) {
+          rHsS1 = rHsS2 = rHpS1 = rHpS2 = 0.0;
+          return 0.0;
+        }
+        return y2;
+      }
+    }
+
+    if (len < blockSize) {
+      double sumL = 0.0, sumR = 0.0;
+      for (int i = 0; i < len; i++) {
+        final yL = filterSample(left[i].toDouble(), false);
+        final yR = filterSample(right[i].toDouble(), true);
+        sumL += yL * yL;
+        sumR += yR * yR;
+      }
+      final totalPower = (sumL + sumR) / len;
+      if (totalPower <= 1e-12) return -70.0;
+      final lufs = -0.691 + 10.0 * (math.log(totalPower) / math.ln10);
+      return math.max(-70.0, (lufs * 10).roundToDouble() / 10.0);
+    }
+
+    final subBlockCount = len ~/ subSize;
+    final subSums = Float64List(subBlockCount);
+    double subSum = 0.0;
+    int subIdx = 0;
+    int inSub = 0;
+    for (int i = 0; i < len; i++) {
+      final yL = filterSample(left[i].toDouble(), false);
+      final yR = filterSample(right[i].toDouble(), true);
+      subSum += yL * yL + yR * yR;
+      inSub++;
+      if (inSub == subSize) {
+        if (subIdx < subBlockCount) subSums[subIdx++] = subSum;
+        subSum = 0.0;
+        inSub = 0;
+      }
+    }
+
+    final numBlocks = subBlockCount - 3;
+    if (numBlocks <= 0) return -70.0;
+    final invBlockSize = 1.0 / blockSize;
+    final blockPowers = Float64List(numBlocks);
+    final absThreshold = math.pow(10.0, (-70.0 + 0.691) / 10.0).toDouble();
+    double sumAbs = 0.0;
+    int countAbs = 0;
+    for (int i = 0; i < numBlocks; i++) {
+      final z = (subSums[i] + subSums[i + 1] + subSums[i + 2] + subSums[i + 3]) * invBlockSize;
+      blockPowers[i] = z;
+      if (z > absThreshold) {
+        sumAbs += z;
+        countAbs++;
+      }
+    }
+    if (countAbs == 0) return -70.0;
+    final relThreshold = (sumAbs / countAbs) * 0.1;
+    double sumRel = 0.0;
+    int countRel = 0;
+    for (int i = 0; i < numBlocks; i++) {
+      final z = blockPowers[i];
+      if (z > absThreshold && z > relThreshold) {
+        sumRel += z;
+        countRel++;
+      }
+    }
+    if (countRel == 0) return -70.0;
+    final finalMean = sumRel / countRel;
+    if (finalMean <= 1e-12) return -70.0;
+    final lufs = -0.691 + 10.0 * (math.log(finalMean) / math.ln10);
+    return math.max(-70.0, (lufs * 10).roundToDouble() / 10.0);
+  }
+
+  /// Calculates true peak in dBFS using 4x Catmull-Rom cubic interpolation
+  /// between consecutive samples to catch inter-sample peaks.
   double calculateTruePeakDbfs(Float32List samples) {
     if (samples.isEmpty) return -100.0;
 
@@ -189,6 +295,27 @@ class EbuR128LoudnessMeter {
       final abs = raw.abs();
       if (abs > maxSample) {
         maxSample = abs;
+      }
+      // 4x oversampled inter-sample estimate when neighbors exist
+      if (i > 0 && i + 2 < samples.length) {
+        final p0 = samples[i - 1].isFinite ? samples[i - 1].toDouble() : 0.0;
+        final p1 = raw.toDouble();
+        final p2 = samples[i + 1].isFinite ? samples[i + 1].toDouble() : 0.0;
+        final p3 = samples[i + 2].isFinite ? samples[i + 2].toDouble() : 0.0;
+        for (int phase = 1; phase < 4; phase++) {
+          final t = phase * 0.25;
+          final t2 = t * t;
+          final t3 = t2 * t;
+          final interp = 0.5 *
+              ((2.0 * p1) +
+                  (-p0 + p2) * t +
+                  (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+                  (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3);
+          final ia = interp.abs();
+          if (ia.isFinite && ia > maxSample) {
+            maxSample = ia;
+          }
+        }
       }
     }
 

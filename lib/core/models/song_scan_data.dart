@@ -14,6 +14,7 @@ class SongScanData {
   final double tailSilenceSeconds;
   final double bestPartStartSeconds;
   final double bestPartEndSeconds;
+  final List<double>? waveformPeaks;
   final DateTime scannedAt;
 
   /// Estimated energy level from 0.0 (quiet/ambient) to 1.0 (loud/intense)
@@ -29,6 +30,7 @@ class SongScanData {
     required this.tailSilenceSeconds,
     required this.bestPartStartSeconds,
     required this.bestPartEndSeconds,
+    this.waveformPeaks,
     required this.scannedAt,
   });
 
@@ -43,11 +45,20 @@ class SongScanData {
       'tailSilenceSeconds': tailSilenceSeconds,
       'bestPartStartSeconds': bestPartStartSeconds,
       'bestPartEndSeconds': bestPartEndSeconds,
+      if (waveformPeaks != null) 'waveformPeaks': waveformPeaks,
       'scannedAt': scannedAt.toIso8601String(),
     };
   }
 
   factory SongScanData.fromMap(Map<dynamic, dynamic> map) {
+    final rawPeaks = map['waveformPeaks'];
+    List<double>? peaks;
+    if (rawPeaks is List && rawPeaks.isNotEmpty) {
+      peaks = rawPeaks
+          .whereType<num>()
+          .map((n) => n.toDouble().isFinite ? n.toDouble().clamp(0.0, 1.0) : 0.0)
+          .toList(growable: false);
+    }
     return SongScanData(
       songId: map['songId']?.toString() ?? '',
       integratedLufs: (map['integratedLufs'] as num?)?.toDouble() ?? -14.0,
@@ -58,6 +69,7 @@ class SongScanData {
       tailSilenceSeconds: (map['tailSilenceSeconds'] as num?)?.toDouble() ?? 0.0,
       bestPartStartSeconds: (map['bestPartStartSeconds'] as num?)?.toDouble() ?? 0.0,
       bestPartEndSeconds: (map['bestPartEndSeconds'] as num?)?.toDouble() ?? 0.0,
+      waveformPeaks: peaks,
       scannedAt: map['scannedAt'] != null
           ? DateTime.tryParse(map['scannedAt'].toString()) ?? DateTime.now()
           : DateTime.now(),
@@ -79,6 +91,7 @@ class SongScanData {
     double? tailSilenceSeconds,
     double? bestPartStartSeconds,
     double? bestPartEndSeconds,
+    List<double>? waveformPeaks,
     DateTime? scannedAt,
   }) {
     return SongScanData(
@@ -91,6 +104,7 @@ class SongScanData {
       tailSilenceSeconds: tailSilenceSeconds ?? this.tailSilenceSeconds,
       bestPartStartSeconds: bestPartStartSeconds ?? this.bestPartStartSeconds,
       bestPartEndSeconds: bestPartEndSeconds ?? this.bestPartEndSeconds,
+      waveformPeaks: waveformPeaks ?? this.waveformPeaks,
       scannedAt: scannedAt ?? this.scannedAt,
     );
   }

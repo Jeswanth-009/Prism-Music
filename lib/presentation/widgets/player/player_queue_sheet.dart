@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart' hide RepeatMode;
+import '../../../core/services/dj_sequencer_service.dart';
+import '../../../domain/entities/song.dart';
 import 'party_mode_sheet.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -65,6 +67,37 @@ class PlayerQueueSheet extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (state.queue.length - (state.queueIndex + 1) >= 2)
+                          IconButton(
+                            icon: const Icon(Icons.auto_awesome_rounded, size: 20),
+                            tooltip: 'Smart Mix Order',
+                            onPressed: () async {
+                              final bloc = context.read<PlayerBloc>();
+                              final messenger = ScaffoldMessenger.maybeOf(context);
+                              final startIdx = (state.queueIndex + 1).clamp(0, state.queue.length);
+                              final upcoming = state.queue.sublist(startIdx);
+                              if (upcoming.length < 2) return;
+                              final optimized = await DjSequencerService().optimizeSetOrder(upcoming);
+                              final working = List<Song>.from(upcoming);
+                              for (int target = 0; target < optimized.length; target++) {
+                                final currentPos = working.indexWhere((s) => s.id == optimized[target].id);
+                                if (currentPos != -1 && currentPos != target) {
+                                  final moved = working.removeAt(currentPos);
+                                  working.insert(target, moved);
+                                  bloc.add(ReorderQueueEvent(
+                                    oldIndex: startIdx + currentPos,
+                                    newIndex: startIdx + target,
+                                  ));
+                                }
+                              }
+                              messenger?.showSnackBar(
+                                const SnackBar(
+                                  content: Text('Queue ordered for smoother transitions'),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                            },
+                          ),
                         IconButton(
                           icon: const Icon(Icons.celebration_rounded, size: 20),
                           tooltip: 'Party Mode',

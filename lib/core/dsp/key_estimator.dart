@@ -139,7 +139,8 @@ class KeyEstimator {
     if (numFrames <= 0) return null;
 
     final freqResolution = sampleRate / windowSize;
-    final minBin = (65.0 / freqResolution).floor().clamp(1, windowSize ~/ 2);
+    final minFreq = windowSize <= 4096 ? 90.0 : 65.0;
+    final minBin = (minFreq / freqResolution).floor().clamp(1, windowSize ~/ 2);
     final maxBin = (2000.0 / freqResolution).ceil().clamp(minBin, windowSize ~/ 2);
 
     // Precompute bin -> pitch class lookup table once outside frame loop
