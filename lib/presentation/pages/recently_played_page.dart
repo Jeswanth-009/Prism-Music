@@ -102,7 +102,7 @@ class RecentlyPlayedPage extends StatelessWidget {
                         children: [
                           Expanded(
                             child: Text(
-                              '${Formatters.formatCount(songs.length, 'song')} in history',
+                              '${Formatters.formatCount(songs.length, 'play')} in recent history',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodyMedium?.copyWith(

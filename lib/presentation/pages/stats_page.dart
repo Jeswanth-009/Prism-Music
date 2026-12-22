@@ -860,18 +860,23 @@ class _PlaysChart extends StatelessWidget {
                   for (var i = 0; i < counts.length; i++)
                     Expanded(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             if (counts[i] > 0)
-                              Text(
-                                '${counts[i]}',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '${counts[i]}',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
                                 ),
                               ),
                             const SizedBox(height: 4),

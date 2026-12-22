@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/lyrics/word_synced_lyric.dart';
+import '../../../core/services/kids_mode_service.dart';
 import '../../../core/utils/palette_generator.dart';
 import '../../blocs/player/player.dart';
 import '../../theme/prism_theme.dart';
@@ -212,7 +213,7 @@ class _WordSyncedLyricsViewState extends State<WordSyncedLyricsView> {
                     accent,
                     highContrast,
                   )
-                : Text(line.text),
+                : Text(KidsModeService.instance.sanitizeText(line.text)),
           );
 
           if (!isActive && !reduceMotion && !highContrast && activeIndex >= 0) {
@@ -259,6 +260,7 @@ class _WordSyncedLyricsViewState extends State<WordSyncedLyricsView> {
         final startStop = progress.clamp(0.0, 1.0);
         final endStop = (progress + 0.06).clamp(startStop, 1.0);
 
+        final wordText = KidsModeService.instance.sanitizeText(w.word);
         return isSinging
             ? ShaderMask(
                 shaderCallback: (bounds) {
@@ -269,7 +271,7 @@ class _WordSyncedLyricsViewState extends State<WordSyncedLyricsView> {
                 },
                 child: Builder(
                   builder: (context) => Text(
-                    w.word,
+                    wordText,
                     style: DefaultTextStyle.of(context).style.copyWith(
                       color: baseForeground,
                       shadows: highContrast
@@ -286,7 +288,7 @@ class _WordSyncedLyricsViewState extends State<WordSyncedLyricsView> {
               )
             : Builder(
                 builder: (context) => Text(
-                  w.word,
+                  wordText,
                   style: DefaultTextStyle.of(context).style.copyWith(
                     color: isCompleted
                         ? accent

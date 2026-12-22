@@ -87,9 +87,9 @@ abstract final class PrismColors {
 
   /// Readable glyph/label colour on top of [background] (accent fills,
   /// badges, banners). Switches at the luminance where white stops meeting
-  /// WCAG AA (4.5:1), so both branches clear it: white up to 0.18,
+  /// WCAG AA (4.5:1), so both branches clear it: white up to 0.17,
   /// near-black above.
-  static Color onColor(Color background) => background.computeLuminance() > 0.18
+  static Color onColor(Color background) => background.computeLuminance() > 0.17
       ? const Color(0xFF050608)
       : const Color(0xFFFFFFFF);
 }

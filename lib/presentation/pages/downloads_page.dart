@@ -527,7 +527,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
         File(songData['localArtworkPath'] as String).existsSync();
     final hasLyrics = songData['localLyricsPath'] != null &&
         File(songData['localLyricsPath'] as String).existsSync();
-    final quality = songData['quality'] as String? ?? 'Ultra (320 kbps)';
+    final quality = songData['quality'] as String? ?? 'Unknown quality';
 
     return BlocBuilder<PlayerBloc, PlayerState>(
       buildWhen: (prev, curr) =>

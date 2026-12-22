@@ -315,6 +315,7 @@ class KidsModeService extends ChangeNotifier {
   /// Returns true if a song is safe for children (not explicit)
   bool isSongChildSafe(Song song) {
     if (!_isEnabled || !_blockExplicitTracks) return true;
+    if (song.isExplicit) return false;
 
     final title = song.title;
     final artist = song.artist;
