@@ -237,6 +237,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Identify Music'), findsOneWidget);
+    expect(find.text('Find a Song'), findsOneWidget);
   });
 }
