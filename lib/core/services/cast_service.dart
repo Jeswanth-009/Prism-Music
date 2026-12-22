@@ -96,7 +96,10 @@ class CastService {
     _stateController.add(newState);
   }
 
+  static const int _maxDevices = 50;
+
   void _addDevice(CastDevice device) {
+    if (_devices.length >= _maxDevices) return;
     if (!_devices.any((d) => d.id == device.id)) {
       _devices.add(device);
       _devicesController.add(List.unmodifiable(_devices));
@@ -130,8 +133,12 @@ class CastService {
         '</item></DIDL-Lite>';
   }
 
+  static final RegExp _xmlControlChars =
+      RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]');
+
   static String _escapeXml(String text) {
     return text
+        .replaceAll(_xmlControlChars, '')
         .replaceAll('&', '&amp;')
         .replaceAll('<', '&lt;')
         .replaceAll('>', '&gt;')
@@ -170,6 +177,10 @@ class CastService {
 
   /// Start discovery scan for DLNA / UPnP and Chromecast speakers
   Future<void> startDiscovery({Duration timeout = const Duration(seconds: 4)}) async {
+    _discoveryTimer?.cancel();
+    _discoveryTimer = null;
+    _ssdpSocket?.close();
+    _ssdpSocket = null;
     _setState(CastState.discovering);
     _devices.clear();
     _devicesController.add(List.unmodifiable(_devices));

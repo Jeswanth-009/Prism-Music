@@ -41,16 +41,21 @@ class CrossfadeEngine {
   }
 
   /// Executes equal-power crossfade between [outgoingPlayer] and [incomingPlayer].
+  ///
+  /// Scales both curves by [targetVolume] (clamped `0.0–1.0`) so user volume
+  /// and loudness normalization gain are preserved throughout the transition.
   Future<void> crossfade({
     required AudioPlayer outgoingPlayer,
     required AudioPlayer incomingPlayer,
     Duration? duration,
+    double targetVolume = 1.0,
     VoidCallback? onComplete,
   }) async {
+    final safeTarget = targetVolume.isFinite ? targetVolume.clamp(0.0, 1.0) : 1.0;
     final fadeDuration = duration ?? defaultDuration;
     if (fadeDuration.inMilliseconds <= 0) {
       await outgoingPlayer.stop();
-      await incomingPlayer.setVolume(1.0);
+      await incomingPlayer.setVolume(safeTarget);
       onComplete?.call();
       return;
     }
@@ -61,7 +66,12 @@ class CrossfadeEngine {
     // Start incoming player at 0.0 volume
     await incomingPlayer.setVolume(0.0);
     if (!incomingPlayer.playing) {
-      unawaited(incomingPlayer.play());
+      unawaited(
+        incomingPlayer.play().catchError((Object e) {
+          debugPrint('CrossfadeEngine: Incoming play failed: $e');
+          cancel();
+        }),
+      );
     }
 
     final completer = Completer<void>();
@@ -78,8 +88,8 @@ class CrossfadeEngine {
         final (outGain, inGain) = computeEqualPowerGains(elapsed, fadeDuration);
 
         try {
-          await outgoingPlayer.setVolume(outGain);
-          await incomingPlayer.setVolume(inGain);
+          await outgoingPlayer.setVolume(outGain * safeTarget);
+          await incomingPlayer.setVolume(inGain * safeTarget);
         } catch (e) {
           debugPrint('CrossfadeEngine: Error adjusting volumes: $e');
         }
@@ -91,8 +101,8 @@ class CrossfadeEngine {
           _isCrossfading = false;
           try {
             await outgoingPlayer.stop();
-            await outgoingPlayer.setVolume(1.0); // Reset for next use
-            await incomingPlayer.setVolume(1.0);
+            await outgoingPlayer.setVolume(safeTarget); // Reset for next use
+            await incomingPlayer.setVolume(safeTarget);
           } catch (_) {}
           onComplete?.call();
           if (!completer.isCompleted) {

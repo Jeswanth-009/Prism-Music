@@ -5,8 +5,10 @@ import '../../../core/services/settings_service.dart';
 import '../../../core/services/visualizer_service.dart';
 import '../../theme/prism_theme.dart';
 
-/// Real-time interactive audio visualizer widget for PlayerPage.
-/// Renders spectrum bars, smooth waveforms, or radial pulses.
+/// Animated audio visualizer widget for PlayerPage.
+/// Renders spectrum bars, smooth waveforms, or radial pulses driven by
+/// a frame-rate-independent [Stopwatch] and repainting directly without
+/// triggering widget tree `setState()` every frame.
 class AudioVisualizerWidget extends StatefulWidget {
   final bool isPlaying;
   final double volume;
@@ -23,7 +25,7 @@ class AudioVisualizerWidget extends StatefulWidget {
     this.onStyleChanged,
   });
 
-  /// Override for testing if test explicitly wants live animation ticks
+  /// Override for testing if test explicitly wants live animation ticks.
   @visibleForTesting
   static bool enableAnimationInTests = false;
 
@@ -34,10 +36,11 @@ class AudioVisualizerWidget extends StatefulWidget {
 class _AudioVisualizerWidgetState extends State<AudioVisualizerWidget>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ticker;
-  double _elapsed = 0.0;
+  final Stopwatch _clock = Stopwatch();
+  bool _reducedMotion = false;
 
   bool get _shouldAnimate {
-    if (!widget.isPlaying) return false;
+    if (!widget.isPlaying || _reducedMotion) return false;
     try {
       if (!AudioVisualizerWidget.enableAnimationInTests &&
           Platform.environment.containsKey('FLUTTER_TEST')) {
@@ -47,48 +50,45 @@ class _AudioVisualizerWidgetState extends State<AudioVisualizerWidget>
     return true;
   }
 
+  void _syncTicker() {
+    if (_shouldAnimate) {
+      if (!_clock.isRunning) _clock.start();
+      if (!_ticker.isAnimating) _ticker.repeat();
+    } else {
+      if (_clock.isRunning) _clock.stop();
+      if (_ticker.isAnimating) _ticker.stop();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _ticker = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 10),
-    )..addListener(_onTick);
-
-    if (_shouldAnimate) {
-      _ticker.repeat();
-    }
-  }
-
-  void _onTick() {
-    setState(() {
-      _elapsed += 0.025;
-    });
+    );
+    _syncTicker();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (PrismMotion.isReducedMotion(context) && _ticker.isAnimating) {
-      _ticker.stop();
-    }
+    _reducedMotion = PrismMotion.isReducedMotion(context);
+    _syncTicker();
   }
 
   @override
   void didUpdateWidget(covariant AudioVisualizerWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isPlaying != oldWidget.isPlaying) {
-      if (_shouldAnimate) {
-        if (!_ticker.isAnimating) _ticker.repeat();
-      } else {
-        if (_ticker.isAnimating) _ticker.stop();
-      }
+    if (widget.isPlaying != oldWidget.isPlaying ||
+        widget.volume != oldWidget.volume) {
+      _syncTicker();
     }
   }
 
   @override
   void dispose() {
-    _ticker.removeListener(_onTick);
+    _clock.stop();
     _ticker.dispose();
     super.dispose();
   }
@@ -109,25 +109,24 @@ class _AudioVisualizerWidgetState extends State<AudioVisualizerWidget>
     final theme = Theme.of(context);
     final accent = widget.dominantColor ?? theme.colorScheme.primary;
 
-    final amplitudes = VisualizerService.instance.computeAmplitudes(
-      timeSeconds: _elapsed,
-      isPlaying: widget.isPlaying,
-      volume: widget.volume,
-      count: style == VisualizerStyle.bars ? 24 : 32,
-    );
-
     return GestureDetector(
       onTap: _handleTap,
       behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        height: widget.height,
-        width: double.infinity,
-        child: CustomPaint(
-          painter: _VisualizerPainter(
-            style: style,
-            amplitudes: amplitudes,
-            color: accent,
-            time: _elapsed,
+      child: Semantics(
+        label: 'Audio visualizer (${style.name}). Tap to change style.',
+        button: true,
+        child: SizedBox(
+          height: widget.height,
+          width: double.infinity,
+          child: CustomPaint(
+            painter: _VisualizerPainter(
+              repaint: _ticker,
+              style: style,
+              isPlaying: widget.isPlaying,
+              volume: widget.volume,
+              clock: _clock,
+              color: accent,
+            ),
           ),
         ),
       ),
@@ -137,35 +136,46 @@ class _AudioVisualizerWidgetState extends State<AudioVisualizerWidget>
 
 class _VisualizerPainter extends CustomPainter {
   final VisualizerStyle style;
-  final List<double> amplitudes;
+  final bool isPlaying;
+  final double volume;
+  final Stopwatch clock;
   final Color color;
-  final double time;
 
   _VisualizerPainter({
+    required super.repaint,
     required this.style,
-    required this.amplitudes,
+    required this.isPlaying,
+    required this.volume,
+    required this.clock,
     required this.color,
-    required this.time,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    final time = clock.elapsedMicroseconds / 1e6;
+    final amplitudes = VisualizerService.instance.computeAmplitudes(
+      timeSeconds: time,
+      isPlaying: isPlaying,
+      volume: volume,
+      count: style == VisualizerStyle.bars ? 24 : 32,
+    );
+
     switch (style) {
       case VisualizerStyle.bars:
-        _paintBars(canvas, size);
+        _paintBars(canvas, size, amplitudes);
         break;
       case VisualizerStyle.wave:
-        _paintWave(canvas, size);
+        _paintWave(canvas, size, amplitudes, time);
         break;
       case VisualizerStyle.pulse:
-        _paintPulse(canvas, size);
+        _paintPulse(canvas, size, amplitudes, time);
         break;
       case VisualizerStyle.off:
         break;
     }
   }
 
-  void _paintBars(Canvas canvas, Size size) {
+  void _paintBars(Canvas canvas, Size size, List<double> amplitudes) {
     if (amplitudes.isEmpty) return;
 
     final count = amplitudes.length;
@@ -197,7 +207,7 @@ class _VisualizerPainter extends CustomPainter {
     }
   }
 
-  void _paintWave(Canvas canvas, Size size) {
+  void _paintWave(Canvas canvas, Size size, List<double> amplitudes, double time) {
     if (amplitudes.isEmpty) return;
 
     final path = Path();
@@ -229,7 +239,7 @@ class _VisualizerPainter extends CustomPainter {
     canvas.drawPath(path, strokePaint);
   }
 
-  void _paintPulse(Canvas canvas, Size size) {
+  void _paintPulse(Canvas canvas, Size size, List<double> amplitudes, double time) {
     final center = Offset(size.width / 2, size.height / 2);
     final avgAmp = amplitudes.isEmpty
         ? 0.0
@@ -252,9 +262,9 @@ class _VisualizerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _VisualizerPainter oldDelegate) {
-    return oldDelegate.time != time ||
-        oldDelegate.style != style ||
+    return oldDelegate.style != style ||
+        oldDelegate.isPlaying != isPlaying ||
+        oldDelegate.volume != volume ||
         oldDelegate.color != color;
   }
 }
-

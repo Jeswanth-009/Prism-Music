@@ -267,6 +267,7 @@ class EqualizerService {
   /// Set gain in dB (-12.0 to +12.0) for a specific frequency band index (0..9)
   Future<void> setBandGain(int bandIndex, double gainDb) async {
     if (bandIndex < 0 || bandIndex >= _bandGains.length) return;
+    if (!gainDb.isFinite) return;
     _bandGains[bandIndex] = gainDb.clamp(-12.0, 12.0);
     _biquadFilter.setBandGain(bandIndex, _bandGains[bandIndex]);
     _currentPresetName = 'Custom';
@@ -280,6 +281,7 @@ class EqualizerService {
   /// Set all 10 band gains at once
   Future<void> setAllBandGains(List<double> gainsDb) async {
     for (int i = 0; i < math.min(gainsDb.length, _bandGains.length); i++) {
+      if (!gainsDb[i].isFinite) continue;
       _bandGains[i] = gainsDb[i].clamp(-12.0, 12.0);
       _biquadFilter.setBandGain(i, _bandGains[i]);
     }
@@ -293,6 +295,7 @@ class EqualizerService {
 
   /// Set bass boost level manually (0.0 - 1.0)
   Future<void> setBassBoost(double level, bool enabled) async {
+    if (!level.isFinite) return;
     _bassBoostLevel = level.clamp(0.0, 1.0);
     _bassBoostEnabled = enabled;
     _currentPresetName = 'Custom';
@@ -309,6 +312,7 @@ class EqualizerService {
 
   /// Set treble level manually (0.0 - 1.0); 0.5 is neutral
   Future<void> setTreble(double level) async {
+    if (!level.isFinite) return;
     _trebleLevel = level.clamp(0.0, 1.0);
     _currentPresetName = 'Custom';
     _persistSettings();
@@ -383,8 +387,10 @@ class EqualizerService {
     if (map == null) return false;
 
     try {
-      _bassBoostLevel = (map['bassBoost'] as num?)?.toDouble() ?? 0.5;
-      _trebleLevel = (map['treble'] as num?)?.toDouble() ?? 0.5;
+      final bassRaw = (map['bassBoost'] as num?)?.toDouble();
+      final trebleRaw = (map['treble'] as num?)?.toDouble();
+      _bassBoostLevel = (bassRaw != null && bassRaw.isFinite) ? bassRaw.clamp(0.0, 1.0) : 0.5;
+      _trebleLevel = (trebleRaw != null && trebleRaw.isFinite) ? trebleRaw.clamp(0.0, 1.0) : 0.5;
       _bassBoostEnabled = map['bassBoostEnabled'] as bool? ?? false;
       final reverbName = map['reverb'] as String?;
       _reverbPreset = ReverbPreset.values.firstWhere(
@@ -396,12 +402,11 @@ class EqualizerService {
       final gains = map['bandGains'] as List?;
       if (gains != null && gains.isNotEmpty) {
         for (int i = 0; i < math.min(gains.length, _bandGains.length); i++) {
-          _bandGains[i] = (gains[i] as num).toDouble();
+          final raw = (gains[i] as num).toDouble();
+          _bandGains[i] = raw.isFinite ? raw.clamp(-12.0, 12.0) : 0.0;
           _biquadFilter.setBandGain(i, _bandGains[i]);
         }
       }
-
-      _persistSettings();
 
       if (_isSupported) {
         await _reapplyEffects();
