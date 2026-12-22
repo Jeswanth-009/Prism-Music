@@ -8,6 +8,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.20] - 2026-12-22
+
+### Added
+
+- Consolidate to 6 flagship layouts with lyrics and light-mode parity
+- Add stereo LUFS, 4x true peak, waveform peaks, and DJ queue order
+
+### Fixed
+
+- Enforce Kids Mode explicit checks, fix chart labels, quality fallback, and contrast
+- Harden equalizer, visualizer, crossfade, and DLNA cast services
+- Use real FFT spectral signatures and honest text-search fallback
+
+### Changed
+
+- Match updated Find a Song sheet title in search_page_test
+
 ## [1.1.19] - 2026-12-22
 
 ### Fixed
@@ -2159,3 +2176,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.17]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.17
 [1.1.18]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.18
 [1.1.19]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.19
+[1.1.20]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.20
