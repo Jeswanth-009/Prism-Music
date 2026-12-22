@@ -38,13 +38,19 @@ void main() {
       expect(sig!.length, greaterThan(20));
     });
 
-    test('recognizeFromQuery returns song match via acoustic search', () async {
+    test('generateSignatureBlob rejects digital silence', () {
+      final silence = Uint8List(16000 * 2 * 2);
+      expect(AudioRecognitionService.generateSignatureBlob(silence), isNull);
+    });
+
+    test('recognizeFromQuery returns honest text search fallback', () async {
       final result = await service.recognizeFromQuery('Identified Track Known Artist');
       expect(result, isNotNull);
       expect(result!.song.title, equals('Identified Track'));
       expect(result.song.artist, equals('Known Artist'));
-      expect(result.provider, equals('Acoustic Search'));
-      expect(result.confidence, greaterThanOrEqualTo(0.8));
+      expect(result.provider, equals('Text Search'));
+      expect(result.isTextFallback, isTrue);
+      expect(result.confidence, equals(0.0));
     });
   });
 }

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/audio_recognition_service.dart';
 import '../prism/prism_sheet.dart';
 
-/// Shows the ambient audio recognition bottom sheet.
+/// Shows the song finder / lyrics identification bottom sheet.
 Future<void> showAmbientRecognitionSheet({
   required BuildContext context,
   required ValueChanged<String> onRecognized,
@@ -15,10 +15,12 @@ Future<void> showAmbientRecognitionSheet({
   );
 }
 
-enum _ListenState { listening, analyzing, matchFound, noMatch }
+enum _FinderState { input, analyzing, matchFound, noMatch }
 
-/// Ambient music identification sheet featuring animated waveform radar rings,
-/// real acoustic query processing, and lyrics search fallback.
+/// Honest song identification sheet supporting lyrics, title, or artist search.
+///
+/// Live microphone recording is not simulated when no audio-capture plugin is
+/// bundled; instead, users can immediately search by remembered lyrics or words.
 class AmbientRecognitionSheet extends StatefulWidget {
   const AmbientRecognitionSheet({super.key, required this.onRecognized});
 
@@ -29,47 +31,23 @@ class AmbientRecognitionSheet extends StatefulWidget {
       _AmbientRecognitionSheetState();
 }
 
-class _AmbientRecognitionSheetState extends State<AmbientRecognitionSheet>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+class _AmbientRecognitionSheetState extends State<AmbientRecognitionSheet> {
   final TextEditingController _queryController = TextEditingController();
-  _ListenState _state = _ListenState.listening;
+  _FinderState _state = _FinderState.input;
   String? _recognizedTitle;
-  bool _isManualQuery = false;
-  Timer? _listeningTimer;
   Timer? _matchPopTimer;
 
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1800),
-    )..repeat();
+  Future<void> _submitQuery(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return;
+    setState(() => _state = _FinderState.analyzing);
 
-    _startListeningTimer();
-  }
-
-  void _startListeningTimer() {
-    // Acoustic listening timeout: transition to prompt user for humming/lyrics
-    _listeningTimer?.cancel();
-    _listeningTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted && _state == _ListenState.listening && !_isManualQuery) {
-        setState(() => _state = _ListenState.noMatch);
-      }
-    });
-  }
-
-  Future<void> _submitManualQuery(String query) async {
-    if (query.trim().isEmpty) return;
-    setState(() => _state = _ListenState.analyzing);
-
-    final result = await AudioRecognitionService.instance.recognizeFromQuery(query.trim());
+    final result = await AudioRecognitionService.instance.recognizeFromQuery(trimmed);
     if (!mounted) return;
 
     if (result != null) {
       setState(() {
-        _state = _ListenState.matchFound;
+        _state = _FinderState.matchFound;
         _recognizedTitle = '${result.song.title} - ${result.song.artist}';
       });
       _matchPopTimer?.cancel();
@@ -80,15 +58,13 @@ class _AmbientRecognitionSheetState extends State<AmbientRecognitionSheet>
         }
       });
     } else {
-      setState(() => _state = _ListenState.noMatch);
+      setState(() => _state = _FinderState.noMatch);
     }
   }
 
   @override
   void dispose() {
-    _listeningTimer?.cancel();
     _matchPopTimer?.cancel();
-    _controller.dispose();
     _queryController.dispose();
     super.dispose();
   }
@@ -99,133 +75,119 @@ class _AmbientRecognitionSheetState extends State<AmbientRecognitionSheet>
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Identify Music',
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
+        padding: EdgeInsets.fromLTRB(
+          24,
+          16,
+          24,
+          24 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Find a Song',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              _getStatusSubtitle(),
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+              const SizedBox(height: 6),
+              Text(
+                _getStatusSubtitle(),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
-            const SizedBox(height: 28),
-            if (_state == _ListenState.listening || _state == _ListenState.analyzing)
-              SizedBox.square(
-                dimension: 140,
-                child: AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, _) {
-                    return Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        for (int i = 0; i < 3; i++)
-                          _buildWaveRing(
-                            progress: (_controller.value + (i * 0.33)) % 1.0,
-                            color: theme.colorScheme.primary,
-                          ),
-                        Container(
-                          width: 68,
-                          height: 68,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: theme.colorScheme.primaryContainer,
-                            boxShadow: [
-                              BoxShadow(
-                                color: theme.colorScheme.primary.withValues(alpha: 0.3),
-                                blurRadius: 16,
-                                spreadRadius: 2,
-                              ),
-                            ],
-                          ),
-                          child: Icon(
-                            _state == _ListenState.analyzing
-                                ? Icons.sync_rounded
-                                : Icons.graphic_eq_rounded,
-                            size: 32,
-                            color: theme.colorScheme.onPrimaryContainer,
+              const SizedBox(height: 20),
+              if (_state == _FinderState.analyzing)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: CircularProgressIndicator(
+                    color: theme.colorScheme.primary,
+                  ),
+                )
+              else if (_state == _FinderState.matchFound)
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.check_circle_rounded,
+                        size: 48,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _recognizedTitle ?? 'Best text match found',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else ...[
+                TextField(
+                  controller: _queryController,
+                  autofocus: true,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: 'Type lyrics, song title, or artist…',
+                    prefixIcon: const Icon(Icons.music_note_rounded),
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.arrow_forward_rounded),
+                      tooltip: 'Search',
+                      onPressed: () => _submitQuery(_queryController.text),
+                    ),
+                    filled: true,
+                    fillColor: theme.colorScheme.surfaceContainerHigh,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  onSubmitted: _submitQuery,
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.mic_off_rounded,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Live microphone fingerprinting is unavailable in this build. Results come from text and lyrics search.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
-                      ],
-                    );
-                  },
-                ),
-              )
-            else if (_state == _ListenState.matchFound)
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  children: [
-                    Icon(Icons.check_circle_rounded,
-                        size: 48, color: theme.colorScheme.primary),
-                    const SizedBox(height: 10),
-                    Text(
-                      _recognizedTitle ?? 'Match found!',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
                       ),
-                    ),
-                  ],
-                ),
-              )
-            else ...[
-              // No match or fallback input
-              TextField(
-                controller: _queryController,
-                autofocus: true,
-                decoration: InputDecoration(
-                  hintText: 'Type lyrics, song title, or artist…',
-                  prefixIcon: const Icon(Icons.music_note_rounded),
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.arrow_forward_rounded),
-                    onPressed: () => _submitManualQuery(_queryController.text),
-                  ),
-                  filled: true,
-                  fillColor: theme.colorScheme.surfaceContainerHigh,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
+                    ],
                   ),
                 ),
-                onSubmitted: _submitManualQuery,
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  TextButton.icon(
-                    icon: const Icon(Icons.mic_rounded, size: 16),
-                    label: const Text('Listen Again'),
-                    onPressed: () {
-                      setState(() {
-                        _state = _ListenState.listening;
-                        _isManualQuery = false;
-                      });
-                      _startListeningTimer();
-                    },
-                  ),
-                ],
+              ],
+              const SizedBox(height: 20),
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Close'),
               ),
             ],
-            const SizedBox(height: 24),
-            OutlinedButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Close'),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -233,31 +195,14 @@ class _AmbientRecognitionSheetState extends State<AmbientRecognitionSheet>
 
   String _getStatusSubtitle() {
     switch (_state) {
-      case _ListenState.listening:
-        return 'Listening for acoustic fingerprint playing around you…';
-      case _ListenState.analyzing:
-        return 'Analyzing audio spectrum & acoustic landmarks…';
-      case _ListenState.matchFound:
-        return 'Track identified successfully!';
-      case _ListenState.noMatch:
-        return 'No direct match found. Hum or enter any lyrics you remember:';
+      case _FinderState.input:
+        return 'Search by remembered lyrics, song title, or artist:';
+      case _FinderState.analyzing:
+        return 'Searching catalog for the closest match…';
+      case _FinderState.matchFound:
+        return 'Closest catalog match selected:';
+      case _FinderState.noMatch:
+        return 'No match found. Try different lyrics, title, or artist words:';
     }
-  }
-
-  Widget _buildWaveRing({required double progress, required Color color}) {
-    final size = 68.0 + (progress * 72.0);
-    final opacity = (1.0 - progress).clamp(0.0, 1.0);
-
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: color.withValues(alpha: opacity * 0.6),
-          width: 2.0,
-        ),
-      ),
-    );
   }
 }
