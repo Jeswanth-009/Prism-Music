@@ -5,9 +5,11 @@ import '../../../blocs/player/player_state.dart';
 import '../audio_visualizer_widget.dart';
 import '../player_action_bar.dart';
 import '../player_controls_section.dart';
+import '../player_lyrics_sheet.dart';
 import '../waveform_scrubber.dart';
 
-/// Studio Reference layout with audio visualizer, acoustic diagnostics, and precision controls.
+/// Studio Reference layout with audio visualizer, honest stream diagnostics,
+/// lyrics toggle parity, and precision controls.
 class StudioPlayerLayout extends StatelessWidget {
   final Song song;
   final PlayerState state;
@@ -28,11 +30,52 @@ class StudioPlayerLayout extends StatelessWidget {
     required this.onProvenanceTap,
   });
 
+  String _formatStreamLabel() {
+    final streamInfo = state.currentStreamInfo;
+    if (streamInfo == null) return 'AUDIO MONITOR  •  STREAMING';
+    final parts = <String>['AUDIO MONITOR'];
+    final codec = streamInfo.codec.trim().toUpperCase();
+    if (codec.isNotEmpty) parts.add(codec);
+    if (streamInfo.bitrate > 0) parts.add('${streamInfo.bitrate} KBPS');
+    return parts.join('  •  ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final accent = dominantColor ?? theme.colorScheme.primary;
-    final streamInfo = state.currentStreamInfo;
+    final isDark = theme.brightness == Brightness.dark;
+
+    if (showLyrics) {
+      return Column(
+        children: [
+          Expanded(
+            child: PlayerLyricsView(
+              key: ValueKey('studio_lyrics_${song.id}'),
+              song: song,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                WaveformScrubber(dominantColor: accent),
+                const SizedBox(height: 8),
+                PlayerControlsSection(state: state),
+                const SizedBox(height: 4),
+                PlayerActionBar(
+                  song: song,
+                  state: state,
+                  showLyrics: showLyrics,
+                  onToggleLyrics: onToggleLyrics,
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
@@ -40,40 +83,55 @@ class StudioPlayerLayout extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 8.0),
         child: Column(
           children: [
-            // Studio Header Diagnostic Pill
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.black45,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white24, width: 0.8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: const BoxDecoration(
-                      color: Colors.greenAccent,
-                      shape: BoxShape.circle,
-                    ),
+            // Honest Stream Diagnostic Pill
+            InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: onProvenanceTap,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.black45
+                      : theme.colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white24
+                        : theme.colorScheme.outlineVariant,
+                    width: 0.8,
                   ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      'STUDIO MASTER  •  ${streamInfo?.codec.toUpperCase() ?? "AAC"}  •  ${streamInfo?.bitrate ?? 320} KBPS',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        letterSpacing: 0.8,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white70,
-                        fontSize: 10,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: state.currentStreamInfo != null
+                            ? (isDark ? Colors.greenAccent : Colors.green.shade700)
+                            : theme.colorScheme.outline,
+                        shape: BoxShape.circle,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        _formatStreamLabel(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          letterSpacing: 0.8,
+                          fontWeight: FontWeight.w700,
+                          color: isDark
+                              ? Colors.white70
+                              : theme.colorScheme.onSurfaceVariant,
+                          fontSize: 10,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 14),
@@ -114,12 +172,15 @@ class StudioPlayerLayout extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        song.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                      GestureDetector(
+                        onTap: () => onArtistTap(song.artist),
+                        child: Text(
+                          song.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 12),

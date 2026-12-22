@@ -61,7 +61,12 @@ class KaraokePlayerLayout extends StatelessWidget {
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.close_fullscreen_rounded, color: Colors.white70),
+                icon: Icon(
+                  Icons.close_fullscreen_rounded,
+                  color: theme.brightness == Brightness.dark
+                      ? PrismColors.onScrim.withValues(alpha: 0.78)
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
                 tooltip: 'Exit Karaoke View',
                 onPressed: () {
                   HapticFeedback.selectionClick();

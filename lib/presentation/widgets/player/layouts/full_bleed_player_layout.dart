@@ -4,11 +4,13 @@ import '../../../../domain/entities/song.dart';
 import '../../../blocs/player/player_state.dart';
 import '../player_action_bar.dart';
 import '../player_controls_section.dart';
+import '../player_lyrics_sheet.dart';
 import '../player_metadata_row.dart';
 import '../waveform_scrubber.dart';
 import '../../../theme/prism_theme.dart';
 
-/// Full-bleed player layout displaying edge-to-edge album artwork with gradient scrim.
+/// Full-bleed player layout displaying edge-to-edge album artwork with gradient scrim
+/// and full lyrics toggle parity.
 class FullBleedPlayerLayout extends StatelessWidget {
   final Song song;
   final PlayerState state;
@@ -43,7 +45,7 @@ class FullBleedPlayerLayout extends StatelessWidget {
                   imageUrl: song.thumbnails.best!,
                   fit: BoxFit.cover,
                 )
-              : Container(color: Colors.black87),
+              : Container(color: PrismColors.ink),
         ),
 
         // Gradient Scrim
@@ -54,10 +56,10 @@ class FullBleedPlayerLayout extends StatelessWidget {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  PrismColors.scrim.withValues(alpha: 0.4),
-                  PrismColors.scrim.withValues(alpha: 0.2),
-                  PrismColors.scrim.withValues(alpha: 0.7),
-                  PrismColors.scrim.withValues(alpha: 0.95),
+                  PrismColors.scrim.withValues(alpha: showLyrics ? 0.72 : 0.4),
+                  PrismColors.scrim.withValues(alpha: showLyrics ? 0.78 : 0.2),
+                  PrismColors.scrim.withValues(alpha: 0.85),
+                  PrismColors.scrim.withValues(alpha: 0.96),
                 ],
                 stops: const [0.0, 0.35, 0.7, 1.0],
               ),
@@ -73,7 +75,18 @@ class FullBleedPlayerLayout extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  const Spacer(),
+                  if (showLyrics)
+                    Expanded(
+                      child: Theme(
+                        data: theme.copyWith(brightness: Brightness.dark),
+                        child: PlayerLyricsView(
+                          key: ValueKey('full_bleed_lyrics_${song.id}'),
+                          song: song,
+                        ),
+                      ),
+                    )
+                  else
+                    const Spacer(),
                   PlayerMetadataRow(
                     song: song,
                     streamInfo: state.currentStreamInfo,

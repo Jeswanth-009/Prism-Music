@@ -78,23 +78,39 @@ enum PlayerUiStyle {
 }
 
 extension PlayerUiStyleX on PlayerUiStyle {
+  /// The 6 flagship player layouts shown in Settings.
+  /// Retired layouts (`classic`, `canvas`, `cassette`) automatically migrate in [fromValue].
+  static const List<PlayerUiStyle> flagshipStyles = [
+    PlayerUiStyle.modern,
+    PlayerUiStyle.vinyl,
+    PlayerUiStyle.fullBleed,
+    PlayerUiStyle.glass,
+    PlayerUiStyle.studio,
+    PlayerUiStyle.karaoke,
+  ];
+
   String get label => switch (this) {
-        PlayerUiStyle.classic => 'Classic',
+        PlayerUiStyle.classic => 'Modern',
         PlayerUiStyle.modern => 'Modern',
         PlayerUiStyle.vinyl => 'Vinyl Turntable',
         PlayerUiStyle.glass => 'Frosted Glass',
         PlayerUiStyle.fullBleed => 'Full Bleed',
         PlayerUiStyle.studio => 'Studio Reference',
         PlayerUiStyle.karaoke => 'Karaoke Sing',
-        PlayerUiStyle.canvas => 'Canvas Fullscreen',
-        PlayerUiStyle.cassette => 'Retro Cassette',
+        PlayerUiStyle.canvas => 'Full Bleed',
+        PlayerUiStyle.cassette => 'Vinyl Turntable',
       };
 
   static PlayerUiStyle fromValue(String? value) {
-    return PlayerUiStyle.values.firstWhere(
-      (style) => style.name == value,
-      orElse: () => PlayerUiStyle.modern,
-    );
+    return switch (value) {
+      'classic' => PlayerUiStyle.modern,
+      'canvas' => PlayerUiStyle.fullBleed,
+      'cassette' => PlayerUiStyle.vinyl,
+      _ => PlayerUiStyle.values.firstWhere(
+          (style) => style.name == value,
+          orElse: () => PlayerUiStyle.modern,
+        ),
+    };
   }
 }
 

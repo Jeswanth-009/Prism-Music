@@ -143,7 +143,7 @@ class SettingsDialogs {
         return SimpleDialog(
           title: const Text('Player Layout'),
           children: [
-            for (final style in PlayerUiStyle.values)
+            for (final style in PlayerUiStyleX.flagshipStyles)
               RadioListTile<PlayerUiStyle>(
                 value: style,
                 groupValue: currentStyle,
