@@ -55,10 +55,29 @@ void main() {
       expect(isAcceptableStreamUrl('http://evil.example.com/audio.m4a'), isFalse);
     });
 
-    test('allows plain http only on loopback hosts', () {
-      expect(isAcceptableStreamUrl('http://127.0.0.1:8124/audio.m4a'), isTrue);
-      expect(isAcceptableStreamUrl('http://localhost:8124/audio.m4a'), isTrue);
-      expect(isAcceptableStreamUrl('http://10.0.2.2:8124/audio.m4a'), isTrue);
+    test('allows plain http only on loopback hosts when opted in for debug', () {
+      expect(isAcceptableStreamUrl('http://127.0.0.1:8124/audio.m4a'), isFalse);
+      expect(
+        isAcceptableStreamUrl(
+          'http://127.0.0.1:8124/audio.m4a',
+          allowDebugLoopback: true,
+        ),
+        isTrue,
+      );
+      expect(
+        isAcceptableStreamUrl(
+          'http://localhost:8124/audio.m4a',
+          allowDebugLoopback: true,
+        ),
+        isTrue,
+      );
+      expect(
+        isAcceptableStreamUrl(
+          'http://10.0.2.2:8124/audio.m4a',
+          allowDebugLoopback: true,
+        ),
+        isTrue,
+      );
     });
 
     test('rejects non-http schemes and relative refs', () {

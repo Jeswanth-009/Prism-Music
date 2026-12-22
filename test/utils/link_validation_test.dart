@@ -31,9 +31,9 @@ void main() {
   });
 
   group('isSpotifyShortLinkHost', () {
-    test('accepts spotify.link and its subdomains', () {
+    test('accepts only exact spotify.link host', () {
       expect(isSpotifyShortLinkHost('spotify.link'), isTrue);
-      expect(isSpotifyShortLinkHost('s.spotify.link'), isTrue);
+      expect(isSpotifyShortLinkHost('s.spotify.link'), isFalse);
     });
 
     test('rejects substring lookalikes', () {

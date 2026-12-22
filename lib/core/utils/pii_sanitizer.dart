@@ -29,7 +29,15 @@ class PiiSanitizer {
     // Sensitive HTTP headers
     (
       RegExp(
-        r'\b(X-Party-Pin|X-Sentry-Auth|X-Api-Key|X-Auth-Token|X-Session-Key|Proxy-Authorization|Authorization|Cookie|Set-Cookie)\s*:\s*[^\r\n]+',
+        r'\b(X-Party-Pin|X-Sentry-Auth|X-Api-Key|X-Auth-Token|X-Session-Key|Proxy-Authorization|Cookie|Set-Cookie)\s*:\s*[^\r\n]+',
+        caseSensitive: false,
+      ),
+      (m) => '${m.group(1)}: [REDACTED]',
+    ),
+    // Non-standard Authorization header schemes not already redacted above
+    (
+      RegExp(
+        r'\b(Authorization)\s*:(?!\s*(?:Bearer|Basic|Token|ApiKey)\s+\[REDACTED_TOKEN\])[^\r\n]+',
         caseSensitive: false,
       ),
       (m) => '${m.group(1)}: [REDACTED]',
@@ -37,10 +45,19 @@ class PiiSanitizer {
     // JSON or key=value credentials/secrets/tokens/PINs (quoted values may contain spaces)
     (
       RegExp(
-        r'''(["']?(?:password|passwd|pwd|client_secret|api_secret|api_key|api_sig|access_token|refresh_token|auth_token|session_key|session_id|private_key|csrf|secret|token|jwt|sk|pin)["']?\s*[:=]\s*)(?!\[REDACTED)(?:"[^"]*"|'[^']*'|[^\s"',}&)\]]+)''',
+        r'''(["']?(?:password|passwd|pwd|client_secret|api_secret|api_key|api_sig|access_token|refresh_token|auth_token|session_key|session_id|private_key|csrf|secret|token|jwt|sk|pin)["']?\s*[:=]\s*)(?!\[REDACTED)("[^"]*"|'[^']*'|[^\s"',}&)\]]+)''',
         caseSensitive: false,
       ),
-      (m) => '${m.group(1)}[REDACTED_SECRET]',
+      (m) {
+        final value = m.group(2) ?? '';
+        if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
+          return '${m.group(1)}"[REDACTED_SECRET]"';
+        }
+        if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
+          return "${m.group(1)}'[REDACTED_SECRET]'";
+        }
+        return '${m.group(1)}[REDACTED_SECRET]';
+      },
     ),
     // Email addresses
     (

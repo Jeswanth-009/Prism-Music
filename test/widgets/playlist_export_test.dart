@@ -42,8 +42,8 @@ void main() {
   group('PlaylistExportService', () {
     test('sanitizeFilename removes illegal filesystem characters', () {
       expect(PlaylistExportService.sanitizeFilename('Rock/Metal: 2026?'),
-          equals('Rock_Metal_ 2026_'));
-      expect(PlaylistExportService.sanitizeFilename('   '), equals('playlist'));
+          equals('Rock-Metal-2026'));
+      expect(PlaylistExportService.sanitizeFilename('   '), equals('unknown'));
     });
 
     test('M3U8 export format structure is valid', () async {

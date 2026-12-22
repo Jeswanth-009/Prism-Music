@@ -76,7 +76,8 @@ void main() {
       );
 
       expect(action, isA<RecoveryStaleIgnored>());
-      expect(mediaResolver.invalidated, contains('1'));
+      expect(mediaResolver.invalidated, isEmpty);
+      expect(reliability.isCircuitOpen, isFalse);
     });
 
     test('triggers RecoveryFailover when untried resolver exists', () {

@@ -22,14 +22,30 @@ class SongVideoToggle extends StatelessWidget {
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    final scheme = Theme.of(context).colorScheme;
+    final activeBg = isDark
+        ? PrismColors.onScrim.withValues(alpha: 0.2)
+        : scheme.surface;
+    final activeFg = isDark ? PrismColors.onScrim : scheme.onSurface;
+    final inactiveFg = isDark
+        ? PrismColors.onScrim.withValues(alpha: 0.65)
+        : scheme.onSurfaceVariant;
+    final disabledFg = isDark
+        ? PrismColors.onScrim.withValues(alpha: 0.28)
+        : scheme.onSurfaceVariant.withValues(alpha: 0.38);
+
     return Container(
       height: 34,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: PrismColors.onScrim.withValues(alpha: 0.08),
+        color: isDark
+            ? PrismColors.onScrim.withValues(alpha: 0.08)
+            : scheme.onSurface.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: PrismColors.onScrim.withValues(alpha: 0.12),
+          color: isDark
+              ? PrismColors.onScrim.withValues(alpha: 0.12)
+              : scheme.outlineVariant.withValues(alpha: 0.4),
           width: 0.8,
         ),
       ),
@@ -44,11 +60,7 @@ class SongVideoToggle extends StatelessWidget {
               curve: Curves.easeOutCubic,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               decoration: BoxDecoration(
-                color: !isVideoMode
-                    ? (isDark
-                        ? PrismColors.onScrim.withValues(alpha: 0.2)
-                        : Colors.white)
-                    : Colors.transparent,
+                color: !isVideoMode ? activeBg : Colors.transparent,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Row(
@@ -57,9 +69,7 @@ class SongVideoToggle extends StatelessWidget {
                   Icon(
                     Icons.music_note_rounded,
                     size: 14,
-                    color: !isVideoMode
-                        ? (isDark ? Colors.white : Colors.black87)
-                        : (isDark ? Colors.white60 : Colors.black54),
+                    color: !isVideoMode ? activeFg : inactiveFg,
                   ),
                   const SizedBox(width: 4),
                   Text(
@@ -67,9 +77,7 @@ class SongVideoToggle extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: !isVideoMode ? FontWeight.w600 : FontWeight.normal,
-                      color: !isVideoMode
-                          ? (isDark ? Colors.white : Colors.black87)
-                          : (isDark ? Colors.white60 : Colors.black54),
+                      color: !isVideoMode ? activeFg : inactiveFg,
                     ),
                   ),
                 ],
@@ -84,11 +92,7 @@ class SongVideoToggle extends StatelessWidget {
               curve: Curves.easeOutCubic,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               decoration: BoxDecoration(
-                color: isVideoMode
-                    ? (isDark
-                        ? PrismColors.onScrim.withValues(alpha: 0.2)
-                        : Colors.white)
-                    : Colors.transparent,
+                color: isVideoMode ? activeBg : Colors.transparent,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Row(
@@ -98,10 +102,8 @@ class SongVideoToggle extends StatelessWidget {
                     Icons.smart_display_rounded,
                     size: 14,
                     color: isVideoMode
-                        ? (isDark ? Colors.white : Colors.black87)
-                        : (isVideoAvailable
-                            ? (isDark ? Colors.white60 : Colors.black54)
-                            : (isDark ? Colors.white24 : Colors.black26)),
+                        ? activeFg
+                        : (isVideoAvailable ? inactiveFg : disabledFg),
                   ),
                   const SizedBox(width: 4),
                   Text(
@@ -110,10 +112,8 @@ class SongVideoToggle extends StatelessWidget {
                       fontSize: 12,
                       fontWeight: isVideoMode ? FontWeight.w600 : FontWeight.normal,
                       color: isVideoMode
-                          ? (isDark ? Colors.white : Colors.black87)
-                          : (isVideoAvailable
-                              ? (isDark ? Colors.white60 : Colors.black54)
-                              : (isDark ? Colors.white24 : Colors.black26)),
+                          ? activeFg
+                          : (isVideoAvailable ? inactiveFg : disabledFg),
                     ),
                   ),
                 ],
