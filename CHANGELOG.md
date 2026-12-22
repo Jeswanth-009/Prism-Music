@@ -8,6 +8,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.19] - 2026-12-22
+
+### Fixed
+
+- Align tests with hardened security/recovery guards and tokenize SongVideoToggle
+- Enforce Apple Music timeouts/redirect checks and JioSaavn HTTPS/PKCS5 validation
+- Strip script/style blocks, sanitize LyricWord, and bound negative cache
+- Stream SHA-256 hashing, atomic backup swap, and enforce artwork/lyrics guards
+- Add SearchResults Equatable, unbind PlayerBloc coordinator, and fix search/theme/library races
+- Fix PrismEmptyState params and remove duplicate PrismArtwork helpers
+- Remove duplicate podcast mini-player, fix light-mode contrast, artwork caching, and widget leaks
+- Fix onset flux[0], silence tail remainder, crossfade cancel deadlock, and DJ 2-opt
+- Harden podcast/cast SSRF, profile deletion, quota restore, charts, spotify, and lyrics ID
+- Fix resolver invalidation, strict cache isolation, range watchdogs, and PlayerBloc guards
+- Harden SSRF/path/PII guards, Kids PIN, Party Mode, backups, updates, and exports
+- Fail on tag push errors, scope alpha trigger, and wipe signing files
+- Harden Android widget/Wear/EQ/deep-link bridges and Windows runner crashes
+
 ## [1.1.18] - 2026-12-07
 
 ### Added
@@ -2140,3 +2158,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.16]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.16
 [1.1.17]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.17
 [1.1.18]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.18
+[1.1.19]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.19
