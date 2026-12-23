@@ -386,6 +386,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           }
         },
         child: Stack(
+          fit: StackFit.expand,
           children: [
             contentStack,
             Positioned(
@@ -466,6 +467,7 @@ class _PrismNavBar extends StatelessWidget {
     // Spatial Liquid-Glass floating dock: detached from the screen edge,
     // centered within max 380dp so wide phones/foldables stay balanced.
     return Center(
+      heightFactor: 1.0,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
         child: Padding(

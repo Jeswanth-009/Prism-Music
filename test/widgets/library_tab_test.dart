@@ -42,7 +42,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(find.text('2 songs'), findsOneWidget);
-    expect(find.text('1 songs'), findsNWidgets(2));
+    expect(find.text('1 offline'), findsOneWidget);
+    expect(find.text('1 play'), findsOneWidget);
   });
 
   testWidgets('playlists grid renders names and source badges', (tester) async {
