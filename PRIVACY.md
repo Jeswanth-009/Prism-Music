@@ -1,8 +1,8 @@
 # Prism Music — Privacy Policy & Data Flow
 
-**Last updated:** October 8, 2026
+**Last updated:** December 23, 2026
 
-Prism Music is an open-source, local-first music application for Android. We respect your privacy and believe you should know exactly what data stays on your device and what data is transmitted across the network.
+Prism Music is an open-source, local-first music application for Android and desktop (Windows, Linux, macOS; iOS source included). We respect your privacy and believe you should know exactly what data stays on your device and what data is transmitted across the network.
 
 ---
 
@@ -90,6 +90,12 @@ flowchart TD
 - **What is sent:** Standard GET request to the GitHub Releases API to check for newer application versions.
 - **What is received:** Release tag, changelog notes, and APK download links.
 
+#### G. Additional Public Services & Optional Features
+- **Additional Lyrics & Chart Feeds:** Depending on configuration and track availability, lyrics lookups may query LRCLIB, Better Lyrics, Bini, KuGou, NetEase, QQ Music, Unison, JioSaavn, or YouTube transcripts. Charts fetch public feeds (such as Apple Music / iTunes RSS and Kworb mirrors).
+- **Podcast Discovery (iTunes & RSS):** Podcast search queries Apple's iTunes Search API and fetches user-selected RSS feed URLs directly over HTTPS.
+- **Optional Crash Reporting (Sentry):** Disabled by default unless a valid HTTPS Sentry DSN is explicitly configured at build time or opted into. Local diagnostic bundles are sanitized with `PiiSanitizer`.
+- **Party Mode (LAN HTTP):** When explicitly enabled by the user, starts a temporary **unencrypted HTTP** server on local Wi-Fi protected by a random session PIN. Only enable it on trusted local networks.
+
 ---
 
 ## 4. Permissions Used
@@ -97,8 +103,9 @@ flowchart TD
 Prism Music follows a principle of least privilege, requesting permissions strictly just-in-time:
 
 - **Notifications (`POST_NOTIFICATIONS` on Android 13+):** Requested only to display the ongoing media playback notification and lock-screen playback controls. If denied, playback continues, but Android media controls may not be visible.
+- **Install Unknown Apps (`REQUEST_INSTALL_PACKAGES`):** Used only when the user explicitly initiates an in-app APK update from GitHub Releases after SHA-256 verification.
 - **Battery Optimization Exemption:** An optional prompt helps prevent aggressive Android OEM task killers from prematurely killing background playback. Not required for playback.
-- **Storage / Media Access:** Requested only when you explicitly select a custom download folder outside of app-specific storage or choose to import/export backups from external storage. The app does **not** request blanket all-files access (`MANAGE_EXTERNAL_STORAGE`).
+- **Storage / Media Access:** Requested only when you explicitly select a custom download folder outside of app-specific storage, scan local audio files, or choose to import/export backups from external storage. The app does **not** request blanket all-files access (`MANAGE_EXTERNAL_STORAGE`).
 
 ---
 

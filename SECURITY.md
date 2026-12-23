@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| 1.0.x (Current Stable) | Yes |
-| 1.x (Future Minor Releases) | Yes |
+| 1.1.x (Current) | Yes |
+| 1.0.x | Security fixes only |
 | Versions below 1.0.0 | No |
 
 Prism Music actively supports the latest release and the immediately preceding minor version for critical security patches.

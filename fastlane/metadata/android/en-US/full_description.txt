@@ -1,7 +1,7 @@
 Prism Music is a free, privacy-first, open-source music streaming and offline player for Android, built with Flutter.
 
 Key Features:
-• Multi-Source Streaming: Direct streaming from YouTube Music and JioSaavn up to 320 kbps lossless audio.
+• Multi-Source Streaming: Direct streaming from YouTube Music and JioSaavn up to 320 kbps AAC/Opus audio.
 • Zero Accounts Required: No registration, no email, no subscriptions, and zero telemetry tracking.
 • Line-Synced Lyrics: Real-time karaoke-style scrolling lyrics for millions of tracks.
 • Infinite Radio: Algorithmic station generation seeded from any track.

@@ -196,8 +196,8 @@ flowchart TD
 
 ### Prerequisites
 - **Flutter SDK**: 3.38.4+ (stable channel)
-- **Dart SDK**: 3.8+
-- **Android Studio / Android SDK**: Platform API 34+
+- **Dart SDK**: 3.9.2+
+- **Android Studio / Android SDK**: Platform API 36+
 - Physical Android device or emulator
 
 ### Getting Started
