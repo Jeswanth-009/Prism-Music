@@ -107,8 +107,15 @@ class KaraokePlayerLayout extends StatelessWidget {
               ),
             ),
           ),
-          child: SafeArea(
-            top: false,
+          child: Theme(
+            data: theme.copyWith(
+              brightness: Brightness.dark,
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: accent,
+                brightness: Brightness.dark,
+              ),
+              iconTheme: const IconThemeData(color: PrismColors.onScrim),
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -122,7 +129,7 @@ class KaraokePlayerLayout extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          color: PrismColors.onScrim,
                         ),
                       ),
                       Text(
@@ -130,7 +137,7 @@ class KaraokePlayerLayout extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: Colors.white60,
+                          color: PrismColors.onScrim.withValues(alpha: 0.72),
                         ),
                       ),
                     ],

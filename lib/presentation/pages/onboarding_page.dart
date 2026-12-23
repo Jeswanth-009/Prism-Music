@@ -249,7 +249,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         ),
                         child: Text(
                           'Next',
-                          style: theme.textTheme.titleMedium?.copyWith(
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.onPrimary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),

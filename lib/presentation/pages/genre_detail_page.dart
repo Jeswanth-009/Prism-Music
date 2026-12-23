@@ -17,22 +17,21 @@ class GenreDetailPage extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
-      body: Stack(
-        children: [
-          CustomScrollView(
-            physics: const BouncingScrollPhysics(),
-            slivers: [
-              SliverAppBar(
-                expandedHeight: 220,
-                pinned: true,
-                backgroundColor: isDark ? PrismColors.ink : PrismColors.paper,
-                flexibleSpace: FlexibleSpaceBar(
-                  title: Text(
-                    genre.name,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
+      bottomNavigationBar: const PrismPersistentMiniPlayer(),
+      body: CustomScrollView(
+        physics: const BouncingScrollPhysics(),
+        slivers: [
+          SliverAppBar(
+            expandedHeight: 220,
+            pinned: true,
+            backgroundColor: isDark ? PrismColors.ink : PrismColors.paper,
+            flexibleSpace: FlexibleSpaceBar(
+              title: Text(
+                genre.name,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: PrismColors.onScrim,
+                ),
+              ),
                   background: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -202,14 +201,6 @@ class GenreDetailPage extends StatelessWidget {
               ),
             ],
           ),
-          const Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: MiniPlayer(),
-          ),
-        ],
-      ),
     );
   }
 }

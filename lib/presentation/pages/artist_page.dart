@@ -255,17 +255,28 @@ class _ArtistPageState extends State<ArtistPage> {
       automaticallyImplyLeading: true,
       leading: IconButton(
         tooltip: 'Back',
+        style: IconButton.styleFrom(
+          backgroundColor: PrismColors.scrim.withValues(alpha: 0.45),
+          foregroundColor: PrismColors.onScrim,
+        ),
         icon: const Icon(Icons.arrow_back_rounded),
         onPressed: () => Navigator.of(context).maybePop(),
       ),
       actions: [
-        IconButton(
-          tooltip: 'Share artist',
-          icon: const Icon(Icons.share_rounded),
-          onPressed: () {
-            final url = 'https://music.youtube.com/search?q=${Uri.encodeComponent(artist.name)}';
-            Share.share('Check out ${artist.name} on YouTube Music\n$url');
-          },
+        Padding(
+          padding: const EdgeInsets.only(right: PrismSpacing.xs),
+          child: IconButton(
+            tooltip: 'Share artist',
+            style: IconButton.styleFrom(
+              backgroundColor: PrismColors.scrim.withValues(alpha: 0.45),
+              foregroundColor: PrismColors.onScrim,
+            ),
+            icon: const Icon(Icons.share_rounded),
+            onPressed: () {
+              final url = 'https://music.youtube.com/search?q=${Uri.encodeComponent(artist.name)}';
+              Share.share('Check out ${artist.name} on YouTube Music\n$url');
+            },
+          ),
         ),
       ],
       flexibleSpace: FlexibleSpaceBar(

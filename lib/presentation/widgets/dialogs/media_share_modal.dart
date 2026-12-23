@@ -286,16 +286,16 @@ class _MediaShareModalState extends State<MediaShareModal> {
               color: theme.colorScheme.surfaceContainerHigh,
               shape: BoxShape.circle,
               border: Border.all(
-                color: PrismColors.onScrim.withValues(alpha: 0.1),
+                color: context.prismSpec.hairline,
               ),
             ),
-            child: Icon(icon, color: Colors.white, size: 22),
+            child: Icon(icon, color: theme.colorScheme.onSurface, size: 22),
           ),
           const SizedBox(height: 8),
           Text(
             label,
             style: theme.textTheme.labelSmall?.copyWith(
-              color: Colors.white70,
+              color: theme.colorScheme.onSurfaceVariant,
               fontWeight: FontWeight.w600,
             ),
           ),

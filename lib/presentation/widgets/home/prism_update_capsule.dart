@@ -37,23 +37,18 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
         final isReady = downloadState.isReady;
         final isFailed = downloadState.isFailed;
 
+        final spec = context.prismSpec;
+        final scheme = theme.colorScheme;
         return Container(
           margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
           decoration: BoxDecoration(
-            color: PrismColors.inkRaised,
+            color: scheme.surfaceContainerHigh,
             borderRadius: BorderRadius.circular(PrismRadius.lg),
             border: Border.all(
               color: isReady
-                  ? PrismColors.successDark.withValues(alpha: 0.35)
-                  : PrismColors.onScrim.withValues(alpha: 0.08),
+                  ? spec.success.withValues(alpha: 0.40)
+                  : spec.hairline,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: PrismColors.scrim.withValues(alpha: 0.35),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
-            ],
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(PrismRadius.lg),
@@ -84,7 +79,7 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                                             : 'Update Available'),
                                     style: theme.textTheme.titleSmall?.copyWith(
                                       fontWeight: FontWeight.w700,
-                                      color: Colors.white,
+                                      color: scheme.onSurface,
                                       letterSpacing: -0.2,
                                     ),
                                     maxLines: 1,
@@ -125,11 +120,10 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                                           : 'New features, lyrics & performance updates')),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: isFailed
-                                    ? Colors.redAccent.withValues(alpha: 0.8)
+                                    ? scheme.error
                                     : (isReady
-                                        ? PrismColors.successDark
-                                        : PrismColors.onScrim.withValues(alpha: 0.6)),
-                                fontSize: 12,
+                                        ? spec.success
+                                        : scheme.onSurfaceVariant),
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -145,19 +139,17 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                         IconButton(
                           tooltip: 'Cancel download',
                           icon: const Icon(Icons.close_rounded, size: 18),
-                          color: PrismColors.onScrim.withValues(alpha: 0.6),
-                          visualDensity: VisualDensity.compact,
+                          color: scheme.onSurfaceVariant,
                           onPressed: () => service.cancelDownload(),
                         )
                       else if (isReady)
                         FilledButton(
                           style: FilledButton.styleFrom(
-                            backgroundColor: PrismColors.successDark,
-                            foregroundColor: PrismColors.ink,
-                            visualDensity: VisualDensity.compact,
+                            backgroundColor: spec.success,
+                            foregroundColor: PrismColors.onColor(spec.success),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 14,
-                              vertical: 6,
+                              vertical: 8,
                             ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(PrismRadius.md),
@@ -212,11 +204,8 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                             ),
                             IconButton(
                               tooltip: 'Dismiss',
-                              icon: const Icon(Icons.close_rounded, size: 16),
-                              color: PrismColors.onScrim.withValues(alpha: 0.4),
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              color: scheme.onSurfaceVariant,
                               onPressed: () {
                                 service.dismissVersion(widget.updateInfo.latestVersion);
                                 widget.onDismiss?.call();
@@ -262,9 +251,8 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                         child: Text(
                           widget.updateInfo.changelog,
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: PrismColors.onScrim.withValues(alpha: 0.7),
+                            color: scheme.onSurfaceVariant,
                             height: 1.4,
-                            fontSize: 11,
                           ),
                           maxLines: 6,
                           overflow: TextOverflow.ellipsis,
@@ -278,8 +266,8 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                   LinearProgressIndicator(
                     value: downloadState.progress > 0 ? downloadState.progress : null,
                     minHeight: 3,
-                    backgroundColor: PrismColors.onScrim.withValues(alpha: 0.05),
-                    valueColor: AlwaysStoppedAnimation<Color>(theme.colorScheme.primary),
+                    backgroundColor: spec.hairline,
+                    valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),
                   )
                 else
                   Container(
@@ -288,13 +276,13 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                       gradient: LinearGradient(
                         colors: isReady
                             ? [
-                                PrismColors.successDark.withValues(alpha: 0.1),
-                                PrismColors.successDark,
-                                PrismColors.successDark.withValues(alpha: 0.1),
+                                spec.success.withValues(alpha: 0.1),
+                                spec.success,
+                                spec.success.withValues(alpha: 0.1),
                               ]
                             : [
                                 Colors.transparent,
-                                theme.colorScheme.primary.withValues(alpha: 0.4),
+                                scheme.primary.withValues(alpha: 0.4),
                                 Colors.transparent,
                               ],
                       ),
@@ -309,6 +297,8 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
   }
 
   Widget _buildStatusIndicator(UpdateDownloadState state, ThemeData theme) {
+    final scheme = theme.colorScheme;
+    final spec = context.prismSpec;
     if (state.isDownloading) {
       return SizedBox(
         width: 38,
@@ -319,15 +309,16 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
             CircularProgressIndicator(
               value: state.progress > 0 ? state.progress : null,
               strokeWidth: 3,
-              backgroundColor: PrismColors.onScrim.withValues(alpha: 0.1),
-              valueColor: AlwaysStoppedAnimation<Color>(theme.colorScheme.primary),
+              backgroundColor: spec.hairline,
+              valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),
             ),
             Text(
               '${state.percent}%',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 9,
-                fontWeight: FontWeight.w700,
+              style: PrismText.tabular(
+                theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurface,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
@@ -340,12 +331,12 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
         width: 38,
         height: 38,
         decoration: BoxDecoration(
-          color: PrismColors.successDark.withValues(alpha: 0.15),
+          color: spec.success.withValues(alpha: 0.15),
           shape: BoxShape.circle,
         ),
-        child: const Icon(
+        child: Icon(
           Icons.check_circle_outline_rounded,
-          color: PrismColors.successDark,
+          color: spec.success,
           size: 22,
         ),
       );

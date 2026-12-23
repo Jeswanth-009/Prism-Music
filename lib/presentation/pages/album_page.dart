@@ -158,7 +158,6 @@ class _AlbumPageState extends State<AlbumPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final songs = _songs;
     final artworkUrl = _artworkUrl;
 
@@ -191,12 +190,14 @@ class _AlbumPageState extends State<AlbumPage> {
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [
-                              PrismColors.scrim.withValues(alpha: artworkUrl.isNotEmpty ? 0.5 : 0.78),
+                              PrismColors.scrim.withValues(
+                                alpha: artworkUrl.isNotEmpty ? 0.5 : 0.78,
+                              ),
                               PrismColors.scrimHeavy,
-                              theme.colorScheme.surface.withValues(alpha: 0.95),
+                              PrismColors.scrimHeavy,
                               theme.colorScheme.surface,
                             ],
-                            stops: const [0.0, 0.45, 0.85, 1.0],
+                            stops: const [0.0, 0.45, 0.92, 1.0],
                           ),
                         ),
                       ),
@@ -311,53 +312,56 @@ class _AlbumPageState extends State<AlbumPage> {
                             final inLibrary = songs.isNotEmpty &&
                                 libraryState.isSongLiked(songs.first.id);
                             return BouncingTapWidget(
-                              onTap: () {
-                                if (songs.isNotEmpty) {
-                                  context
-                                      .read<LibraryBloc>()
-                                      .add(ToggleLikeSongEvent(songs.first));
-                                  showPrismToast(
-                                    context,
-                                    inLibrary
-                                        ? 'Removed from library'
-                                        : 'Saved to library',
-                                  );
-                                }
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 14, vertical: 7),
-                                decoration: BoxDecoration(
-                                  color: PrismColors.onScrim
-                                      .withValues(alpha: 0.14),
-                                  borderRadius:
-                                      BorderRadius.circular(PrismRadius.pill),
-                                  border: Border.all(
+                              onTap: songs.isEmpty
+                                  ? null
+                                  : () {
+                                      context
+                                          .read<LibraryBloc>()
+                                          .add(ToggleLikeSongEvent(songs.first));
+                                      showPrismToast(
+                                        context,
+                                        inLibrary
+                                            ? 'Removed from library'
+                                            : 'Saved to library',
+                                      );
+                                    },
+                              child: Opacity(
+                                opacity: songs.isEmpty ? 0.5 : 1.0,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 7),
+                                  decoration: BoxDecoration(
                                     color: PrismColors.onScrim
-                                        .withValues(alpha: 0.2),
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      inLibrary
-                                          ? Icons.bookmark_added_rounded
-                                          : Icons.bookmark_add_rounded,
-                                      size: PrismIconSize.sm,
-                                      color: PrismColors.onScrim,
+                                        .withValues(alpha: 0.14),
+                                    borderRadius:
+                                        BorderRadius.circular(PrismRadius.pill),
+                                    border: Border.all(
+                                      color: PrismColors.onScrim
+                                          .withValues(alpha: 0.2),
                                     ),
-                                    const SizedBox(width: PrismSpacing.xs + 2),
-                                    Text(
-                                      inLibrary
-                                          ? 'Added to library'
-                                          : 'Add to library',
-                                      style: theme.textTheme.labelMedium
-                                          ?.copyWith(
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        inLibrary
+                                            ? Icons.bookmark_added_rounded
+                                            : Icons.bookmark_add_rounded,
+                                        size: PrismIconSize.sm,
                                         color: PrismColors.onScrim,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: PrismSpacing.xs + 2),
+                                      Text(
+                                        inLibrary
+                                            ? 'Added to library'
+                                            : 'Add to library',
+                                        style: theme.textTheme.labelMedium
+                                            ?.copyWith(
+                                          color: PrismColors.onScrim,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             );
@@ -368,37 +372,36 @@ class _AlbumPageState extends State<AlbumPage> {
                         // Dual Transport Wide Capsule Buttons (Play & Shuffle)
                         Row(
                           children: [
-                            // Play Capsule (Solid White)
+                            // Play Capsule (High-contrast on dark scrim)
                             Expanded(
                               child: BouncingTapWidget(
-                                onTap: songs.isEmpty ? () {} : () => _playAt(0),
-                                child: Container(
-                                  height: 48,
-                                  decoration: BoxDecoration(
-                                    color: scheme.onSurface,
-                                    borderRadius:
-                                        BorderRadius.circular(PrismRadius.pill),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: PrismColors.scrim,
-                                        blurRadius: 10,
-                                        offset: const Offset(0, 3),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(Icons.play_arrow_rounded,
-                                          color: scheme.surface,
-                                          size: PrismIconSize.lg),
-                                      const SizedBox(width: PrismSpacing.xs + 2),
-                                      Text(
-                                        'Play',
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(color: scheme.surface),
-                                      ),
-                                    ],
+                                onTap: songs.isEmpty ? null : () => _playAt(0),
+                                child: Opacity(
+                                  opacity: songs.isEmpty ? 0.5 : 1.0,
+                                  child: Container(
+                                    height: 48,
+                                    decoration: BoxDecoration(
+                                      color: PrismColors.onScrim,
+                                      borderRadius: BorderRadius.circular(
+                                          PrismRadius.pill),
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(Icons.play_arrow_rounded,
+                                            color: PrismColors.ink,
+                                            size: PrismIconSize.lg),
+                                        const SizedBox(
+                                            width: PrismSpacing.xs + 2),
+                                        Text(
+                                          'Play',
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                                  color: PrismColors.ink),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -408,34 +411,39 @@ class _AlbumPageState extends State<AlbumPage> {
                             // Shuffle Capsule (Dark Translucent)
                             Expanded(
                               child: BouncingTapWidget(
-                                onTap: songs.isEmpty ? () {} : _playShuffled,
-                                child: Container(
-                                  height: 48,
-                                  decoration: BoxDecoration(
-                                    color: PrismColors.onScrim
-                                        .withValues(alpha: 0.15),
-                                    borderRadius:
-                                        BorderRadius.circular(PrismRadius.pill),
-                                    border: Border.all(
+                                onTap: songs.isEmpty ? null : _playShuffled,
+                                child: Opacity(
+                                  opacity: songs.isEmpty ? 0.5 : 1.0,
+                                  child: Container(
+                                    height: 48,
+                                    decoration: BoxDecoration(
                                       color: PrismColors.onScrim
-                                          .withValues(alpha: 0.25),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(Icons.shuffle_rounded,
-                                          color: PrismColors.onScrim,
-                                          size: PrismIconSize.md),
-                                      const SizedBox(width: PrismSpacing.xs + 2),
-                                      Text(
-                                        'Shuffle',
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                          color: PrismColors.onScrim,
-                                        ),
+                                          .withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(
+                                          PrismRadius.pill),
+                                      border: Border.all(
+                                        color: PrismColors.onScrim
+                                            .withValues(alpha: 0.25),
                                       ),
-                                    ],
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(Icons.shuffle_rounded,
+                                            color: PrismColors.onScrim,
+                                            size: PrismIconSize.md),
+                                        const SizedBox(
+                                            width: PrismSpacing.xs + 2),
+                                        Text(
+                                          'Shuffle',
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                            color: PrismColors.onScrim,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),

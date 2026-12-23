@@ -128,11 +128,11 @@ class PlayerPlayPauseButton extends StatelessWidget {
             ],
           ),
           child: state.isBuffering
-              ? const Padding(
-                  padding: EdgeInsets.all(24),
+              ? Padding(
+                  padding: const EdgeInsets.all(24),
                   child: CircularProgressIndicator(
                     strokeWidth: 3,
-                    color: Colors.white,
+                    color: scheme.onPrimary,
                   ),
                 )
               : Icon(

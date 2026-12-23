@@ -8,6 +8,7 @@ import '../../core/services/chart_service.dart';
 import '../../core/services/settings_service.dart';
 import '../theme/prism_theme.dart';
 import '../widgets/common/bouncing_tap_widget.dart';
+import '../widgets/common/shell_insets.dart';
 import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_chart_chip.dart';
 import '../widgets/prism/prism_states.dart';
@@ -375,11 +376,13 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
 
               // ── Leaderboard, grouped by provider ──────────────────
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(
+                padding: EdgeInsets.fromLTRB(
                   PrismSpacing.gutter,
                   PrismSpacing.xl,
                   PrismSpacing.gutter,
-                  PrismSpacing.xxxl,
+                  widget.embedded
+                      ? ShellInsets.mainShellBottomPadding(context)
+                      : PrismSpacing.xxxl,
                 ),
                 sliver: SliverToBoxAdapter(
                   child: Column(

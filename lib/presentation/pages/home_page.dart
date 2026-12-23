@@ -385,50 +385,52 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             );
           }
         },
-        child: Stack(
-          fit: StackFit.expand,
+        child: Column(
           children: [
-            contentStack,
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: SafeArea(
-                bottom: false,
-                child: OfflineBanner(
-                  onTap: () => _onTabSelect(3),
-                ),
+            SafeArea(
+              bottom: false,
+              child: OfflineBanner(
+                onTap: () => _onTabSelect(3),
               ),
             ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    BlocBuilder<PlayerBloc, PlayerState>(
-                      buildWhen: (prev, curr) =>
-                          (prev.currentSong == null) !=
-                          (curr.currentSong == null),
-                      builder: (context, state) {
-                        if (state.currentSong == null) {
-                          return const SizedBox.shrink();
-                        }
-                        return const Padding(
-                          padding: EdgeInsets.only(bottom: PrismSpacing.sm),
-                          child: MiniPlayer(),
-                        );
-                      },
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  contentStack,
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: SafeArea(
+                      top: false,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          BlocBuilder<PlayerBloc, PlayerState>(
+                            buildWhen: (prev, curr) =>
+                                (prev.currentSong == null) !=
+                                (curr.currentSong == null),
+                            builder: (context, state) {
+                              if (state.currentSong == null) {
+                                return const SizedBox.shrink();
+                              }
+                              return const Padding(
+                                padding:
+                                    EdgeInsets.only(bottom: PrismSpacing.sm),
+                                child: MiniPlayer(),
+                              );
+                            },
+                          ),
+                          _PrismNavBar(
+                            currentIndex: _currentIndex,
+                            onSelect: _onTabSelect,
+                          ),
+                        ],
+                      ),
                     ),
-                    _PrismNavBar(
-                      currentIndex: _currentIndex,
-                      onSelect: _onTabSelect,
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -531,6 +533,7 @@ class _PrismNavBar extends StatelessWidget {
                           Text(
                             item.label,
                             maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: PrismText.overline(context)?.copyWith(
                                   color: isSelected
                                       ? scheme.primary

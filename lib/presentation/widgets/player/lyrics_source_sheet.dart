@@ -55,6 +55,8 @@ class LyricsSourceSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final spec = context.prismSpec;
     final activeProviderId = currentLyrics?.providerId;
     final currentSourceName = currentLyrics?.source ?? 'current provider';
 
@@ -65,12 +67,12 @@ class LyricsSourceSheet extends StatelessWidget {
       builder: (context, scrollController) {
         return Container(
           decoration: BoxDecoration(
-            color: PrismColors.ink,
+            color: scheme.surfaceContainerLow,
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(PrismRadius.xl),
             ),
             border: Border.all(
-              color: PrismColors.onScrim.withValues(alpha: 0.08),
+              color: spec.hairline,
             ),
           ),
           child: Column(
@@ -82,8 +84,8 @@ class LyricsSourceSheet extends StatelessWidget {
                   width: 36,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: PrismColors.onScrim.withValues(alpha: 0.25),
-                    borderRadius: BorderRadius.circular(2),
+                    color: scheme.onSurface.withValues(alpha: 0.24),
+                    borderRadius: BorderRadius.circular(PrismRadius.pill),
                   ),
                 ),
               ),
@@ -98,14 +100,11 @@ class LyricsSourceSheet extends StatelessWidget {
                       'Lyrics Source',
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                        color: scheme.onSurface,
                       ),
                     ),
                     FilledButton.tonalIcon(
                       style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        backgroundColor: PrismColors.onScrim.withValues(alpha: 0.08),
-                        foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       ),
                       onPressed: () {
@@ -113,7 +112,7 @@ class LyricsSourceSheet extends StatelessWidget {
                         onRedownload();
                       },
                       icon: const Icon(Icons.refresh_rounded, size: 16),
-                      label: const Text('Re-download', style: TextStyle(fontSize: 13)),
+                      label: const Text('Re-download'),
                     ),
                   ],
                 ),
@@ -127,7 +126,7 @@ class LyricsSourceSheet extends StatelessWidget {
                   child: Text(
                     'Re-download fetches $currentSourceName\'s lyrics again and replaces the saved copy',
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: PrismColors.onScrim.withValues(alpha: 0.55),
+                      color: scheme.onSurfaceVariant,
                       height: 1.3,
                     ),
                   ),
@@ -146,10 +145,10 @@ class LyricsSourceSheet extends StatelessWidget {
                         children: [
                           Container(
                             decoration: BoxDecoration(
-                              color: PrismColors.inkRaised,
+                              color: scheme.surfaceContainer,
                               borderRadius: BorderRadius.circular(PrismRadius.lg),
                               border: Border.all(
-                                color: PrismColors.onScrim.withValues(alpha: 0.06),
+                                color: spec.hairline,
                               ),
                             ),
                             child: ClipRRect(

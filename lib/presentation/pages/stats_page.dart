@@ -309,7 +309,7 @@ class _WeeklyRecapTab extends StatelessWidget {
                       trendText,
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: recap.trendPercentage >= 0
-                            ? Colors.greenAccent.shade700
+                            ? context.prismSpec.success
                             : theme.colorScheme.onSurfaceVariant,
                       ),
                     ),

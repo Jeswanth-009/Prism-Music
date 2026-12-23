@@ -9,6 +9,7 @@ import '../blocs/search/search_bloc.dart';
 import '../blocs/search/search_event.dart';
 import '../blocs/search/search_state.dart';
 import '../theme/prism_theme.dart';
+import '../widgets/common/shell_insets.dart';
 import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_artwork.dart';
 import '../widgets/prism/prism_section_header.dart';
@@ -221,7 +222,13 @@ class _SearchPageState extends State<SearchPage> {
                 else
                   ..._resultsSlivers(state),
 
-                const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
+                SliverPadding(
+                  padding: EdgeInsets.only(
+                    bottom: widget.embedded
+                        ? ShellInsets.mainShellBottomPadding(context)
+                        : PrismSpacing.xxl,
+                  ),
+                ),
               ],
             );
           },

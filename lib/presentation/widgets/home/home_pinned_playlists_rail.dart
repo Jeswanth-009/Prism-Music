@@ -135,12 +135,12 @@ class _PinnedCard extends StatelessWidget {
                                   ),
                                 );
                           },
-                          child: const Padding(
-                            padding: EdgeInsets.all(8),
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
                             child: Icon(
                               Icons.play_arrow_rounded,
                               size: 18,
-                              color: Colors.white,
+                              color: Theme.of(context).colorScheme.onPrimary,
                             ),
                           ),
                         ),

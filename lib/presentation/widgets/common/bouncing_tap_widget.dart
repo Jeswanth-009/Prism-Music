@@ -3,14 +3,14 @@ import '../../theme/prism_theme.dart';
 
 class BouncingTapWidget extends StatefulWidget {
   final Widget child;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final double scaleFactor;
 
   const BouncingTapWidget({
     super.key,
     required this.child,
-    required this.onTap,
+    this.onTap,
     this.onLongPress,
     this.scaleFactor = 0.95,
   });
@@ -60,10 +60,14 @@ class _BouncingTapWidgetState extends State<BouncingTapWidget>
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final child = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTapDown: _onTapDown,
-      onTapUp: _onTapUp,
+      onTapDown: widget.onTap == null && widget.onLongPress == null
+          ? null
+          : _onTapDown,
+      onTapUp: widget.onTap == null && widget.onLongPress == null
+          ? null
+          : _onTapUp,
       onTapCancel: _onTapCancel,
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
@@ -77,6 +81,11 @@ class _BouncingTapWidgetState extends State<BouncingTapWidget>
         },
         child: widget.child,
       ),
+    );
+    if (widget.onTap == null) return child;
+    return Semantics(
+      button: true,
+      child: child,
     );
   }
 }

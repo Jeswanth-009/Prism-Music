@@ -91,7 +91,6 @@ class PrismArtwork extends StatelessWidget {
     if (isCircular) {
       return ClipOval(child: image);
     }
-    if (borderRadius == null) return image;
     return ClipRRect(borderRadius: BorderRadius.circular(radius), child: image);
   }
 

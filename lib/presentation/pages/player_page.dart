@@ -643,7 +643,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 );
                 final actions = buildActions(density);
 
-                if (width >= 400) {
+                if (width >= 520) {
                   return Stack(
                     alignment: Alignment.center,
                     children: [

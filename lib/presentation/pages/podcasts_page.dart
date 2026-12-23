@@ -137,9 +137,8 @@ class _PodcastsPageState extends State<PodcastsPage> {
         title: const Text('Podcasts'),
         elevation: 0,
       ),
-      body: Stack(
-        children: [
-          CustomScrollView(
+      bottomNavigationBar: const PrismPersistentMiniPlayer(),
+      body: CustomScrollView(
             physics: const BouncingScrollPhysics(),
             slivers: [
               SliverToBoxAdapter(
@@ -483,14 +482,6 @@ class _PodcastsPageState extends State<PodcastsPage> {
                 ),
             ],
           ),
-          const Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: MiniPlayer(),
-          ),
-        ],
-      ),
     );
   }
 }

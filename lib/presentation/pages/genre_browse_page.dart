@@ -60,9 +60,8 @@ class _GenreBrowsePageState extends State<GenreBrowsePage> {
         ),
         elevation: 0,
       ),
-      body: Stack(
-        children: [
-          CustomScrollView(
+      bottomNavigationBar: const PrismPersistentMiniPlayer(),
+      body: CustomScrollView(
             physics: const BouncingScrollPhysics(),
             slivers: [
               SliverToBoxAdapter(
@@ -95,7 +94,8 @@ class _GenreBrowsePageState extends State<GenreBrowsePage> {
                                 )
                               : null,
                           filled: true,
-                          fillColor: theme.colorScheme.surfaceContainerHighest.withOpacity(0.4),
+                          fillColor: theme.colorScheme.surfaceContainerHighest
+                              .withValues(alpha: 0.4),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(14),
                             borderSide: BorderSide.none,
@@ -141,7 +141,7 @@ class _GenreBrowsePageState extends State<GenreBrowsePage> {
                 )
               else
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                   sliver: SliverGrid(
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: isTablet ? 3 : 2,
@@ -170,14 +170,6 @@ class _GenreBrowsePageState extends State<GenreBrowsePage> {
                 ),
             ],
           ),
-          const Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: MiniPlayer(),
-          ),
-        ],
-      ),
     );
   }
 

@@ -41,8 +41,13 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
         physics: const BouncingScrollPhysics(),
         slivers: [
           SliverAppBar(
-            expandedHeight: 250,
+            expandedHeight: 268,
             pinned: true,
+            title: Text(
+              playlist.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             leading: IconButton(
               tooltip: 'Back',
               icon: const Icon(Icons.arrow_back_rounded),
@@ -64,11 +69,13 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
                   ),
                 ),
                 child: SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 48, 20, 16),
+                  child: SingleChildScrollView(
+                    physics: const NeverScrollableScrollPhysics(),
+                    reverse: true,
+                    padding: const EdgeInsets.fromLTRB(20, 56, 20, 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Row(
                           children: [

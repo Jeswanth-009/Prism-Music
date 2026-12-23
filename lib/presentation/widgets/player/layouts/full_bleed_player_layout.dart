@@ -67,9 +67,17 @@ class FullBleedPlayerLayout extends StatelessWidget {
           ),
         ),
 
-        // Content
+        // Content (dark colorScheme unconditionally over full-bleed scrim)
         Positioned.fill(
-          child: SafeArea(
+          child: Theme(
+            data: theme.copyWith(
+              brightness: Brightness.dark,
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: accent,
+                brightness: Brightness.dark,
+              ),
+              iconTheme: const IconThemeData(color: PrismColors.onScrim),
+            ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 12.0),
               child: Column(
@@ -77,12 +85,9 @@ class FullBleedPlayerLayout extends StatelessWidget {
                 children: [
                   if (showLyrics)
                     Expanded(
-                      child: Theme(
-                        data: theme.copyWith(brightness: Brightness.dark),
-                        child: PlayerLyricsView(
-                          key: ValueKey('full_bleed_lyrics_${song.id}'),
-                          song: song,
-                        ),
+                      child: PlayerLyricsView(
+                        key: ValueKey('full_bleed_lyrics_${song.id}'),
+                        song: song,
                       ),
                     )
                   else
