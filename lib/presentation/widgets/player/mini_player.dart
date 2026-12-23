@@ -69,9 +69,9 @@ class MiniPlayer extends StatelessWidget {
           button: true,
           label: 'Open player for ${song.title}',
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.md),
             child: PrismGlassSurface(
-              borderRadius: BorderRadius.circular(PrismRadius.lg),
+              borderRadius: BorderRadius.circular(PrismRadius.md),
               child: GestureDetector(
                 onVerticalDragEnd: (details) {
                   final vy = details.primaryVelocity ?? 0;
@@ -91,31 +91,35 @@ class MiniPlayer extends StatelessWidget {
                   }
                 },
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 68),
+                  constraints: const BoxConstraints(minHeight: 60),
                   child: InkWell(
                     onTap: () => _openPlayer(context),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        RepaintBoundary(
-                          child: _MiniProgressBar(color: scheme.primary),
-                        ),
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                          padding: const EdgeInsets.fromLTRB(
+                            PrismSpacing.sm + 2,
+                            PrismSpacing.sm,
+                            PrismSpacing.xs + 2,
+                            PrismSpacing.sm - 2,
+                          ),
                           child: Row(
                           children: [
                             Hero(
                               tag:
                                   'album_art_${song.youtubeId ?? song.id}',
                               child: SizedBox.square(
-                                dimension: 48,
+                                dimension: 44,
                                 child: PrismArtwork(
                                   url: song.thumbnailUrl,
-                                  borderRadius: PrismRadius.sm,
+                                  width: 44,
+                                  height: 44,
+                                  borderRadius: PrismRadius.sm - 2,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 12),
+                            const SizedBox(width: PrismSpacing.md),
                             Expanded(
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -128,7 +132,7 @@ class MiniPlayer extends StatelessWidget {
                                           song.title,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.titleMedium,
+                                          style: theme.textTheme.titleSmall,
                                         ),
                                       ),
                                       if (state.repeatMode != RepeatMode.off ||
@@ -247,16 +251,6 @@ class MiniPlayer extends StatelessWidget {
                                             isCrossfading: true,
                                             compact: true,
                                           ),
-                                        ] else if (state.currentStreamInfo != null) ...[
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            '· ${state.streamProvenanceLabel}',
-                                            style: PrismText.tabular(
-                                              theme.textTheme.labelSmall
-                                                  ?.copyWith(
-                                                color: scheme.primary,
-                                              )),
-                                          ),
                                         ],
                                       ],
                                     ),
@@ -311,6 +305,9 @@ class MiniPlayer extends StatelessWidget {
                               ),
                             ],
                           ),
+                        ),
+                        RepaintBoundary(
+                          child: _MiniProgressBar(color: scheme.primary),
                         ),
                       ],
                     ),

@@ -6,6 +6,7 @@ import '../../pages/recently_played_page.dart';
 import '../../pages/settings_page.dart';
 import '../../theme/prism_theme.dart';
 import '../common/adaptive_layout.dart';
+import '../prism/prism_artwork.dart';
 
 /// Spatial sidebar for tablet (`720–1023dp`) and desktop (`>= 1024dp`).
 class DesktopSidebar extends StatelessWidget {
@@ -114,19 +115,7 @@ class DesktopSidebar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.sm),
             child: Row(
               children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    gradient: PrismColors.spectrum,
-                    borderRadius: BorderRadius.circular(PrismRadius.sm),
-                  ),
-                  child: Icon(
-                    Icons.graphic_eq_rounded,
-                    size: PrismIconSize.md,
-                    color: PrismColors.onScrim,
-                  ),
-                ),
+                const PrismLogoMark(size: 32),
                 const SizedBox(width: PrismSpacing.md),
                 Expanded(
                   child: Text(

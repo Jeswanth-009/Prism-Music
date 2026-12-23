@@ -363,7 +363,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     return Scaffold(
-      extendBody: false,
+      extendBody: true,
       body: BlocListener<PlayerBloc, PlayerState>(
         listenWhen: (prev, next) =>
             prev.currentSong?.playableId != next.currentSong?.playableId ||
@@ -373,38 +373,62 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           if (state.playbackNotification != null) {
             showPrismToast(context, state.playbackNotification!);
           }
-          // App-wide dynamic accent: retint the chrome from artwork.
+          // App-wide dynamic accent: deduped by playableId so toast rebuilds
+          // never trigger redundant palette extractions.
           final song = state.currentSong;
-          if (song != null && song.thumbnailUrl.isNotEmpty) {
+          if (song != null &&
+              song.playableId != _lastDynamicColorSongId &&
+              song.thumbnailUrl.isNotEmpty) {
+            _lastDynamicColorSongId = song.playableId;
             context.read<ThemeBloc>().add(
               UpdateDynamicColorEvent(imageUrl: song.thumbnailUrl),
             );
           }
         },
-        child: contentStack,
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: Stack(
           children: [
-            OfflineBanner(
-              onTap: () => _onTabSelect(3),
+            contentStack,
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                bottom: false,
+                child: OfflineBanner(
+                  onTap: () => _onTabSelect(3),
+                ),
+              ),
             ),
-            BlocBuilder<PlayerBloc, PlayerState>(
-              buildWhen: (prev, curr) =>
-                  (prev.currentSong == null) != (curr.currentSong == null),
-              builder: (context, state) {
-                if (state.currentSong == null) return const SizedBox.shrink();
-                return const Padding(
-                  padding: EdgeInsets.only(bottom: PrismSpacing.xs + 2),
-                  child: MiniPlayer(),
-                );
-              },
-            ),
-            _PrismNavBar(
-              currentIndex: _currentIndex,
-              onSelect: _onTabSelect,
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    BlocBuilder<PlayerBloc, PlayerState>(
+                      buildWhen: (prev, curr) =>
+                          (prev.currentSong == null) !=
+                          (curr.currentSong == null),
+                      builder: (context, state) {
+                        if (state.currentSong == null) {
+                          return const SizedBox.shrink();
+                        }
+                        return const Padding(
+                          padding: EdgeInsets.only(bottom: PrismSpacing.sm),
+                          child: MiniPlayer(),
+                        );
+                      },
+                    ),
+                    _PrismNavBar(
+                      currentIndex: _currentIndex,
+                      onSelect: _onTabSelect,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
@@ -440,21 +464,24 @@ class _PrismNavBar extends StatelessWidget {
     final spec = context.prismSpec;
 
     // Spatial Liquid-Glass floating dock: detached from the screen edge,
-    // with frosted blur and top specular edge.
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        PrismSpacing.lg,
-        PrismSpacing.xs,
-        PrismSpacing.lg,
-        PrismSpacing.sm,
-      ),
-      child: PrismGlassSurface(
-        borderRadius: BorderRadius.circular(PrismRadius.pill),
-        padding: const EdgeInsets.symmetric(
-          horizontal: PrismSpacing.sm,
-          vertical: PrismSpacing.xs + 2,
-        ),
-        child: Row(
+    // centered within max 380dp so wide phones/foldables stay balanced.
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            PrismSpacing.lg + 2,
+            0,
+            PrismSpacing.lg + 2,
+            PrismSpacing.sm,
+          ),
+          child: PrismGlassSurface(
+            borderRadius: BorderRadius.circular(PrismRadius.pill),
+            padding: const EdgeInsets.symmetric(
+              horizontal: PrismSpacing.xs + 2,
+              vertical: PrismSpacing.xs,
+            ),
+            child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: List.generate(_items.length, (i) {
           final item = _items[i];
@@ -518,6 +545,8 @@ class _PrismNavBar extends StatelessWidget {
           );
         }),
       ),
+    ),
+    ),
     ),
     );
   }
