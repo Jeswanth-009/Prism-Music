@@ -42,6 +42,13 @@ jobs:
       # with C++" workload and CMake, which is everything flutter build
       # windows needs. The Flutter version is pinned to the same release the
       # other workflows use.
+      - name: Ensure unzip is available
+        if: runner.os == 'Windows'
+        run: |
+          if ! command -v unzip >/dev/null 2>&1; then
+            choco install unzip -y --no-progress
+          fi
+
       - name: Set up Flutter (3.38.4 stable)
         uses: subosito/flutter-action@f2c4f6686ca8e8d6e6d0f28410eeef506ed66aff # v2.18.0
         with:

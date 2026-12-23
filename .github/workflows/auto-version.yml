@@ -280,6 +280,13 @@ jobs:
         with:
           gradle-version: "8.14"
 
+      - name: Ensure unzip is available
+        if: runner.os == 'Windows'
+        run: |
+          if ! command -v unzip >/dev/null 2>&1; then
+            choco install unzip -y --no-progress
+          fi
+
       - name: Set up Flutter (3.38.4 stable)
         uses: subosito/flutter-action@f2c4f6686ca8e8d6e6d0f28410eeef506ed66aff # v2.18.0
         with:
@@ -700,6 +707,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Ensure unzip is available
+        if: runner.os == 'Windows'
+        run: |
+          if ! command -v unzip >/dev/null 2>&1; then
+            choco install unzip -y --no-progress
+          fi
+
       - name: Set up Flutter (3.38.4 stable)
         uses: subosito/flutter-action@f2c4f6686ca8e8d6e6d0f28410eeef506ed66aff # v2.18.0
         with:
@@ -802,6 +816,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev
+
+      - name: Ensure unzip is available
+        if: runner.os == 'Windows'
+        run: |
+          if ! command -v unzip >/dev/null 2>&1; then
+            choco install unzip -y --no-progress
+          fi
 
       - name: Set up Flutter (3.38.4 stable)
         uses: subosito/flutter-action@f2c4f6686ca8e8d6e6d0f28410eeef506ed66aff # v2.18.0
