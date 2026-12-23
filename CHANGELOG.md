@@ -8,6 +8,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.21] - 2026-12-23
+
+### Fixed
+
+- Prioritize arm64-v8a APK matching and fetch per-asset SHA-256 hashes
+- Restrict iOS deep links to prism scheme and enable Linux single-instance
+- Upgrade Kids Mode PIN KDF to PBKDF2-HMAC-SHA256 and harden update/party UI
+
+### Changed
+
+- Update privacy disclosures, security versions, SDK prereqs, and store copy
+- Make concurrency test deterministic and migrate temp dirs to systemTemp
+
 ## [1.1.20] - 2026-12-22
 
 ### Added
@@ -2177,3 +2190,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.18]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.18
 [1.1.19]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.19
 [1.1.20]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.20
+[1.1.21]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.21
