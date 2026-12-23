@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -20,13 +21,46 @@ import '../utils/path_safety.dart';
 import '../utils/formatters.dart';
 import '../utils/unicode_search_matcher.dart';
 import 'settings_service.dart';
+import 'kids_mode_service.dart';
+
+const Set<String> _allowedAudioExtensions = {
+  'm4a',
+  'mp3',
+  'opus',
+  'webm',
+  'ogg',
+  'flac',
+  'wav',
+};
+
+/// Derives a safe audio file extension from verified stream metadata.
+String downloadFileExtension(StreamInfo? stream) {
+  if (stream == null) return 'm4a';
+  final container = stream.container.trim().toLowerCase();
+  if (_allowedAudioExtensions.contains(container)) return container;
+  if (container == 'mp4' || container == 'aac') return 'm4a';
+  final codec = stream.codec.trim().toLowerCase();
+  if (codec.contains('flac')) return 'flac';
+  if (codec.contains('opus')) return 'opus';
+  if (codec.contains('vorbis')) return 'ogg';
+  if (codec.contains('mp3') || codec.contains('mpeg')) return 'mp3';
+  return 'm4a';
+}
 
 /// Builds a filesystem-safe file name for a downloaded song.
 ///
 /// Both inputs come from provider data (ids may contain colons, titles may
 /// contain separators), so each component is strictly allowlisted.
-String downloadFileName(String playableId, String title) =>
-    '${sanitizePathComponent(playableId, maxLength: 64)}-${sanitizePathComponent(title)}.m4a';
+String downloadFileName(
+  String playableId,
+  String title, {
+  String extension = 'm4a',
+}) {
+  final safeExt = _allowedAudioExtensions.contains(extension.toLowerCase())
+      ? extension.toLowerCase()
+      : 'm4a';
+  return '${sanitizePathComponent(playableId, maxLength: 64)}-${sanitizePathComponent(title)}.$safeExt';
+}
 
 enum DownloadStatus {
   notDownloaded,
@@ -367,6 +401,10 @@ class DownloadService {
     AudioQuality? quality,
     DownloadPriority priority = DownloadPriority.normal,
   }) async {
+    if (!KidsModeService.instance.isSongChildSafe(song)) {
+      logDebug('Kids Mode blocked download: ${song.title}');
+      return false;
+    }
     if (isDownloaded(song.playableId)) {
       logDebug('Song already downloaded: ${song.title}');
       return true;
@@ -591,19 +629,52 @@ class DownloadService {
       final downloadDir = await _getDownloadDirectory();
       
       // Create safe filename (id and title are untrusted provider data)
-      final fileName = downloadFileName(song.playableId, song.title);
+      final fileName = downloadFileName(
+        song.playableId,
+        song.title,
+        extension: downloadFileExtension(resolvedStream),
+      );
       final filePath = '${downloadDir.path}/$fileName';
       tempFilePath = '$filePath.tmp';
       final tempFile = File(tempFilePath);
 
+      final tempMetaFile = File('$tempFilePath.meta');
       int existingBytes = 0;
+      String? savedEtag;
       if (await tempFile.exists()) {
-        existingBytes = await tempFile.length();
+        var metaValid = false;
+        if (await tempMetaFile.exists()) {
+          try {
+            final meta = jsonDecode(await tempMetaFile.readAsString());
+            if (meta is Map && meta['url'] == streamUrl) {
+              metaValid = true;
+              final rawEtag = meta['etag'];
+              if (rawEtag is String && rawEtag.trim().isNotEmpty) {
+                savedEtag = rawEtag.trim();
+              }
+            }
+          } catch (_) {}
+        }
+        if (metaValid) {
+          existingBytes = await tempFile.length();
+        } else {
+          // URL changed or missing validator metadata: restart cleanly to avoid
+          // appending bytes from a different representation (H05).
+          try {
+            await tempFile.delete();
+          } catch (_) {}
+          try {
+            if (await tempMetaFile.exists()) await tempMetaFile.delete();
+          } catch (_) {}
+        }
       }
 
       final requestHeaders = Map<String, String>.from(headers ?? {});
       if (existingBytes > 0) {
         requestHeaders['Range'] = 'bytes=$existingBytes-';
+        if (savedEtag != null) {
+          requestHeaders['If-Range'] = savedEtag;
+        }
       }
 
       // Download file to temp destination with HTTP Range resume support & validated redirects
@@ -644,11 +715,29 @@ class DownloadService {
         throw Exception('Failed to obtain audio download response');
       }
 
-      final isPartial = response.statusCode == 206;
+      final contentRange = response.headers.value('content-range');
+      var rangeOffsetMatches = false;
+      if (response.statusCode == 206 && existingBytes > 0 && contentRange != null) {
+        final match = RegExp(r'^bytes\s+(\d+)-(\d+|\*)/(\d+|\*)$', caseSensitive: false)
+            .firstMatch(contentRange.trim());
+        if (match != null) {
+          final startByte = int.tryParse(match.group(1)!);
+          rangeOffsetMatches = startByte == existingBytes;
+        }
+      }
+      final isPartial = response.statusCode == 206 && rangeOffsetMatches;
       final fileMode = (isPartial && existingBytes > 0) ? FileMode.append : FileMode.write;
       if (!isPartial) {
         existingBytes = 0;
       }
+
+      final responseEtag = response.headers.value('etag')?.trim();
+      try {
+        await tempMetaFile.writeAsString(jsonEncode({
+          'url': streamUrl,
+          if (responseEtag != null && responseEtag.isNotEmpty) 'etag': responseEtag,
+        }));
+      } catch (_) {}
 
       final responseBody = response.data;
       if (responseBody == null) {
@@ -717,6 +806,9 @@ class DownloadService {
         if (hadExisting && await backupFile.exists()) {
           await backupFile.delete();
         }
+        try {
+          if (await tempMetaFile.exists()) await tempMetaFile.delete();
+        } catch (_) {}
       } catch (renameError) {
         if (hadExisting && await backupFile.exists()) {
           await backupFile.rename(filePath);
@@ -786,10 +878,15 @@ class DownloadService {
         'localPath': filePath,
         'fileSize': fileSize,
         'contentType': contentType,
+        'codec': resolvedStream?.codec ?? '',
+        'container': resolvedStream?.container ?? '',
         'bitrate': resolvedStream?.bitrate ?? 0,
         'isrc': song.isrc,
         'checksum': calculatedChecksum,
-        'quality': (quality ?? AudioQuality.fromString(_settingsService.downloadAudioQuality)).name,
+        'quality': resolvedStream != null
+            ? resolvedStream.quality.name
+            : (quality?.name ?? 'unknown'),
+        'requestedQuality': (quality ?? AudioQuality.fromString(_settingsService.downloadAudioQuality)).name,
         'downloadedAt': DateTime.now().toIso8601String(),
       };
       await _downloadBox?.put(song.playableId, downloadRecord);
