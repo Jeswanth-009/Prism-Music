@@ -18,6 +18,23 @@ mixin ScrobbleMixin {
   bool _hasRecordedHistory = false;
   String? _lastRecordedSongId;
   DateTime? _lastRecordedTime;
+  Duration? _lastPositionSample;
+  int _accumulatedListenMs = 0;
+
+  @visibleForTesting
+  Duration get accumulatedListenDuration =>
+      Duration(milliseconds: _accumulatedListenMs);
+
+  void _recordPositionSample(Duration position) {
+    final prev = _lastPositionSample;
+    _lastPositionSample = position;
+    if (prev == null) return;
+    final deltaMs = position.inMilliseconds - prev.inMilliseconds;
+    // Only credit contiguous forward playback (ignore seeks and stalls).
+    if (deltaMs > 0 && deltaMs <= 3000) {
+      _accumulatedListenMs += deltaMs;
+    }
+  }
 
   @visibleForTesting
   void setLastFmServiceForTesting(LastFmService service) {
@@ -29,6 +46,8 @@ mixin ScrobbleMixin {
     _hasScrobbled = false;
     _hasUpdatedNowPlaying = false;
     _hasRecordedHistory = false;
+    _lastPositionSample = null;
+    _accumulatedListenMs = 0;
   }
 
   /// Update Now Playing status on Last.fm once per track if authenticated.
@@ -47,18 +66,20 @@ mixin ScrobbleMixin {
     } catch (_) {}
   }
 
-  /// Submit scrobble to Last.fm once track exceeds 4 minutes or 50% completion.
+  /// Submit scrobble to Last.fm once actual listened time exceeds 4 minutes or 50%.
   Future<void> attemptScrobble(
     Song song,
     Duration position,
     Duration duration,
   ) async {
+    _recordPositionSample(position);
     final service = _lastFmService;
     if (_hasScrobbled || service == null || !service.isAuthenticated) return;
 
-    final shouldScrobble = position.inSeconds > 240 ||
+    final listenedSeconds = _accumulatedListenMs / 1000.0;
+    final shouldScrobble = listenedSeconds > 240 ||
         (duration.inSeconds > 0 &&
-            position.inSeconds > duration.inSeconds * 0.5);
+            listenedSeconds > duration.inSeconds * 0.5);
 
     if (shouldScrobble) {
       _hasScrobbled = true;
@@ -82,10 +103,11 @@ mixin ScrobbleMixin {
   }) {
     if (_hasRecordedHistory) return;
 
-    final meetsThreshold = position.inSeconds >= 30 ||
+    final listenedSeconds = _accumulatedListenMs / 1000.0;
+    final meetsThreshold = listenedSeconds >= 30 ||
         (duration.inSeconds > 0 &&
-            position.inSeconds >= duration.inSeconds * 0.5) ||
-        position.inSeconds >= 240;
+            listenedSeconds >= duration.inSeconds * 0.5) ||
+        listenedSeconds >= 240;
 
     if (meetsThreshold) {
       final now = DateTime.now();

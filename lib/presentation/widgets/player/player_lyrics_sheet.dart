@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../core/di/injection.dart';
+import '../../../core/services/kids_mode_service.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../domain/repositories/music_repository.dart';
 import '../../blocs/player/player.dart';
@@ -340,7 +341,11 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
                                                     alpha: isPast ? 0.35 : 0.70,
                                                   ),
                                           ),
-                                          child: Text(line.text.trim()),
+                                          child: Text(
+                                            KidsModeService.instance.sanitizeText(
+                                              line.text.trim(),
+                                            ),
+                                          ),
                                         ),
                                 ),
                                 const SizedBox(width: 8),
@@ -444,7 +449,7 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
             itemBuilder: (context, index) => Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Text(
-                plainLines[index],
+                KidsModeService.instance.sanitizeText(plainLines[index]),
                 style: theme.textTheme.titleMedium?.copyWith(
                   height: 1.4,
                   color: theme.colorScheme.onSurface.withValues(alpha: .8),
@@ -521,7 +526,8 @@ class _KaraokeLineText extends StatelessWidget {
             weight = FontWeight.w600;
           }
 
-          final textWithSpace = word.text.endsWith(' ') ? word.text : '${word.text} ';
+          final safeText = KidsModeService.instance.sanitizeText(word.text);
+          final textWithSpace = safeText.endsWith(' ') ? safeText : '$safeText ';
 
           return TextSpan(
             text: textWithSpace,

@@ -12,7 +12,9 @@ import '../../../core/services/playback_reliability_service.dart';
 import '../../../core/services/stream_cache_service.dart';
 import '../../../core/services/stream_loader_service.dart';
 import '../../../core/services/download_service.dart';
+import '../../../core/services/kids_mode_service.dart';
 import '../../../core/services/offline_mode_service.dart';
+import '../../../core/services/podcast_service.dart';
 import '../../../core/services/permission_service.dart';
 import '../../../core/services/settings_service.dart';
 import '../../../core/services/artwork_prefetch_service.dart';
@@ -560,6 +562,19 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     PlaySongEvent event,
     Emitter<PlayerState> emit,
   ) async {
+    // Central Kids Mode safety gate: blocks explicit tracks across every
+    // entry point (search, charts, deep links, playlists, queue, notifications).
+    if (!KidsModeService.instance.isSongChildSafe(event.song)) {
+      emit(
+        state.copyWith(
+          status: PlayerStatus.error,
+          errorMessage: 'Blocked by Kids Mode safety filter',
+          playbackNotification: 'Kids Mode blocked "${event.song.title}"',
+        ),
+      );
+      return;
+    }
+
     // The circuit breaker only shields programmatic attempts (retries,
     // auto-advance skips). User-initiated plays always get through — a run
     // of failing songs must never leave the user unable to skip or pick
@@ -598,8 +613,22 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     }
 
     // Build initial queue immediately so UI reflects it
-    List<Song> initialQueue = event.queue ?? [event.song];
-    int initialQueueIndex = event.queueIndex ?? 0;
+    final rawQueue = event.queue ?? [event.song];
+    List<Song> initialQueue;
+    int initialQueueIndex;
+    if (KidsModeService.instance.isEnabled) {
+      initialQueue = KidsModeService.instance.filterChildSafeSongs(rawQueue);
+      initialQueueIndex = initialQueue.indexWhere(
+        (s) => s.playableId == event.song.playableId,
+      );
+      if (initialQueueIndex < 0) {
+        initialQueue = [event.song, ...initialQueue];
+        initialQueueIndex = 0;
+      }
+    } else {
+      initialQueue = rawQueue;
+      initialQueueIndex = event.queueIndex ?? 0;
+    }
     Song songToPlay = event.song;
 
     // Offline check & fallback to downloaded tracks
@@ -1079,6 +1108,24 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     }
   }
 
+  DateTime? _lastPodcastProgressSave;
+
+  void _maybeSavePodcastProgress(
+    Song? song,
+    Duration position, {
+    bool force = false,
+  }) {
+    if (song == null || song.streamProvenance != 'podcast_feed') return;
+    final now = DateTime.now();
+    if (!force &&
+        _lastPodcastProgressSave != null &&
+        now.difference(_lastPodcastProgressSave!).inSeconds < 5) {
+      return;
+    }
+    _lastPodcastProgressSave = now;
+    unawaited(PodcastService.instance.saveEpisodeProgress(song.id, position));
+  }
+
   Future<void> _onPause(PauseEvent event, Emitter<PlayerState> emit) async {
     _playbackGeneration++;
     _isNativeQueueTransitionLoading = false;
@@ -1087,6 +1134,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     await _audioFocus.deactivate();
     emit(state.copyWith(status: PlayerStatus.paused));
     _persistCurrentSession();
+    _maybeSavePodcastProgress(state.currentSong, state.position, force: true);
   }
 
   Future<void> _onTogglePlayPause(
@@ -1313,6 +1361,15 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     AddToQueueEvent event,
     Emitter<PlayerState> emit,
   ) async {
+    if (!KidsModeService.instance.isSongChildSafe(event.song)) {
+      emit(
+        state.copyWith(
+          playbackNotification: 'Kids Mode blocked "${event.song.title}"',
+        ),
+      );
+      return;
+    }
+
     final result = _queueController.addToQueue(
       queue: state.queue,
       originalQueue: state.originalQueue,
@@ -1522,6 +1579,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     _recommendationController.cancelPending();
     _recoveryController.cancelAll();
     cancelSleepTimer();
+    _maybeSavePodcastProgress(state.currentSong, state.position, force: true);
     await _audioPlayer.stop();
     await _audioFocus.deactivate();
     _reliability.resetCircuitBreaker();
@@ -1563,6 +1621,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     if (currentSong != null) {
       if (state.duration.inSeconds > 0) {
         unawaited(attemptScrobble(currentSong, event.position, state.duration));
+        _maybeSavePodcastProgress(currentSong, event.position);
       }
       attemptRecordListeningSession(
         song: currentSong,
