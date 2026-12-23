@@ -52,7 +52,7 @@ enum InnerTubeClientContext {
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
   ),
   visionOS(
-    clientId: 5,
+    clientId: 101,
     clientName: 'APPLE_VISION_PRO',
     clientVersion: '1.0.0',
     userAgent: 'Mozilla/5.0 (VisionOS; Mobile/21N307) AppleWebKit/605.1.15',

@@ -243,9 +243,14 @@ class PrismAudioHandler extends BaseAudioHandler with SeekHandler {
       // The X on the notification means "close playback": let the bloc reset
       // its state (history, queue UI) instead of only stopping raw audio.
       await MediaSessionCoordinator.instance.stopFromNotification();
-      await super.stop();
     } catch (e, st) {
       logError('PrismAudioHandler: stop error', e, st);
+    } finally {
+      try {
+        await super.stop();
+      } catch (e, st) {
+        logError('PrismAudioHandler: super.stop error', e, st);
+      }
     }
   }
 

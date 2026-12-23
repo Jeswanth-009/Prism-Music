@@ -28,6 +28,7 @@ class QueuePersistenceService {
   static QueuePersistenceService? _instance;
 
   Box? _box;
+  Future<Box>? _openingBox;
   final SettingsService? _settingsService;
 
   QueuePersistenceService._() : _settingsService = null;
@@ -45,10 +46,14 @@ class QueuePersistenceService {
     _instance = testInstance;
   }
 
-  Future<Box> _getBox() async {
-    if (_box != null && _box!.isOpen) return _box!;
-    _box = await Hive.openBox(_boxName);
-    return _box!;
+  Future<Box> _getBox() {
+    if (_box != null && _box!.isOpen) return Future.value(_box!);
+    return _openingBox ??= Hive.openBox(_boxName).then((box) {
+      _box = box;
+      return box;
+    }).whenComplete(() {
+      _openingBox = null;
+    });
   }
 
   /// Persists current playback session if privacy settings permit.
@@ -113,6 +118,7 @@ class QueuePersistenceService {
 
       final currentSong = _mapToSong(currentSongMap as Map);
       final queue = queueRaw.map((e) => _mapToSong(e as Map)).toList();
+      if (queue.isEmpty) return null;
       final queueIndex =
           (raw['queueIndex'] as int?)?.clamp(0, queue.length - 1) ?? 0;
       final positionMs = raw['positionMs'] as int? ?? 0;

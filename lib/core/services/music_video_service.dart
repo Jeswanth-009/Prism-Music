@@ -4,6 +4,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import '../../data/datasources/remote/youtube/piped_datasource.dart';
 import '../../domain/entities/song.dart';
 import '../../domain/entities/stream_info.dart';
+import '../utils/link_validation.dart';
 
 /// Service responsible for resolving and managing music video streams from YouTube.
 class MusicVideoService {
@@ -31,12 +32,13 @@ class MusicVideoService {
     String preferredQuality = '720p',
     bool forceRefresh = false,
   }) async {
-    if (!forceRefresh && _cache.containsKey(videoId)) {
-      final cached = _cache[videoId]!;
+    final cacheKey = '$videoId|$preferredQuality';
+    if (!forceRefresh && _cache.containsKey(cacheKey)) {
+      final cached = _cache[cacheKey]!;
       if (!cached.isExpired) {
         return cached;
       }
-      _cache.remove(videoId);
+      _cache.remove(cacheKey);
     }
 
     try {
@@ -65,6 +67,7 @@ class MusicVideoService {
         }
 
         final directUrl = selectedStream.url.toString();
+        if (!isSafePublicHttpsUrl(directUrl)) return null;
         final streamInfo = StreamInfo(
           url: directUrl,
           codec: selectedStream.videoCodec,
@@ -81,7 +84,7 @@ class MusicVideoService {
           },
         );
 
-        _cache[videoId] = streamInfo;
+        _cache[cacheKey] = streamInfo;
         return streamInfo;
       }
 
@@ -90,6 +93,7 @@ class MusicVideoService {
       if (videoOnlyStreams.isNotEmpty) {
         final videoStream = videoOnlyStreams.first;
         final directUrl = videoStream.url.toString();
+        if (!isSafePublicHttpsUrl(directUrl)) return null;
         final streamInfo = StreamInfo(
           url: directUrl,
           codec: videoStream.videoCodec,
@@ -102,7 +106,7 @@ class MusicVideoService {
           streamProvenance: 'youtube_video_only',
         );
 
-        _cache[videoId] = streamInfo;
+        _cache[cacheKey] = streamInfo;
         return streamInfo;
       }
     } catch (e) {
@@ -135,6 +139,7 @@ class MusicVideoService {
       );
 
       final directUrl = selected['url'].toString();
+      if (!isSafePublicHttpsUrl(directUrl)) return null;
       final bitrate = (selected['bitrate'] as num?)?.toInt() ?? 0;
       final codec = (selected['codec'] ?? selected['mimeType'] ?? 'h264').toString();
       final format = (selected['format'] ?? 'mp4').toString().toLowerCase();
@@ -149,7 +154,7 @@ class MusicVideoService {
         isAudioOnly: false,
         streamProvenance: muxed.isNotEmpty ? 'piped_video' : 'piped_video_only',
       );
-      _cache[videoId] = streamInfo;
+      _cache['$videoId|$preferredQuality'] = streamInfo;
       return streamInfo;
     } catch (e) {
       debugPrint('MusicVideoService: Piped video fallback failed for $videoId: $e');
@@ -189,5 +194,6 @@ class MusicVideoService {
 
   void dispose() {
     _cache.clear();
+    _youtube.close();
   }
 }
