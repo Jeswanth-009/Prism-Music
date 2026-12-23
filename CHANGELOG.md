@@ -8,6 +8,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.22] - 2026-12-23
+
+### Added
+
+- Add canonical playback contracts and harden queue/video/audio handlers
+
+### Fixed
+
+- Wire podcast resume, guard async races, and fix page loading/contrast bugs
+- Broadcast initial profile, expand backup boxes, and preserve Spotify band names
+- Validate resume ETag/Content-Range, block Kids Mode, and derive truthful metadata
+- Enforce Kids Mode centrally and track real listening time and podcast progress
+
+### Changed
+
+- Migrate remaining test_hive paths to Directory.systemTemp
+
 ## [1.1.21] - 2026-12-23
 
 ### Fixed
@@ -2191,3 +2208,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.19]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.19
 [1.1.20]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.20
 [1.1.21]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.21
+[1.1.22]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.22
