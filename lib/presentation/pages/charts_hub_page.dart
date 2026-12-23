@@ -336,7 +336,7 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                   title: 'Could not load charts',
                   message: error ??
                       'No charts found for this platform in ${_settings.selectedCountry.name}. Tap to reload.',
-                  onRetry: () => setState(() {}),
+                  onRetry: _refreshAll,
                 ),
               )
             else ...[

@@ -249,7 +249,7 @@ class _GenreCard extends StatelessWidget {
                     ),
                     const SizedBox(height: PrismSpacing.xs),
                     Text(
-                      '${genre.playlistCount} playlists',
+                      '${genre.playlistCount} ${genre.playlistCount == 1 ? 'playlist' : 'playlists'}',
                       style: PrismText.tabular(
                         theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,

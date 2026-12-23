@@ -474,6 +474,14 @@ class _EqualizerBottomSheetState extends State<EqualizerBottomSheet>
                                     setState(() {
                                       _selectedPreset =
                                           widget.equalizerService.currentPreset;
+                                      _bassBoostLevel =
+                                          widget.equalizerService.bassBoostLevel;
+                                      _bassBoostEnabled =
+                                          widget.equalizerService.isBassBoostEnabled;
+                                      _trebleLevel =
+                                          widget.equalizerService.trebleLevel;
+                                      _selectedReverb =
+                                          widget.equalizerService.reverbPreset;
                                     });
                                   },
                                 );
@@ -568,7 +576,11 @@ class _EqualizerBottomSheetState extends State<EqualizerBottomSheet>
                           FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
-                              '${gain > 0 ? "+" : ""}${gain.toStringAsFixed(0)}',
+                              () {
+                                final rounded = gain.round();
+                                if (rounded == 0) return '0';
+                                return '${rounded > 0 ? '+' : ''}$rounded';
+                              }(),
                               style: PrismText.tabular(
                                 theme.textTheme.labelSmall?.copyWith(
                                   color: gain != 0
@@ -606,6 +618,14 @@ class _EqualizerBottomSheetState extends State<EqualizerBottomSheet>
                                     setState(() {
                                       _selectedPreset =
                                           widget.equalizerService.currentPreset;
+                                      _bassBoostLevel =
+                                          widget.equalizerService.bassBoostLevel;
+                                      _bassBoostEnabled =
+                                          widget.equalizerService.isBassBoostEnabled;
+                                      _trebleLevel =
+                                          widget.equalizerService.trebleLevel;
+                                      _selectedReverb =
+                                          widget.equalizerService.reverbPreset;
                                     });
                                   },
                                   onChangeEnd: (_) => _syncSongEqIfEnabled(),

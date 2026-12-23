@@ -5,7 +5,7 @@ import '../theme/prism_theme.dart';
 import '../widgets/prism/prism_states.dart';
 import 'home_page.dart';
 
-/// First-launch onboarding: three slides introducing the app, then straight
+/// First-launch onboarding: four slides introducing the app, then straight
 /// into the shell. Shown once; completion persists.
 class OnboardingPage extends StatefulWidget {
   const OnboardingPage({super.key});
@@ -232,10 +232,15 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       height: 52,
                       child: FilledButton(
                         onPressed: () {
-                          _controller.nextPage(
-                            duration: PrismMotion.slow,
-                            curve: PrismMotion.curve,
-                          );
+                          final duration = PrismMotion.slowOf(context);
+                          if (duration == Duration.zero) {
+                            _controller.jumpToPage(_page + 1);
+                          } else {
+                            _controller.nextPage(
+                              duration: duration,
+                              curve: PrismMotion.curve,
+                            );
+                          }
                         },
                         style: FilledButton.styleFrom(
                           shape: RoundedRectangleBorder(

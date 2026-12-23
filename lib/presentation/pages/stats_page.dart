@@ -485,7 +485,7 @@ class _YearInReviewTab extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Expanded(child: _StatTile(value: '$totalMins', label: 'Minutes listened')),
+                      Expanded(child: _StatTile(value: '$totalMins', label: 'Est. minutes')),
                       const SizedBox(width: 10),
                       Expanded(child: _StatTile(value: '${review.uniqueSongs}', label: 'Unique tracks')),
                     ],
@@ -497,7 +497,7 @@ class _YearInReviewTab extends StatelessWidget {
             }
             return Row(
               children: [
-                Expanded(child: _StatTile(value: '$totalMins', label: 'Minutes listened')),
+                Expanded(child: _StatTile(value: '$totalMins', label: 'Est. minutes')),
                 const SizedBox(width: 10),
                 Expanded(child: _StatTile(value: '${review.uniqueSongs}', label: 'Unique tracks')),
                 const SizedBox(width: 10),

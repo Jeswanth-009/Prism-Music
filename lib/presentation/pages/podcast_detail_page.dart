@@ -276,7 +276,11 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.podcasts_rounded, size: 48, color: Colors.white24),
+                        Icon(
+                          Icons.podcasts_rounded,
+                          size: PrismIconSize.xxl,
+                          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                        ),
                         const SizedBox(height: 12),
                         Text(
                           'No episodes available in this feed',
@@ -325,19 +329,44 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                                       decoration: BoxDecoration(
-                                        color: PrismColors.accentDark.withOpacity(0.2),
-                                        borderRadius: BorderRadius.circular(4),
+                                        color: theme.colorScheme.primary.withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(PrismRadius.xs - 2),
                                       ),
-                                      child: const Text('In Progress', style: TextStyle(fontSize: 10, color: PrismColors.accentDark, fontWeight: FontWeight.bold)),
+                                      child: Text(
+                                        'In Progress',
+                                        style: theme.textTheme.labelSmall?.copyWith(
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ],
                               ),
+                              if (ep.playbackPosition > Duration.zero &&
+                                  ep.duration > Duration.zero) ...[
+                                const SizedBox(height: PrismSpacing.xs + 2),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(PrismRadius.pill),
+                                  child: LinearProgressIndicator(
+                                    minHeight: 2,
+                                    value: (ep.playbackPosition.inMilliseconds /
+                                            ep.duration.inMilliseconds)
+                                        .clamp(0.0, 1.0),
+                                    color: theme.colorScheme.primary,
+                                    backgroundColor:
+                                        theme.colorScheme.surfaceContainerHighest,
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                           trailing: IconButton(
                             tooltip: 'Play ${ep.title}',
-                            icon: const Icon(Icons.play_circle_fill_rounded, size: 36, color: PrismColors.accentDark),
+                            icon: Icon(
+                              Icons.play_circle_fill_rounded,
+                              size: 36,
+                              color: theme.colorScheme.primary,
+                            ),
                             onPressed: () => _playEpisode(ep),
                           ),
                         ),
