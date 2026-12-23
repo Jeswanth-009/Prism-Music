@@ -61,51 +61,19 @@ class PrismDailyMixCard extends StatelessWidget {
                       ),
                     ),
 
-                    // Title & Accent glow inside bottom of image
+                    // Clean title inside bottom scrim (no neon glow bar or shadows).
                     Positioned(
-                      left: 10,
-                      right: 10,
-                      bottom: 8,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            mix.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              color: PrismColors.onScrim,
-                              fontWeight: FontWeight.w700,
-                              shadows: const [
-                                Shadow(
-                                  color: Colors.black54,
-                                  blurRadius: 4,
-                                  offset: Offset(0, 1),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          // Vibrant bottom color indicator bar
-                          Container(
-                            height: 3,
-                            width: 32,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [mix.primaryAccent, mix.secondaryAccent],
-                              ),
-                              borderRadius: BorderRadius.circular(2),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: mix.primaryAccent.withValues(alpha: 0.6),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 1),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                      left: PrismSpacing.sm + 2,
+                      right: PrismSpacing.sm + 2,
+                      bottom: PrismSpacing.sm,
+                      child: Text(
+                        mix.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: PrismColors.onScrim,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],
@@ -123,8 +91,6 @@ class PrismDailyMixCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
-                  fontSize: 11.5,
-                  height: 1.25,
                 ),
               ),
             ),

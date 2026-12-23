@@ -33,54 +33,62 @@ class HomeMoodFilterBar extends StatelessWidget {
     final theme = Theme.of(context);
 
     return SizedBox(
-      height: 52,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(
-          horizontal: PrismSpacing.gutter,
-        ),
-        itemCount: HomeMoodFilter.values.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final mood = HomeMoodFilter.values[index];
-          final isSelected = mood == selected;
-          final spec = context.prismSpec;
+      height: 40,
+      child: ShaderMask(
+        shaderCallback: (bounds) => const LinearGradient(
+          colors: [
+            Colors.transparent,
+            PrismColors.ink,
+            PrismColors.ink,
+            Colors.transparent,
+          ],
+          stops: [0.0, 0.03, 0.93, 1.0],
+        ).createShader(bounds),
+        blendMode: BlendMode.dstIn,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.symmetric(
+            horizontal: PrismSpacing.gutter,
+          ),
+          itemCount: HomeMoodFilter.values.length,
+          separatorBuilder: (_, __) => const SizedBox(width: PrismSpacing.sm),
+          itemBuilder: (context, index) {
+            final mood = HomeMoodFilter.values[index];
+            final isSelected = mood == selected;
+            final spec = context.prismSpec;
 
-          return Center(
-            child: FilterChip(
-              avatar: Icon(
-                mood.icon,
-                size: PrismIconSize.sm,
-                color: isSelected
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurfaceVariant,
+            return Center(
+              child: FilterChip(
+                avatar: Icon(
+                  mood.icon,
+                  size: PrismIconSize.xs + 1,
+                  color: isSelected
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                label: Text(mood.label),
+                labelStyle: theme.textTheme.labelMedium?.copyWith(
+                  color: isSelected
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                selected: isSelected,
+                selectedColor: spec.accentSoft,
+                backgroundColor: theme.colorScheme.surfaceContainerHigh,
+                showCheckmark: false,
+                side: BorderSide.none,
+                shape: const StadiumBorder(),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                onSelected: (_) {
+                  PrismHaptics.selection();
+                  onSelect(mood);
+                },
               ),
-              label: Text(mood.label),
-              labelStyle: PrismText.overline(context)?.copyWith(
-                color: isSelected
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurfaceVariant,
-              ),
-              selected: isSelected,
-              selectedColor: spec.accentSoft,
-              backgroundColor:
-                  theme.colorScheme.surfaceContainerHigh.withValues(alpha: 0.5),
-              showCheckmark: false,
-              side: BorderSide(
-                color: isSelected
-                    ? theme.colorScheme.primary.withValues(alpha: 0.6)
-                    : spec.hairline,
-                width: 1,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(PrismRadius.pill),
-              ),
-              materialTapTargetSize: MaterialTapTargetSize.padded,
-              onSelected: (_) => onSelect(mood),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

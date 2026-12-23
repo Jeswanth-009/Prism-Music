@@ -24,16 +24,13 @@ class HomeHeroCard extends StatelessWidget {
       case MusicSource.local:
         return 'Offline';
       case MusicSource.jiosaavn:
-        return 'JioSaavn · 320 kbps AAC';
       case MusicSource.youtube:
       case MusicSource.youtubeMusic:
-        return 'YouTube · 160 kbps Opus';
       case MusicSource.spotify:
-        return 'Spotify · Matched';
       case MusicSource.appleMusic:
-        return 'Apple Music · Matched';
+        return 'Featured';
       case MusicSource.unknown:
-        return 'Verified Audio';
+        return 'Suggested';
     }
   }
 

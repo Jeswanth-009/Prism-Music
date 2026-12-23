@@ -22,6 +22,8 @@ import '../widgets/home/home_hero_card.dart';
 import '../widgets/home/home_mood_filter_bar.dart';
 import '../widgets/home/home_mood_matcher.dart';
 import '../widgets/home/home_pinned_playlists_rail.dart';
+import '../widgets/home/home_quick_access_grid.dart';
+import '../widgets/home/home_quick_picks_rail.dart';
 import '../widgets/home/home_sections_sheet.dart';
 import '../widgets/home/home_smart_rules_rail.dart';
 import '../widgets/home/home_top_bar.dart';
@@ -40,9 +42,9 @@ import 'daily_mix_page.dart';
 import 'downloads_page.dart';
 import 'genre_browse_page.dart';
 import 'liked_songs_page.dart';
+import 'podcasts_page.dart';
 import 'recently_played_page.dart';
 import 'settings_page.dart';
-import 'stats_page.dart';
 
 /// Artwork-led Home surface: calm chrome, artwork carries the colour.
 class HomeTab extends StatefulWidget {
@@ -387,70 +389,70 @@ class _HomeTabState extends State<HomeTab>
         );
 
       case HomeSectionId.hero:
-        final fromHistory = library.recentlyPlayed.isNotEmpty;
-        final song = fromHistory
-            ? library.recentlyPlayed.first
-            : (_songs.isEmpty ? null : _songs.first);
-        return SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter),
-          sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _Entrance(
-                  child: HomeHeroCard(
-                    song: song,
-                    isLoading: false,
-                    onPlay: song == null
-                        ? null
-                        : () {
-                            if (fromHistory) {
-                              _play(
-                                song,
-                                queue: library.recentlyPlayed,
-                                index: 0,
-                              );
-                            } else {
-                              _play(song, queue: _songs, index: 0);
-                            }
-                          },
-                    onShuffle:
-                        (fromHistory ? library.recentlyPlayed : _songs).isEmpty
-                            ? null
-                            : () {
-                                final source = fromHistory
-                                    ? library.recentlyPlayed
-                                    : _songs;
-                                final shuffled = [...source]..shuffle();
-                                _play(
-                                  shuffled.first,
-                                  queue: shuffled,
-                                  index: 0,
-                                );
-                              },
-                  ),
-                ),
-                const SizedBox(height: PrismSpacing.lg),
-                HomeQuickAccessStrip(
-                  likedCount: library.likedSongs.length,
-                  downloadCount: library.downloads.length,
-                  onOpenLiked: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const LikedSongsPage()),
-                  ),
-                  onOpenDownloads: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const DownloadsPage()),
-                  ),
-                  onOpenRecent: () => Navigator.of(context).push(
+        final mixes = _dailyMixesFor(library);
+        final firstMix = mixes.isNotEmpty ? mixes.first : null;
+        final activeSong = context.watch<PlayerBloc>().state.currentSong;
+        final isPlayingPaused = !context.watch<PlayerBloc>().state.isPlaying;
+        final quickPicks =
+            (_recommended.isNotEmpty ? _recommended : _songs).take(16).toList();
+        final quickItems = buildHomeQuickAccessItems(
+          likedSongs: library.likedSongs,
+          recentlyPlayed: library.recentlyPlayed,
+          activeSongId: activeSong?.playableId,
+          onLiked: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const LikedSongsPage()),
+          ),
+          onDownloads: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const DownloadsPage()),
+          ),
+          onRecent: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const RecentlyPlayedPage()),
+          ),
+          onPodcasts: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const PodcastsPage()),
+          ),
+          onMixTap: firstMix == null
+              ? null
+              : () => Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => const RecentlyPlayedPage(),
+                      builder: (_) => DailyMixPage(mix: firstMix),
                     ),
                   ),
-                  onOpenStats: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const StatsPage()),
+          mixArtworkUrl: firstMix?.artworkUrls.firstOrNull,
+          mixTitle: firstMix?.title,
+          onTrendingTap: _songs.isEmpty
+              ? null
+              : () => _play(_songs.first, queue: _songs, index: 0),
+          trendingArtworkUrl: _songs.firstOrNull?.thumbnailUrl,
+        );
+        return SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: PrismSpacing.sm),
+              HomeQuickAccessGrid(items: quickItems),
+              if (quickPicks.isNotEmpty) ...[
+                PrismSectionHeader(
+                  title: 'Quick picks',
+                  actionLabel: 'Play all',
+                  onAction: () =>
+                      _play(quickPicks.first, queue: quickPicks, index: 0),
+                  padding: const EdgeInsets.fromLTRB(
+                    PrismSpacing.gutter,
+                    PrismSpacing.xl,
+                    PrismSpacing.gutter,
+                    PrismSpacing.xs,
                   ),
                 ),
+                HomeQuickPicksRail(
+                  songs: quickPicks,
+                  activeSongId: activeSong?.playableId,
+                  isPlayingPaused: isPlayingPaused,
+                  onSongTap: (song, idx) =>
+                      _play(song, queue: quickPicks, index: idx),
+                ),
               ],
-            ),
+            ],
           ),
         );
 
