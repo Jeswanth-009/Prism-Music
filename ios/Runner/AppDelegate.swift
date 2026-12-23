@@ -40,6 +40,9 @@ import UIKit
     open url: URL,
     options: [UIApplication.OpenURLOptionsKey: Any] = [:]
   ) -> Bool {
+    guard url.scheme?.lowercased() == "prism" else {
+      return super.application(app, open: url, options: options)
+    }
     let urlString = url.absoluteString
     if let channel = deepLinkChannel {
       channel.invokeMethod("onDeepLink", arguments: urlString)
