@@ -8,6 +8,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.23] - 2026-12-23
+
+### Added
+
+- Wire Karaoke real lyrics, optimize word-synced scroll, and lower token baselines
+- Refine search pills/cards, library shortcuts, and import copy
+- Replace hero card with Quick Access grid, Quick Picks pager, and clean mixes
+- Switch mobile shell to real floating overlay with Apple-style MiniPlayer
+- Add PrismSliverHeader and refine glass, song tile, section, and shell tokens
+- Allowlist suffixed profile backup boxes and check Last.fm HTTP 200 errors
+
+### Fixed
+
+- Expand mobile Stack, update Linux GLib flag, library test, and MiniPlayer goldens
+- Fix charts retry, podcast progress bar, stats label, genre grammar, EQ, onboarding
+
 ## [1.1.22] - 2026-12-23
 
 ### Added
@@ -2209,3 +2225,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.20]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.20
 [1.1.21]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.21
 [1.1.22]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.22
+[1.1.23]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.23
