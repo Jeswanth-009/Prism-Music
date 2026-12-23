@@ -387,5 +387,27 @@ void main() {
       expect(updatedHistory['playCount'], 8);
       expect(updatedHistory['playedAt'], '2026-10-22T08:00:00.000Z');
     });
+    test('accepts suffixed non-default profile boxes while rejecting unknown names', () {
+      final valid = LocalBackupService.validateRestoredPayload({
+        'version': 2,
+        'boxes': {
+          'liked_songs_profile_12345': {
+            's1': {'id': 's1', 'title': 'Kid Song', 'artist': 'Artist'},
+          },
+        },
+      });
+      expect(valid, isNotNull);
+      expect(valid!.containsKey('liked_songs_profile_12345'), isTrue);
+
+      final invalid = LocalBackupService.validateRestoredPayload({
+        'version': 2,
+        'boxes': {
+          'evil_arbitrary_box': {
+            'k1': {'id': 'k1'},
+          },
+        },
+      });
+      expect(invalid, isNull);
+    });
   });
 }

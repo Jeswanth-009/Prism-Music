@@ -351,6 +351,9 @@ class LastFmService {
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
+        if (data is Map && data['error'] != null) {
+          throw Exception('Last.fm error ${data['error']}: ${data['message'] ?? ''}');
+        }
         if (data is Map &&
             data['toptracks'] is Map &&
             data['toptracks']['track'] != null) {

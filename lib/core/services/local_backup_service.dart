@@ -90,7 +90,37 @@ class LocalBackupService {
     'podcast_progress_box',
   ];
 
-  /// Backup schema version written by this build; restore supports v1 and v2.
+  static final RegExp _suffixedProfileBoxPattern = RegExp(
+    r'^(listening_history|liked_songs|playlists|favorite_artists|search_history)_profile_[a-zA-Z0-9_-]{1,64}$',
+  );
+
+  Future<List<String>> _resolveBoxesToExport() async {
+    final result = List<String>.of(_boxes);
+    try {
+      final profilesBox = await Hive.openBox('user_profiles_box');
+      for (final key in profilesBox.keys) {
+        if (key == '__active_profile_id__' || key == 'default') continue;
+        final id = key.toString();
+        for (final base in const [
+          'listening_history',
+          'liked_songs',
+          'playlists',
+          'favorite_artists',
+          'search_history',
+        ]) {
+          final candidate = '${base}_$id';
+          if (isAllowedBoxName(candidate) && !result.contains(candidate)) {
+            result.add(candidate);
+          }
+        }
+      }
+    } catch (_) {}
+    return result;
+  }
+
+  /// Whether [name] is a known default box or a valid suffixed user-profile box.
+  static bool isAllowedBoxName(String name) =>
+      _boxes.contains(name) || _suffixedProfileBoxPattern.hasMatch(name);
   static const int _version = 2;
 
   /// Restore refuses files larger than this before decoding them.
@@ -215,7 +245,8 @@ class LocalBackupService {
 
       final Map<String, int> boxCounts = <String, int>{};
 
-      for (final String name in _boxes) {
+      final boxesToExport = await _resolveBoxesToExport();
+      for (final String name in boxesToExport) {
         try {
           final Box<dynamic> box = await Hive.openBox(name);
           final Map<String, dynamic> entries = <String, dynamic>{};
@@ -870,13 +901,15 @@ class LocalBackupService {
     final dynamic rawBoxes = payload['boxes'];
     if (rawBoxes is! Map || rawBoxes.isEmpty) return null;
 
-    // Strict v1 schema: any unrecognized box name rejects the payload.
+    // Strict allowlist schema: accepts default boxes and valid suffixed
+    // profile boxes (e.g. liked_songs_profile_123), rejecting arbitrary names.
     for (final dynamic name in rawBoxes.keys) {
-      if (!_boxes.contains(name)) return null;
+      if (name is! String || !isAllowedBoxName(name)) return null;
     }
 
     final validated = <String, Map<String, dynamic>>{};
-    for (final String name in _boxes) {
+    for (final dynamic rawName in rawBoxes.keys) {
+      final name = rawName as String;
       final dynamic rawEntries = rawBoxes[name];
       if (rawEntries == null) continue;
       if (rawEntries is! Map) return null;
