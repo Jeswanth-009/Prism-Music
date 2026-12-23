@@ -662,7 +662,7 @@
       updateDownloadLinks(apkAsset.browser_download_url, release.tag_name);
     }
 
-    const tag = release.tag_name || "alpha-v0.2.85";
+    const tag = release.tag_name || "latest";
     const parsed = parseTag(tag);
     const version = parsed ? `v${parsed[0]}.${parsed[1]}.${parsed[2]}` : tag;
     const build = parsed && parsed[3] ? ` · build ${parsed[3]}` : "";
@@ -691,7 +691,8 @@
 
     // Multi-artifact resolution for device/emulator choices
     const assets = release.assets || [];
-    const arm64Apk = assets.find(a => /android\.apk$/i.test(a.name) && !/x86|emulator|armv7/i.test(a.name)) ||
+    const arm64Apk = assets.find(a => /arm64-v8a.*\.apk$/i.test(a.name)) ||
+                      assets.find(a => /android\.apk$/i.test(a.name) && !/x86|emulator|armv7/i.test(a.name)) ||
                       assets.find(a => /arm64|app-release/i.test(a.name) && !/x86|emulator/i.test(a.name));
     const x86Apk = assets.find(a => /x86_64|emulator/i.test(a.name));
     const aabAsset = assets.find(a => /\.aab$/i.test(a.name));
@@ -721,21 +722,27 @@
       if (sizeAab && aabAsset.size) sizeAab.textContent = `${(aabAsset.size / (1024 * 1024)).toFixed(1)} MB`;
     }
 
-    // Fetch SHA-256 checksum asset text if available
-    const shaAsset = assets.find(a => /\.sha256$/i.test(a.name));
-    if (shaAsset && shaAsset.browser_download_url && window.fetch) {
+    // Fetch matching SHA-256 checksum assets for displayed artifacts
+    const shaTargets = [
+      { asset: arm64Apk, elId: "hashArm64" },
+      { asset: x86Apk, elId: "hashX86" },
+      { asset: aabAsset, elId: "hashAab" },
+    ];
+    shaTargets.forEach(({ asset, elId }) => {
+      const hashEl = document.getElementById(elId);
+      if (!asset || !hashEl || !window.fetch) return;
+      const shaAsset = assets.find(a => a.name.toLowerCase() === `${asset.name}.sha256`.toLowerCase()) ||
+                       (elId === "hashArm64" ? assets.find(a => /\.sha256$/i.test(a.name)) : null);
+      if (!shaAsset || !shaAsset.browser_download_url) return;
       fetch(shaAsset.browser_download_url)
         .then(res => res.ok ? res.text() : null)
         .then(text => {
           if (!text) return;
           const hashMatch = /^[a-f0-9]{64}/i.exec(text.trim());
-          if (hashMatch) {
-            const hashEl = document.getElementById("hashArm64");
-            if (hashEl) hashEl.textContent = hashMatch[0];
-          }
+          if (hashMatch) hashEl.textContent = hashMatch[0];
         })
         .catch(() => {});
-    }
+    });
   }
 
   /* ── Architecture Filter & Copy Verification Handlers ────── */
