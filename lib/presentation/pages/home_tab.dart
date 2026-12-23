@@ -392,7 +392,8 @@ class _HomeTabState extends State<HomeTab>
         final mixes = _dailyMixesFor(library);
         final firstMix = mixes.isNotEmpty ? mixes.first : null;
         final activeSong = context.watch<PlayerBloc>().state.currentSong;
-        final isPlayingPaused = !context.watch<PlayerBloc>().state.isPlaying;
+        final isPlayingPaused =
+            context.select<PlayerBloc, bool>((b) => !b.state.isPlaying);
         final quickPicks =
             (_recommended.isNotEmpty ? _recommended : _songs).take(16).toList();
         final quickItems = buildHomeQuickAccessItems(
@@ -618,9 +619,7 @@ class _HomeTabState extends State<HomeTab>
         );
 
       case HomeSectionId.trending:
-        final fromHistory = library.recentlyPlayed.isNotEmpty;
-        final startIndex = fromHistory ? 0 : 1;
-        final displayTrending = _songs.skip(startIndex).take(8).toList();
+        final displayTrending = _songs.take(8).toList();
         if (displayTrending.isEmpty) return null;
         return _sliverSection(
           title: 'Trending now',
@@ -634,9 +633,9 @@ class _HomeTabState extends State<HomeTab>
                 for (var i = 0; i < displayTrending.length; i++)
                   PrismSongTile(
                     song: displayTrending[i],
-                    index: startIndex + i,
+                    index: i,
                     numbered: true,
-                    onTap: () => _play(displayTrending[i], index: startIndex + i),
+                    onTap: () => _play(displayTrending[i], index: i),
                   ),
               ],
             ),

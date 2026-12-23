@@ -206,12 +206,6 @@ class _ChartPageState extends State<ChartPage> {
                 _searchVisible ? Icons.close_rounded : Icons.search_rounded,
               ),
             ),
-          if (_songs.isNotEmpty)
-            IconButton(
-              tooltip: 'Play chart',
-              onPressed: () => _play(0),
-              icon: const Icon(Icons.play_arrow_rounded),
-            ),
         ],
       ),
       body: _loading

@@ -185,11 +185,6 @@ class _CuratedPlaylistPageState extends State<CuratedPlaylistPage> {
               onPressed: _shufflePlay,
               icon: const Icon(Icons.shuffle_rounded),
             ),
-            IconButton(
-              tooltip: 'Play all',
-              onPressed: _playAll,
-              icon: const Icon(Icons.play_arrow_rounded),
-            ),
           ],
         ],
       ),

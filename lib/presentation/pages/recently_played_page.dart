@@ -194,13 +194,16 @@ class RecentlyPlayedPage extends StatelessWidget {
                               ),
                             ],
                           ),
-                          onTap: () => context.read<PlayerBloc>().add(
-                            PlaySongEvent(
-                              song: song,
-                              queue: songs,
-                              queueIndex: songs.indexOf(song),
-                            ),
-                          ),
+                          onTap: () {
+                            final queueIndex = entries.indexOf(entry);
+                            context.read<PlayerBloc>().add(
+                              PlaySongEvent(
+                                song: song,
+                                queue: songs,
+                                queueIndex: queueIndex >= 0 ? queueIndex : 0,
+                              ),
+                            );
+                          },
                         ),
                       );
                     },

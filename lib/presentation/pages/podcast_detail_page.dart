@@ -306,6 +306,10 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          onTap: () => _playEpisode(ep),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                           title: Text(
                             ep.title,
