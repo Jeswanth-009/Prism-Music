@@ -234,13 +234,14 @@ class PrismCollectionHeader extends StatelessWidget {
       decoration: BoxDecoration(
         color: iconColor ?? spec.accentSoft,
         borderRadius: BorderRadius.circular(PrismRadius.md),
-        border: Border.all(color: spec.hairline),
       ),
       child: Center(
         child: Icon(
           icon ?? Icons.music_note_rounded,
           size: 38,
-          color: iconColor != null ? Colors.white : scheme.primary,
+          color: iconColor != null
+              ? PrismColors.onColor(iconColor!)
+              : scheme.primary,
         ),
       ),
     );

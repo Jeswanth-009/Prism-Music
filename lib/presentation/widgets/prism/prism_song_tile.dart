@@ -84,20 +84,28 @@ class PrismSongTile extends StatelessWidget {
                   children: [
                     PrismArtwork(
                       url: song.thumbnailUrl,
-                      borderRadius: PrismRadius.sm,
+                      width: artSize,
+                      height: artSize,
+                      borderRadius: PrismRadius.sm - 2,
                     ),
                     if (isPlaying)
                       Positioned.fill(
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: spec.scrim,
-                            borderRadius: BorderRadius.circular(PrismRadius.sm),
+                            borderRadius: BorderRadius.circular(PrismRadius.sm - 2),
                           ),
                           child: Center(
-                            child: _PlayingBars(
-                              color: PrismColors.onColor(spec.scrim),
-                              paused: isPlayingPaused,
-                            ),
+                            child: isPlayingPaused
+                                ? Icon(
+                                    Icons.pause_rounded,
+                                    size: PrismIconSize.md,
+                                    color: PrismColors.onColor(spec.scrim),
+                                  )
+                                : _PlayingBars(
+                                    color: PrismColors.onColor(spec.scrim),
+                                    paused: false,
+                                  ),
                           ),
                         ),
                       ),
@@ -113,12 +121,32 @@ class PrismSongTile extends StatelessWidget {
                       song.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style:
-                          theme.textTheme.titleSmall?.copyWith(color: accent),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: accent,
+                      ),
                     ),
                     const SizedBox(height: PrismSpacing.xxs),
                     Row(
                       children: [
+                        if (song.isExplicit) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: PrismSpacing.xs,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(PrismRadius.xs - 2),
+                            ),
+                            child: Text(
+                              'E',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: PrismSpacing.xs),
+                        ],
                         if (isDownloaded) ...[
                           Icon(
                             Icons.download_done_rounded,
@@ -146,14 +174,15 @@ class PrismSongTile extends StatelessWidget {
               if (trailing != null)
                 trailing!
               else ...[
-                Text(
-                  song.durationFormatted,
-                  style: PrismText.tabular(
-                    theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
+                if (song.duration.inSeconds > 0)
+                  Text(
+                    song.durationFormatted,
+                    style: PrismText.tabular(
+                      theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                ),
                 if (showOverflowAction) ...[
                   const SizedBox(width: PrismSpacing.xs),
                   IconButton(
@@ -164,7 +193,7 @@ class PrismSongTile extends StatelessWidget {
                     tooltip: 'More options for ${song.title}',
                     padding: EdgeInsets.zero,
                     constraints:
-                        const BoxConstraints(minWidth: 44, minHeight: 44),
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
                     visualDensity: VisualDensity.standard,
                     onPressed: () => showPrismSongActions(context, song),
                   ),

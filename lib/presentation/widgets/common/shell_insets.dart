@@ -3,14 +3,14 @@ import 'package:flutter/widgets.dart';
 /// Shared spatial layout clearances so scrollable content never collides
 /// with the floating bottom dock or morphing mini-player.
 abstract final class ShellInsets {
-  /// Floating dock pill height + bottom margin on compact screens.
-  static const double compactDockHeight = 72.0;
+  /// Floating dock pill height (56dp) + bottom margin (8dp).
+  static const double compactDockHeight = 64.0;
 
-  /// Morphing mini-player pill height + vertical gap.
-  static const double miniPlayerHeight = 76.0;
+  /// Morphing mini-player pill height (60dp) + vertical gap (8dp).
+  static const double miniPlayerHeight = 68.0;
 
   /// Desktop / tablet persistent bottom transport bar height.
-  static const double desktopTransportHeight = 84.0;
+  static const double desktopTransportHeight = 80.0;
 
   /// Total safe bottom clearance for inner scrollables inside the main shell.
   static double mainShellBottomPadding(
@@ -24,7 +24,7 @@ abstract final class ShellInsets {
     }
     return safeBottom +
         compactDockHeight +
-        (hasMiniPlayer ? miniPlayerHeight : 16.0);
+        (hasMiniPlayer ? miniPlayerHeight + 16.0 : 16.0);
   }
 
   /// Bottom clearance for pushed detail routes with `PrismPersistentMiniPlayer`.
@@ -36,4 +36,3 @@ abstract final class ShellInsets {
     return safeBottom + (hasMiniPlayer ? miniPlayerHeight + 16.0 : 24.0);
   }
 }
-
