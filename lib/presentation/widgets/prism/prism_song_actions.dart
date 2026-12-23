@@ -169,38 +169,6 @@ class _SongActionsSheet extends StatelessWidget {
               const Divider(height: 1, indent: 16, endIndent: 16),
               const SizedBox(height: 4),
               PrismSheetAction(
-                icon: Icons.play_arrow_rounded,
-                label: 'Play now',
-                onTap: () {
-                  Navigator.pop(context);
-                  context
-                      .read<PlayerBloc>()
-                      .add(PlaySongEvent(song: song, queue: [song]));
-                },
-              ),
-              PrismSheetAction(
-                icon: Icons.low_priority_rounded,
-                label: 'Play next',
-                onTap: () {
-                  Navigator.pop(context);
-                  context.read<PlayerBloc>().add(
-                        AddToQueueEvent(song: song, playNext: true),
-                      );
-                  showPrismToast(context, 'Playing next');
-                },
-              ),
-              PrismSheetAction(
-                icon: Icons.queue_music_rounded,
-                label: 'Add to queue',
-                onTap: () {
-                  Navigator.pop(context);
-                  context
-                      .read<PlayerBloc>()
-                      .add(AddToQueueEvent(song: song));
-                  showPrismToast(context, 'Added to queue');
-                },
-              ),
-              PrismSheetAction(
                 icon: Icons.radio_rounded,
                 label: 'Start song radio',
                 onTap: () {
