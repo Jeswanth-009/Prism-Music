@@ -202,12 +202,47 @@ class _PartyModeSheetState extends State<PartyModeSheet> {
                       ),
                     ),
                     IconButton(
+                      icon: const Icon(Icons.refresh_rounded, size: 20),
+                      tooltip: 'Rotate PIN',
+                      onPressed: () {
+                        setState(() => _service.rotatePin());
+                        showPrismToast(context, 'Party Mode PIN rotated');
+                      },
+                    ),
+                    IconButton(
                       icon: const Icon(Icons.copy_rounded, size: 20),
                       tooltip: 'Copy Link',
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: shareUrl));
                         showPrismToast(context, 'Copied Party link to clipboard');
                       },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.errorContainer.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(PrismRadius.sm),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 16,
+                      color: theme.colorScheme.error,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Party Mode uses unencrypted HTTP on your local Wi-Fi. Only enable on trusted networks.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onErrorContainer,
+                        ),
+                      ),
                     ),
                   ],
                 ),

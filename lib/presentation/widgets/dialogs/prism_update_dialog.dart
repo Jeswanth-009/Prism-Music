@@ -42,7 +42,13 @@ class PrismUpdateDialog extends StatelessWidget {
         : (preferReleasePage
             ? info.releaseUrl
             : (info.apkDownloadUrl ?? info.releaseUrl));
-    final uri = Uri.parse(targetUrl);
+    final uri = Uri.tryParse(targetUrl);
+    if (uri == null || !uri.isScheme('https')) {
+      if (context.mounted) {
+        showPrismToast(context, 'Blocked unsafe download link');
+      }
+      return;
+    }
 
     try {
       final launched = await launchUrl(

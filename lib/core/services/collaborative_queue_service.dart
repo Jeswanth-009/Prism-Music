@@ -118,6 +118,13 @@ class CollaborativeQueueService {
   String? get localIp => _localIp;
   int get port => _port;
   String get pin => _pin;
+
+  /// Rotates the active Party Mode PIN immediately without resetting failed-attempt lockouts.
+  String rotatePin() {
+    _pin = _generateRandomPin();
+    return _pin;
+  }
+
   String get serverUrl => Uri(scheme: 'http', host: _localIp ?? 'localhost', port: _port).toString();
   List<PartyActivityEntry> get activityLog => List.unmodifiable(_activityLog);
   Stream<List<PartyActivityEntry>> get activityStream => _activityController.stream;

@@ -6,6 +6,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:pointycastle/digests/sha256.dart';
+import 'package:pointycastle/key_derivators/api.dart';
+import 'package:pointycastle/key_derivators/pbkdf2.dart';
+import 'package:pointycastle/macs/hmac.dart';
 
 import '../../domain/entities/song.dart';
 
@@ -278,6 +282,14 @@ class KidsModeService extends ChangeNotifier {
       return true;
     }
 
+    final legacy10kHash = _legacy10kHashPin(pin, _salt!);
+    if (_constantTimeEquals(legacy10kHash, _pinHash!)) {
+      _pinHash = hash;
+      _resetPinAttempts();
+      unawaited(_persistUpgradedHash(hash, _salt!));
+      return true;
+    }
+
     final legacyHash = _legacyHashPin(pin, _salt!);
     if (_constantTimeEquals(legacyHash, _pinHash!)) {
       _pinHash = hash;
@@ -299,7 +311,15 @@ class KidsModeService extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// PBKDF2-HMAC-SHA256 with 100,000 iterations and 32-byte derived key.
   String _hashPin(String pin, String salt) {
+    final derivator = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))
+      ..init(Pbkdf2Parameters(utf8.encode(salt), 100000, 32));
+    final key = derivator.process(utf8.encode('$pin:prism_kids_safety'));
+    return key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  String _legacy10kHashPin(String pin, String salt) {
     var digest = sha256.convert(utf8.encode('$pin:$salt:prism_kids_safety')).bytes;
     for (var i = 0; i < 10000; i++) {
       digest = sha256.convert([...digest, ...utf8.encode(salt)]).bytes;
