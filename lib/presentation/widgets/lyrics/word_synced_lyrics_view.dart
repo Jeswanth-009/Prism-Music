@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -153,7 +152,6 @@ class _WordSyncedLyricsViewState extends State<WordSyncedLyricsView> {
     Color accent,
   ) {
     final activeIndex = _parsed.getActiveLineIndex(position);
-    final reduceMotion = PrismMotion.isReducedMotion(context);
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
 
     if (activeIndex != _lastActiveIndex && activeIndex >= 0) {
@@ -189,17 +187,17 @@ class _WordSyncedLyricsViewState extends State<WordSyncedLyricsView> {
           final inactiveAlpha = distance == 0
               ? 1.0
               : distance == 1
-                  ? 0.52
+                  ? 0.56
                   : distance == 2
                       ? 0.36
                       : 0.24;
 
-          Widget lineWidget = AnimatedDefaultTextStyle(
+          final lineWidget = AnimatedDefaultTextStyle(
             duration: PrismMotion.baseOf(context),
             curve: PrismMotion.curve,
             style: theme.textTheme.headlineSmall!.copyWith(
-              fontSize: isActive ? widget.fontSize * 1.15 : widget.fontSize,
-              fontWeight: isActive ? FontWeight.w800 : FontWeight.w500,
+              fontSize: isActive ? widget.fontSize * 1.12 : widget.fontSize,
+              fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
               color: isActive
                   ? baseForeground
                   : baseForeground.withValues(alpha: inactiveAlpha),
@@ -215,14 +213,6 @@ class _WordSyncedLyricsViewState extends State<WordSyncedLyricsView> {
                   )
                 : Text(KidsModeService.instance.sanitizeText(line.text)),
           );
-
-          if (!isActive && !reduceMotion && !highContrast && activeIndex >= 0) {
-            final sigma = distance == 1 ? 0.6 : 1.35;
-            lineWidget = ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-              child: lineWidget,
-            );
-          }
 
           return GestureDetector(
             behavior: HitTestBehavior.opaque,

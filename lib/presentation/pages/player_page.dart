@@ -197,7 +197,11 @@ class _PlayerPageState extends State<PlayerPage> {
             prev.isShuffleEnabled != curr.isShuffleEnabled ||
             prev.playbackSpeed != curr.playbackSpeed ||
             prev.sleepTimerEnd != curr.sleepTimerEnd ||
-            prev.sleepTimerEndOfTrack != curr.sleepTimerEndOfTrack;
+            prev.sleepTimerEndOfTrack != curr.sleepTimerEndOfTrack ||
+            prev.queue != curr.queue ||
+            prev.queueIndex != curr.queueIndex ||
+            prev.canSkipNext != curr.canSkipNext ||
+            prev.canSkipPrevious != curr.canSkipPrevious;
       },
       builder: (context, state) {
         final song = state.currentSong;

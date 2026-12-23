@@ -4,6 +4,7 @@ import '../../../../domain/entities/song.dart';
 import '../../../blocs/player/player_state.dart';
 import '../../lyrics/word_synced_lyrics_view.dart';
 import '../player_controls_section.dart';
+import '../player_lyrics_sheet.dart';
 import '../../../theme/prism_theme.dart';
 
 /// Dedicated Karaoke "Sing" layout with 85% vertical lyric viewport and real-time syllable sweep.
@@ -77,14 +78,20 @@ class KaraokePlayerLayout extends StatelessWidget {
           ),
         ),
 
-        // 80-85% Screen Space Word-Synced Lyrics
+        // 80-85% Screen Space Lyrics: use caller-provided raw text when given,
+        // otherwise load real multi-provider synced/plain lyrics via PlayerLyricsView.
         Expanded(
-          child: WordSyncedLyricsView(
-            rawLyrics: lyricsText ?? '',
-            dominantColor: accent,
-            isKaraokeMode: true,
-            fontSize: 26.0,
-          ),
+          child: (lyricsText != null && lyricsText!.trim().isNotEmpty)
+              ? WordSyncedLyricsView(
+                  rawLyrics: lyricsText!,
+                  dominantColor: accent,
+                  isKaraokeMode: true,
+                  fontSize: 26.0,
+                )
+              : PlayerLyricsView(
+                  key: ValueKey('karaoke_lyrics_${song.id}'),
+                  song: song,
+                ),
         ),
 
         // Bottom Compact Transport Strip
