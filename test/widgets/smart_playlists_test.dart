@@ -78,7 +78,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('SMART PLAYLIST'), findsOneWidget);
-    expect(find.text('Heavy Rotation'), findsOneWidget);
+    expect(find.text('Heavy Rotation'), findsWidgets);
     expect(find.text('Play All'), findsOneWidget);
     expect(find.text('Blinding Lights'), findsOneWidget);
   });

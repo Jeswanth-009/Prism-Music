@@ -232,7 +232,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('+0.5s'), findsOneWidget);
+    // Modal stays open for live fine-tuning and shows updated offset.
+    expect(find.text('Lyrics Sync Correction'), findsOneWidget);
+    expect(find.text('Current offset: +0.5s (+500ms)'), findsOneWidget);
+    expect(find.text('+0.5s'), findsWidgets);
   });
 
   testWidgets('auto-follow toggle toggles follow state', (tester) async {
