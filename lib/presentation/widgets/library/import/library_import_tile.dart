@@ -31,13 +31,12 @@ class LibraryImportTile extends StatelessWidget {
         ? (totalTracks != null && totalTracks! > 0
             ? 'Matching track ${currentTrack ?? 0} of $totalTracks ($progressPercent%)'
             : 'Extracting tracks and matching songs…')
-        : 'Bring a Spotify or YouTube playlist into Prism';
+        : 'Bring a Spotify, YouTube Music, or Apple Music playlist into Prism';
 
     return Material(
-      color: theme.colorScheme.surfaceContainer,
+      color: theme.colorScheme.surfaceContainerHigh,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(PrismRadius.lg),
-        side: BorderSide(color: context.prismSpec.hairline),
       ),
       child: InkWell(
         onTap: isImporting ? null : onTap,

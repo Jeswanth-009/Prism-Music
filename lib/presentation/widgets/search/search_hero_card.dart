@@ -23,17 +23,17 @@ class SearchHeroCard extends StatelessWidget {
   final SearchTopResult topResult;
   final VoidCallback onTap;
 
-  /// Returns real, authentic stream properties without hardcoded/fake badges.
+  /// Returns honest source labels without asserting unverified bitrates.
   static String? authenticBadgeText(Song song) {
     if (song.source == MusicSource.local) {
       return 'Offline';
     }
     if (song.source == MusicSource.jiosaavn) {
-      return 'JioSaavn · 320 kbps AAC';
+      return 'JioSaavn';
     }
     if (song.source == MusicSource.youtube ||
         song.source == MusicSource.youtubeMusic) {
-      return 'YouTube · 160 kbps Opus';
+      return 'YouTube';
     }
     if (song.streamProvenance != null && song.streamProvenance!.isNotEmpty) {
       return song.streamProvenance;
@@ -70,12 +70,8 @@ class SearchHeroCard extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(PrismSpacing.md + 2),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHigh.withValues(alpha: 0.5),
+                  color: theme.colorScheme.surfaceContainerHigh,
                   borderRadius: BorderRadius.circular(PrismRadius.lg),
-                  border: Border.all(
-                    color: context.prismSpec.hairline,
-                    width: 1,
-                  ),
                 ),
                 child: Row(
                   children: [

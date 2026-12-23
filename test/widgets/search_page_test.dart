@@ -219,7 +219,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('TOP MATCH'), findsOneWidget);
-    expect(find.text('JioSaavn · 320 kbps AAC'), findsOneWidget);
+    expect(find.text('JioSaavn'), findsOneWidget);
   });
 
   testWidgets('tapping identify song icon opens ambient recognition sheet', (tester) async {

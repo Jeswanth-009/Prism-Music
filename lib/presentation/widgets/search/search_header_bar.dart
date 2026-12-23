@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/prism_theme.dart';
 
-/// Floating frosted search bar header with integrated clear and acoustic recognition actions.
-/// Strictly uses vector iconography (no emojis).
+/// Borderless tonal search bar header with integrated clear and Find-a-Song actions.
 class SearchHeaderBar extends StatelessWidget {
   const SearchHeaderBar({
     super.key,
@@ -27,6 +26,7 @@ class SearchHeaderBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final hasText = controller.text.isNotEmpty;
 
     return Row(
@@ -37,28 +37,24 @@ class SearchHeaderBar extends StatelessWidget {
             icon: const Icon(Icons.arrow_back_rounded),
             tooltip: 'Back',
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: PrismSpacing.xs),
         ],
         Expanded(
           child: Container(
-            height: 50,
+            height: 46,
             decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHigh.withValues(alpha: 0.65),
+              color: scheme.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(PrismRadius.pill),
-              border: Border.all(
-                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.35),
-                width: 1,
-              ),
             ),
             child: Row(
               children: [
-                const SizedBox(width: 14),
+                const SizedBox(width: PrismSpacing.md + 2),
                 Icon(
                   Icons.search_rounded,
-                  size: 22,
-                  color: theme.colorScheme.onSurfaceVariant,
+                  size: PrismIconSize.md + 1,
+                  color: scheme.onSurfaceVariant,
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: PrismSpacing.sm + 2),
                 Expanded(
                   child: TextField(
                     controller: controller,
@@ -68,9 +64,9 @@ class SearchHeaderBar extends StatelessWidget {
                       fontWeight: FontWeight.w500,
                     ),
                     decoration: InputDecoration(
-                      hintText: 'Search songs, artists, albums...',
+                      hintText: 'Songs, artists, lyrics…',
                       hintStyle: theme.textTheme.bodyLarge?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.75),
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.72),
                       ),
                       border: InputBorder.none,
                       isDense: true,
@@ -83,18 +79,18 @@ class SearchHeaderBar extends StatelessWidget {
                 if (hasText)
                   IconButton(
                     onPressed: onClear,
-                    icon: const Icon(Icons.close_rounded, size: 20),
+                    icon: const Icon(Icons.close_rounded, size: PrismIconSize.md),
                     tooltip: 'Clear',
                     visualDensity: VisualDensity.compact,
                   ),
                 IconButton(
                   onPressed: onRecognizeTap,
-                  icon: const Icon(Icons.graphic_eq_rounded, size: 20),
+                  icon: const Icon(Icons.graphic_eq_rounded, size: PrismIconSize.md),
                   tooltip: 'Identify song',
                   visualDensity: VisualDensity.compact,
-                  color: theme.colorScheme.primary,
+                  color: scheme.primary,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: PrismSpacing.xs + 2),
               ],
             ),
           ),

@@ -3,8 +3,7 @@ import 'package:flutter/material.dart';
 import '../../blocs/search/search_event.dart';
 import '../../theme/prism_theme.dart';
 
-/// Pinned horizontal filter bar built as a SliverPersistentHeader.
-/// Eliminates touch hit-test overlay blocking and allows smooth 120Hz category toggling.
+/// Pinned horizontal filter bar with borderless tonal pills and scroll edge fade.
 class SearchCategoryBar extends StatelessWidget {
   const SearchCategoryBar({
     super.key,
@@ -38,46 +37,53 @@ class SearchCategoryBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final spec = context.prismSpec;
 
     return SizedBox(
-      height: 48,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: _filters.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final filter = _filters[index];
-          final isSelected = filter == selected;
+      height: 44,
+      child: ShaderMask(
+        shaderCallback: (bounds) => const LinearGradient(
+          colors: [
+            Colors.transparent,
+            PrismColors.ink,
+            PrismColors.ink,
+            Colors.transparent,
+          ],
+          stops: [0.0, 0.03, 0.93, 1.0],
+        ).createShader(bounds),
+        blendMode: BlendMode.dstIn,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.lg),
+          itemCount: _filters.length,
+          separatorBuilder: (_, __) => const SizedBox(width: PrismSpacing.sm),
+          itemBuilder: (context, index) {
+            final filter = _filters[index];
+            final isSelected = filter == selected;
 
-          final spec = context.prismSpec;
-          return Center(
-            child: ChoiceChip(
-              label: Text(_labelFor(filter)),
-              labelStyle: PrismText.overline(context)?.copyWith(
-                color: isSelected
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurfaceVariant,
+            return Center(
+              child: ChoiceChip(
+                label: Text(_labelFor(filter)),
+                labelStyle: theme.textTheme.labelMedium?.copyWith(
+                  color: isSelected ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+                selected: isSelected,
+                selectedColor: spec.accentSoft,
+                backgroundColor: scheme.surfaceContainerHigh,
+                showCheckmark: false,
+                side: BorderSide.none,
+                shape: const StadiumBorder(),
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) {
+                  PrismHaptics.selection();
+                  onSelect(filter);
+                },
               ),
-              selected: isSelected,
-              selectedColor: spec.accentSoft,
-              backgroundColor:
-                  theme.colorScheme.surfaceContainerHigh.withValues(alpha: 0.5),
-              showCheckmark: false,
-              side: BorderSide(
-                color: isSelected
-                    ? theme.colorScheme.primary.withValues(alpha: 0.6)
-                    : spec.hairline,
-                width: 1,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(PrismRadius.pill),
-              ),
-              onSelected: (_) => onSelect(filter),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -94,16 +100,16 @@ class PinnedCategoryBarDelegate extends SliverPersistentHeaderDelegate {
   });
 
   @override
-  double get minExtent => 48.0;
+  double get minExtent => 44.0;
 
   @override
-  double get maxExtent => 48.0;
+  double get maxExtent => 44.0;
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
     final theme = Theme.of(context);
     return Container(
-      color: theme.scaffoldBackgroundColor.withValues(alpha: 0.95),
+      color: theme.scaffoldBackgroundColor.withValues(alpha: 0.96),
       alignment: Alignment.center,
       child: SearchCategoryBar(
         selected: selected,
