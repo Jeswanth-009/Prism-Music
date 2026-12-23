@@ -82,8 +82,12 @@ class LocalBackupService {
     'listening_history',
     'liked_songs',
     'playlists',
+    'favorite_artists',
     'search_history',
     'downloads',
+    'user_profiles_box',
+    'podcast_subscriptions_box',
+    'podcast_progress_box',
   ];
 
   /// Backup schema version written by this build; restore supports v1 and v2.

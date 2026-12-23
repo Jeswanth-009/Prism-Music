@@ -44,6 +44,9 @@ class UserProfileService {
         _activeProfile = defaultProfile;
       }
       _initialized = true;
+      // Publish persisted profile so listeners attached before initialize()
+      // (such as LocalDataSource) switch to the correct profile scope (M19).
+      _profileController.add(_activeProfile!);
     } catch (e) {
       debugPrint('UserProfileService: Initialization warning: $e');
       _activeProfile = defaultProfile;

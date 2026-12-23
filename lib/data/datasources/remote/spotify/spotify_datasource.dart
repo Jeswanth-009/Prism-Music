@@ -559,10 +559,11 @@ class SpotifyDataSourceImpl implements SpotifyDataSource {
   }
 
   /// "Arijit Singh,\u00a0Ramya Behara" -> ['Arijit Singh', 'Ramya Behara']
+  /// Preserves band names containing "/" or "&" (e.g. "AC/DC", "Simon & Garfunkel").
   List<String> _splitArtists(String subtitle) {
     final names = subtitle
         .replaceAll('\u00a0', ' ')
-        .split(RegExp(r'\s*[,/&]\s*'))
+        .split(RegExp(r'\s*,\s*|\s+(?:feat\.?|ft\.?)\s+', caseSensitive: false))
         .map((name) => name.trim())
         .where((name) => name.isNotEmpty)
         .toSet();
