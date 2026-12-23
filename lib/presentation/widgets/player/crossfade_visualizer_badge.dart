@@ -27,11 +27,39 @@ class _CrossfadeVisualizerBadgeState extends State<CrossfadeVisualizerBadge>
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1000),
-    )..repeat(reverse: true);
-
+    );
     _pulseAnimation = Tween<double>(begin: 0.75, end: 1.0).animate(
       CurvedAnimation(parent: _animController, curve: Curves.easeInOut),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(CrossfadeVisualizerBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isCrossfading != widget.isCrossfading) {
+      _syncAnimation();
+    }
+  }
+
+  void _syncAnimation() {
+    final shouldAnimate =
+        widget.isCrossfading && !PrismMotion.isReducedMotion(context);
+    if (shouldAnimate) {
+      if (!_animController.isAnimating) {
+        _animController.repeat(reverse: true);
+      }
+    } else {
+      if (_animController.isAnimating) {
+        _animController.stop();
+      }
+      _animController.value = 1.0;
+    }
   }
 
   @override
@@ -62,7 +90,7 @@ class _CrossfadeVisualizerBadgeState extends State<CrossfadeVisualizerBadge>
                   borderRadius: BorderRadius.circular(12),
                   boxShadow: [
                     BoxShadow(
-                      color: PrismColors.accentDark.withOpacity(0.4),
+                      color: PrismColors.accentDark.withValues(alpha: 0.4),
                       blurRadius: 8,
                       spreadRadius: 1,
                     ),

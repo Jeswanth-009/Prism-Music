@@ -667,35 +667,35 @@ class _LyricsFooter extends StatelessWidget {
                         FilledButton.tonal(
                           onPressed: () {
                             onAdjustSync?.call(-500);
-                            Navigator.pop(sheetContext);
+                            setSheetState(() => currentOffset -= 500);
                           },
                           child: const Text('-0.5s'),
                         ),
                         FilledButton.tonal(
                           onPressed: () {
                             onAdjustSync?.call(-100);
-                            Navigator.pop(sheetContext);
+                            setSheetState(() => currentOffset -= 100);
                           },
                           child: const Text('-0.1s'),
                         ),
                         OutlinedButton(
                           onPressed: () {
                             onResetSync?.call();
-                            Navigator.pop(sheetContext);
+                            setSheetState(() => currentOffset = 0);
                           },
                           child: const Text('Reset'),
                         ),
                         FilledButton.tonal(
                           onPressed: () {
                             onAdjustSync?.call(100);
-                            Navigator.pop(sheetContext);
+                            setSheetState(() => currentOffset += 100);
                           },
                           child: const Text('+0.1s'),
                         ),
                         FilledButton.tonal(
                           onPressed: () {
                             onAdjustSync?.call(500);
-                            Navigator.pop(sheetContext);
+                            setSheetState(() => currentOffset += 500);
                           },
                           child: const Text('+0.5s'),
                         ),

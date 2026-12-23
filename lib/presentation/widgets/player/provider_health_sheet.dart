@@ -382,7 +382,7 @@ class _ProviderHealthSheetContentState
                                       fontSize: 11,
                                       fontWeight: FontWeight.w500,
                                       color: verification.isVerified
-                                          ? Colors.green.shade800
+                                          ? context.prismSpec.success
                                           : theme.colorScheme.error,
                                     ),
                                   ),
@@ -411,10 +411,10 @@ class _ProviderHealthSheetContentState
       color = theme.colorScheme.error;
       icon = Icons.error_outline_rounded;
     } else if (health.averageLatencyMs > 400) {
-      color = Colors.amber;
+      color = context.prismSpec.warning;
       icon = Icons.access_time_rounded;
     } else {
-      color = Colors.green;
+      color = context.prismSpec.success;
       icon = Icons.check_circle_rounded;
     }
 
@@ -434,7 +434,7 @@ class _ProviderHealthSheetContentState
 
   String _formatProvenanceName(String? prov) {
     if (prov == null) return 'Default YouTube';
-    if (prov.contains('jiosaavn')) return 'JioSaavn 320kbps High-Fi';
+    if (prov.contains('jiosaavn')) return 'JioSaavn';
     if (prov.contains('innertube')) return 'YouTube InnerTube Direct';
     if (prov.contains('youtube')) return 'YouTube Direct DASH';
     if (prov.contains('piped')) return 'Piped Audio Proxy';

@@ -131,6 +131,7 @@ class PlayerActionBar extends StatelessWidget {
                   tooltip: 'Queue',
                   onPressed: () => showModalBottomSheet<void>(
                     context: context,
+                    isScrollControlled: true,
                     builder: (_) => const PlayerQueueSheet(),
                   ),
                   icon: Icon(

@@ -97,6 +97,7 @@ class CanvasPlayerLayout extends StatelessWidget {
           ),
           const SizedBox(height: PrismSpacing.md),
           PrismGlassSurface(
+            enableBlur: false,
             borderRadius: BorderRadius.circular(PrismRadius.xl),
             padding: const EdgeInsets.fromLTRB(
               PrismSpacing.md,

@@ -444,11 +444,11 @@ void showPlayerStreamDetailsSheet(
                   ),
                 ),
                 onPressed: () {
+                  final playerBloc = context.read<PlayerBloc>();
+                  final state = playerBloc.state;
                   Navigator.pop(sheetContext);
                   final mediaResolver = getIt<MediaResolverService>();
                   mediaResolver.invalidate(song.playableId);
-                  final playerBloc = context.read<PlayerBloc>();
-                  final state = playerBloc.state;
                   playerBloc.add(
                     PlaySongEvent(
                       song: song,

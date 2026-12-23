@@ -254,13 +254,16 @@ class _LyricsEditSheetState extends State<LyricsEditSheet> with SingleTickerProv
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
+    final mq = MediaQuery.of(context);
+    final availableHeight =
+        (mq.size.height - mq.viewInsets.bottom - mq.padding.top) * 0.86;
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
+          bottom: mq.viewInsets.bottom,
         ),
         child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.8,
+          height: availableHeight.clamp(280.0, mq.size.height * 0.8),
           child: Column(
             children: [
               Container(
