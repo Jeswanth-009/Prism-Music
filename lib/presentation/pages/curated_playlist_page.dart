@@ -231,7 +231,7 @@ class _CuratedPlaylistPageState extends State<CuratedPlaylistPage> {
                                             BorderRadius.circular(PrismRadius.xs),
                                       ),
                                       child: Text(
-                                        'Discovery mix · Search fallback',
+                                        'Generated suggestions · Official feed unavailable',
                                         style: theme.textTheme.labelSmall?.copyWith(
                                           color: theme.colorScheme.tertiary,
                                           fontWeight: FontWeight.w500,

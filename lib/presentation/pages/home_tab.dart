@@ -94,6 +94,10 @@ class _HomeTabState extends State<HomeTab>
     } catch (_) {}
   }
 
+  int _trendingGen = 0;
+  int _recsGen = 0;
+  int _albumsGen = 0;
+
   Future<void> _refreshAll() => Future.wait([
         _load(),
         _loadRecommendations(),
@@ -102,6 +106,7 @@ class _HomeTabState extends State<HomeTab>
       ]);
 
   Future<void> _load() async {
+    final gen = ++_trendingGen;
     if (mounted) {
       setState(() {
         _loading = true;
@@ -114,7 +119,7 @@ class _HomeTabState extends State<HomeTab>
         limit: 24,
         region: _settings.countryCode,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _trendingGen) return;
       result.fold(
         (failure) => setState(() {
           _error = failure.message;
@@ -122,13 +127,15 @@ class _HomeTabState extends State<HomeTab>
         }),
         (songs) => setState(() {
           _songs = songs
-              .where((song) => song.duration.inSeconds >= 60)
+              .where((song) =>
+                  song.duration == Duration.zero ||
+                  song.duration.inSeconds >= 60)
               .toList();
           _loading = false;
         }),
       );
     } catch (error) {
-      if (mounted) {
+      if (mounted && gen == _trendingGen) {
         setState(() {
           _error = error.toString();
           _loading = false;
@@ -140,6 +147,7 @@ class _HomeTabState extends State<HomeTab>
   /// Personalised picks. Loads independently of trending so a slow
   /// recommendation fetch never blocks the main feed; empty on failure.
   Future<void> _loadRecommendations() async {
+    final gen = ++_recsGen;
     if (mounted) {
       setState(() => _loadingRecs = true);
     }
@@ -147,20 +155,21 @@ class _HomeTabState extends State<HomeTab>
       final songs = await getIt<RecommendationService>().getRecommendations(
         limit: 12,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _recsGen) return;
       setState(() {
         _recommended = songs;
         _loadingRecs = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _loadingRecs = false);
+      if (mounted && gen == _recsGen) setState(() => _loadingRecs = false);
     }
   }
 
   Future<void> _loadNewAlbums() async {
+    final gen = ++_albumsGen;
     try {
       final result = await getIt<MusicRepository>().getNewReleases(limit: 12);
-      if (!mounted) return;
+      if (!mounted || gen != _albumsGen) return;
       result.fold(
         (_) {}, // Albums are a bonus rail; silently omit on failure.
         (albums) => setState(() => _newAlbums = albums),

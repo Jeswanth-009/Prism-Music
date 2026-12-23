@@ -111,8 +111,13 @@ class _RemotePlaylistPageState extends State<RemotePlaylistPage> {
         (failure) {
           setState(() {
             _loadingMore = false;
-            _hasMore = false;
           });
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(
+              content: Text('Could not load more tracks: ${failure.message}'),
+              action: SnackBarAction(label: 'Retry', onPressed: _loadMore),
+            ),
+          );
         },
         (playlist) {
           final newSongs = playlist.songs ?? const <Song>[];
@@ -131,7 +136,7 @@ class _RemotePlaylistPageState extends State<RemotePlaylistPage> {
               _songs = [..._songs, ...uniqueNewSongs];
               _page = nextPage;
               _loadingMore = false;
-              _hasMore = newSongs.length >= 20;
+              _hasMore = uniqueNewSongs.isNotEmpty && newSongs.length >= 20;
             });
           }
         },
@@ -140,7 +145,6 @@ class _RemotePlaylistPageState extends State<RemotePlaylistPage> {
       if (mounted) {
         setState(() {
           _loadingMore = false;
-          _hasMore = false;
         });
       }
     }

@@ -409,6 +409,7 @@ class _LibraryTabState extends State<LibraryTab>
         ),
       PlaylistImportSource.youtube => ImportYouTubePlaylistEvent(
           params.url,
+          cancelToken: cancelToken,
           onDone: (error) {
             if (!done.isCompleted) done.complete(error);
           },

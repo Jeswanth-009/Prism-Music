@@ -75,12 +75,13 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
                             Container(
                               padding: const EdgeInsets.all(PrismSpacing.md),
                               decoration: BoxDecoration(
-                                color: PrismColors.onScrim.withValues(alpha: 0.2),
+                                color: theme.colorScheme.onSurface
+                                    .withValues(alpha: 0.12),
                                 shape: BoxShape.circle,
                               ),
                               child: Icon(
                                 playlist.icon,
-                                color: PrismColors.onScrim,
+                                color: theme.colorScheme.onSurface,
                                 size: PrismIconSize.xl - 4,
                               ),
                             ),
@@ -95,8 +96,8 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
                                       vertical: 3,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: PrismColors.onScrim
-                                          .withValues(alpha: 0.2),
+                                      color: theme.colorScheme.onSurface
+                                          .withValues(alpha: 0.12),
                                       borderRadius:
                                           BorderRadius.circular(PrismRadius.xs),
                                     ),
@@ -104,7 +105,7 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
                                       'SMART PLAYLIST',
                                       style: PrismText.overline(context)
                                           ?.copyWith(
-                                        color: PrismColors.onScrim,
+                                        color: theme.colorScheme.onSurface,
                                       ),
                                     ),
                                   ),
@@ -113,7 +114,7 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
                                     playlist.title,
                                     style: theme.textTheme.headlineSmall
                                         ?.copyWith(
-                                      color: PrismColors.onScrim,
+                                      color: theme.colorScheme.onSurface,
                                     ),
                                   ),
                                 ],
@@ -127,16 +128,17 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: PrismColors.onScrim.withValues(alpha: 0.85),
+                            color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          '${playlist.trackCount} tracks · ${Formatters.formatDuration(Duration(seconds: _totalDurationSeconds))} · ${playlist.ruleSummary}',
+                          _totalDurationSeconds > 0
+                              ? '${playlist.trackCount} tracks · ${Formatters.formatDuration(Duration(seconds: _totalDurationSeconds))} · ${playlist.ruleSummary}'
+                              : '${playlist.trackCount} tracks · ${playlist.ruleSummary}',
                           style: PrismText.tabular(
                             theme.textTheme.labelSmall?.copyWith(
-                              color:
-                                  PrismColors.onScrim.withValues(alpha: 0.7),
+                              color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ),

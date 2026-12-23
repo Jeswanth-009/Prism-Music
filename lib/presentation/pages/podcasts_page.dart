@@ -33,6 +33,8 @@ class _PodcastsPageState extends State<PodcastsPage> {
     'Business',
   ];
 
+  int _requestGen = 0;
+
   @override
   void initState() {
     super.initState();
@@ -46,6 +48,7 @@ class _PodcastsPageState extends State<PodcastsPage> {
   }
 
   Future<void> _loadInitial() async {
+    final gen = ++_requestGen;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -53,7 +56,7 @@ class _PodcastsPageState extends State<PodcastsPage> {
     try {
       final subs = PodcastService.instance.getSubscribedPodcasts();
       final results = await PodcastService.instance.getFeaturedPodcasts(query: _activeCategory);
-      if (mounted) {
+      if (mounted && gen == _requestGen) {
         setState(() {
           _subscribedPodcasts = subs;
           _podcasts = results;
@@ -61,7 +64,7 @@ class _PodcastsPageState extends State<PodcastsPage> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && gen == _requestGen) {
         setState(() {
           _error = e.toString();
           _isLoading = false;
@@ -75,20 +78,21 @@ class _PodcastsPageState extends State<PodcastsPage> {
       _loadCategory(_activeCategory);
       return;
     }
+    final gen = ++_requestGen;
     setState(() {
       _isLoading = true;
       _error = null;
     });
     try {
       final results = await PodcastService.instance.searchPodcasts(query);
-      if (mounted) {
+      if (mounted && gen == _requestGen) {
         setState(() {
           _podcasts = results;
           _isLoading = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && gen == _requestGen) {
         setState(() {
           _error = e.toString();
           _isLoading = false;
@@ -98,6 +102,7 @@ class _PodcastsPageState extends State<PodcastsPage> {
   }
 
   Future<void> _loadCategory(String category) async {
+    final gen = ++_requestGen;
     setState(() {
       _activeCategory = category.toLowerCase();
       _isLoading = true;
@@ -105,14 +110,14 @@ class _PodcastsPageState extends State<PodcastsPage> {
     });
     try {
       final results = await PodcastService.instance.getFeaturedPodcasts(query: _activeCategory);
-      if (mounted) {
+      if (mounted && gen == _requestGen) {
         setState(() {
           _podcasts = results;
           _isLoading = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && gen == _requestGen) {
         setState(() {
           _error = e.toString();
           _isLoading = false;

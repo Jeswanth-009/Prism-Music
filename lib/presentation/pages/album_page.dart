@@ -38,7 +38,7 @@ class _AlbumPageState extends State<AlbumPage> {
   void initState() {
     super.initState();
     _album = widget.album;
-    if (_album.songs == null || _album.songs!.isEmpty) {
+    if (_needsLoad) {
       _load();
     } else {
       _loadMoreByArtist();
