@@ -21,10 +21,7 @@ void main() {
   setUp(() async {
     initTestHive('download_test');
     await SettingsService.instance.initialize();
-    tempDir = Directory('./test_downloads_reconcile').absolute;
-    if (!tempDir.existsSync()) {
-      tempDir.createSync(recursive: true);
-    }
+    tempDir = Directory.systemTemp.createTempSync('prism_dl_reconcile_');
 
     await SettingsService.instance.setDownloadFolderPath(tempDir.path);
 

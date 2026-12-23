@@ -4,8 +4,8 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_music/core/services/download_service.dart';
-import 'package:prism_music/core/services/stream_loader_service.dart';
 import 'package:prism_music/core/services/settings_service.dart';
+import 'package:prism_music/core/services/stream_loader_service.dart';
 import 'package:prism_music/domain/entities/entities.dart';
 
 import '../helpers/fakes.dart';
@@ -16,7 +16,20 @@ class _FakeStreamLoaderService implements StreamLoaderService {
 }
 
 class _ControllableAdapter implements HttpClientAdapter {
-  final Map<String, Completer<void>> inflight = {};
+  final Map<String, Completer<void>> _inflight = {};
+  final Map<String, Completer<Completer<void>>> _requestWaiters = {};
+
+  /// Waits deterministically until the HTTP request for [path] reaches the adapter.
+  Future<Completer<void>> waitForRequest(String path) {
+    final existing = _inflight[path];
+    if (existing != null) return Future.value(existing);
+    return _requestWaiters
+        .putIfAbsent(path, () => Completer<Completer<void>>())
+        .future
+        .timeout(const Duration(seconds: 5));
+  }
+
+  bool hasRequest(String path) => _inflight.containsKey(path);
 
   @override
   Future<ResponseBody> fetch(
@@ -25,7 +38,11 @@ class _ControllableAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     final completer = Completer<void>();
-    inflight[options.path] = completer;
+    _inflight[options.path] = completer;
+    final waiter = _requestWaiters.remove(options.path);
+    if (waiter != null && !waiter.isCompleted) {
+      waiter.complete(completer);
+    }
 
     // Support cancellation
     cancelFuture?.then((_) {
@@ -84,10 +101,7 @@ void main() {
     await SettingsService.instance.initialize();
     await SettingsService.instance.setDownloadWifiOnly(false);
 
-    tempDir = Directory('./test_downloads_concurrency').absolute;
-    if (!tempDir.existsSync()) {
-      tempDir.createSync(recursive: true);
-    }
+    tempDir = Directory.systemTemp.createTempSync('prism_dl_concurrency_');
     await SettingsService.instance.setDownloadFolderPath(tempDir.path);
 
     adapter = _ControllableAdapter();
@@ -111,52 +125,45 @@ void main() {
     final s4 = _testSong('s4');
     final s5 = _testSong('s5');
 
-    // Trigger 5 concurrent downloads
-    unawaited(downloadService.downloadSong(s1));
-    unawaited(downloadService.downloadSong(s2));
-    unawaited(downloadService.downloadSong(s3));
-    unawaited(downloadService.downloadSong(s4));
-    unawaited(downloadService.downloadSong(s5));
+    // Trigger 5 concurrent downloads and keep their futures to await completion.
+    final f1 = downloadService.downloadSong(s1);
+    final f2 = downloadService.downloadSong(s2);
+    final f3 = downloadService.downloadSong(s3);
+    final f4 = downloadService.downloadSong(s4);
+    final f5 = downloadService.downloadSong(s5);
 
-    await Future<void>.delayed(const Duration(milliseconds: 30));
+    // Wait deterministically until the first 3 requests hit the adapter.
+    final c1 = await adapter.waitForRequest(s1.streamUrl!);
+    final c2 = await adapter.waitForRequest(s2.streamUrl!);
+    final c3 = await adapter.waitForRequest(s3.streamUrl!);
 
-    // First 3 should be downloading
     expect(downloadService.getDownloadStatus('s1'), DownloadStatus.downloading);
     expect(downloadService.getDownloadStatus('s2'), DownloadStatus.downloading);
     expect(downloadService.getDownloadStatus('s3'), DownloadStatus.downloading);
-
-    // 4th and 5th should be queued
     expect(downloadService.getDownloadStatus('s4'), DownloadStatus.queued);
     expect(downloadService.getDownloadStatus('s5'), DownloadStatus.queued);
 
-    // Complete the first download
-    adapter.inflight['https://example.com/audio_s1.m4a']?.complete();
-    for (var i = 0; i < 10 && downloadService.getDownloadStatus('s4') != DownloadStatus.downloading; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-    }
+    // Complete s1 and wait deterministically for s4 to be promoted and reach adapter.
+    c1.complete();
+    final c4 = await adapter.waitForRequest(s4.streamUrl!);
+    await f1.timeout(const Duration(seconds: 5));
 
-    // s1 should complete, s4 should be promoted from queued to downloading
     expect(downloadService.getDownloadStatus('s1'), DownloadStatus.completed);
     expect(downloadService.getDownloadStatus('s4'), DownloadStatus.downloading);
-    // s5 should still be queued
     expect(downloadService.getDownloadStatus('s5'), DownloadStatus.queued);
 
-    // Complete s2 and s3 to free remaining slots
-    adapter.inflight['https://example.com/audio_s2.m4a']?.complete();
-    adapter.inflight['https://example.com/audio_s3.m4a']?.complete();
-    for (var i = 0; i < 10 && downloadService.getDownloadStatus('s5') != DownloadStatus.downloading; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-    }
+    // Complete s2 and s3 to free remaining slots, wait for s5 to reach adapter.
+    c2.complete();
+    c3.complete();
+    final c5 = await adapter.waitForRequest(s5.streamUrl!);
+    await Future.wait([f2, f3]).timeout(const Duration(seconds: 5));
 
-    // s5 should now be promoted to downloading
     expect(downloadService.getDownloadStatus('s5'), DownloadStatus.downloading);
 
-    // Complete s4 and s5
-    adapter.inflight['https://example.com/audio_s4.m4a']?.complete();
-    adapter.inflight['https://example.com/audio_s5.m4a']?.complete();
-    for (var i = 0; i < 10 && downloadService.getDownloadStatus('s5') != DownloadStatus.completed; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-    }
+    // Complete s4 and s5 and await every future explicitly.
+    c4.complete();
+    c5.complete();
+    await Future.wait([f4, f5]).timeout(const Duration(seconds: 5));
 
     expect(downloadService.getDownloadStatus('s4'), DownloadStatus.completed);
     expect(downloadService.getDownloadStatus('s5'), DownloadStatus.completed);
@@ -168,25 +175,27 @@ void main() {
     final s3 = _testSong('q3');
     final s4 = _testSong('q4');
 
-    unawaited(downloadService.downloadSong(s1));
-    unawaited(downloadService.downloadSong(s2));
-    unawaited(downloadService.downloadSong(s3));
-    unawaited(downloadService.downloadSong(s4));
+    final f1 = downloadService.downloadSong(s1);
+    final f2 = downloadService.downloadSong(s2);
+    final f3 = downloadService.downloadSong(s3);
+    final f4 = downloadService.downloadSong(s4);
 
-    await Future<void>.delayed(const Duration(milliseconds: 30));
+    final c1 = await adapter.waitForRequest(s1.streamUrl!);
+    final c2 = await adapter.waitForRequest(s2.streamUrl!);
+    final c3 = await adapter.waitForRequest(s3.streamUrl!);
 
     expect(downloadService.getDownloadStatus('q4'), DownloadStatus.queued);
 
-    // Cancel q4 while it is still waiting in queue
+    // Cancel q4 while it is still waiting in queue.
     downloadService.cancelDownload('q4');
-
     expect(downloadService.getDownloadStatus('q4'), DownloadStatus.notDownloaded);
 
-    // Complete q1 to free up a slot
-    adapter.inflight['https://example.com/audio_q1.m4a']?.complete();
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    // Finish active downloads and confirm q4 never reached the adapter.
+    c1.complete();
+    c2.complete();
+    c3.complete();
+    await Future.wait([f1, f2, f3, f4]).timeout(const Duration(seconds: 5));
 
-    // q4 was cancelled, so no download was initiated for q4
-    expect(adapter.inflight.containsKey('https://example.com/audio_q4.m4a'), isFalse);
+    expect(adapter.hasRequest(s4.streamUrl!), isFalse);
   });
 }

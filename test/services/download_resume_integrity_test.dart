@@ -23,10 +23,7 @@ void main() {
   setUp(() async {
     initTestHive('download_resume_integrity_test');
     await SettingsService.instance.initialize();
-    tempDir = Directory('./test_downloads_resume').absolute;
-    if (!tempDir.existsSync()) {
-      tempDir.createSync(recursive: true);
-    }
+    tempDir = Directory.systemTemp.createTempSync('prism_dl_resume_');
 
     await SettingsService.instance.setDownloadFolderPath(tempDir.path);
     downloadService = DownloadService(_FakeStreamLoaderService());

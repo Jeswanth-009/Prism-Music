@@ -23,10 +23,7 @@ void main() {
   setUp(() async {
     initTestHive('download_bundler_test');
     await SettingsService.instance.initialize();
-    tempDir = Directory('./test_downloads_bundler').absolute;
-    if (!tempDir.existsSync()) {
-      tempDir.createSync(recursive: true);
-    }
+    tempDir = Directory.systemTemp.createTempSync('prism_dl_bundler_');
 
     await SettingsService.instance.setDownloadFolderPath(tempDir.path);
     DownloadPathGuard.resetForTesting();
