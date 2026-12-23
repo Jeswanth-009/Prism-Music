@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart' show Either, Right;
@@ -282,8 +283,11 @@ void main() {
     youtubeId: 'song_DDD004',
   );
 
+  late Directory tempHiveDir;
+
   setUp(() async {
-    Hive.init('./test_hive_player');
+    tempHiveDir = Directory.systemTemp.createTempSync('prism_hive_queue_sync_');
+    Hive.init(tempHiveDir.path);
     audioPlayer = FakeQueueAudioPlayerService();
     playerBloc = PlayerBloc(
       musicRepository: FakeMusicRepository(),

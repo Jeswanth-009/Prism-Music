@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart' show Either, Right;
 import 'package:hive_flutter/hive_flutter.dart';
@@ -64,8 +65,11 @@ void main() {
   late MockLibraryRepository libraryRepository;
   late RecommendationService recommendationService;
 
+  late Directory tempHiveDir;
+
   setUp(() async {
-    Hive.init('./test_hive');
+    tempHiveDir = Directory.systemTemp.createTempSync('prism_hive_rec_');
+    Hive.init(tempHiveDir.path);
     if (Hive.isBoxOpen('recommendation_settings')) {
       await Hive.box('recommendation_settings').deleteFromDisk();
     }

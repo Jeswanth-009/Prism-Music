@@ -209,18 +209,18 @@ Song _song(String id) => Song(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const hivePath = './test_hive_player_bloc_unit';
+  late Directory tempHiveDir;
 
   setUpAll(() async {
-    Hive.init(hivePath);
+    tempHiveDir = Directory.systemTemp.createTempSync('prism_hive_player_bloc_');
+    Hive.init(tempHiveDir.path);
     await SettingsService.instance.initialize();
   });
 
   tearDownAll(() async {
     await Hive.close();
-    final dir = Directory(hivePath);
-    if (dir.existsSync()) {
-      dir.deleteSync(recursive: true);
+    if (tempHiveDir.existsSync()) {
+      tempHiveDir.deleteSync(recursive: true);
     }
   });
 

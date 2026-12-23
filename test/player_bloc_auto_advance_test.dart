@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_music/core/services/audio_focus_orchestrator_service.dart';
 import 'package:prism_music/core/services/audio_player_service.dart';
@@ -210,8 +211,11 @@ void main() {
   late PlayerBloc playerBloc;
   late FakeMediaResolverService mediaResolver;
 
+  late Directory tempHiveDir;
+
   setUp(() async {
-    Hive.init('./test_hive_player');
+    tempHiveDir = Directory.systemTemp.createTempSync('prism_hive_auto_adv_');
+    Hive.init(tempHiveDir.path);
     mediaResolver = FakeMediaResolverService();
     playerBloc = PlayerBloc(
       musicRepository: FakeMusicRepository(),
@@ -227,6 +231,9 @@ void main() {
 
   tearDown(() async {
     await playerBloc.close();
+    try {
+      if (tempHiveDir.existsSync()) tempHiveDir.deleteSync(recursive: true);
+    } catch (_) {}
   });
 
   test('Auto-advances to next song when first song in queue is unplayable', () async {

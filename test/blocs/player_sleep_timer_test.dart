@@ -151,21 +151,19 @@ void main() {
     createSong('s2', 'Song 2'),
   ];
 
+  late Directory tempHiveDir;
+
   setUpAll(() async {
-    final dir = Directory('./test_hive_sleep_timer');
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
-    Hive.init(dir.path);
+    tempHiveDir = Directory.systemTemp.createTempSync('prism_hive_sleep_timer_');
+    Hive.init(tempHiveDir.path);
     await Hive.openBox('settings');
   });
 
   tearDownAll(() async {
     await Hive.close();
     try {
-      final dir = Directory('./test_hive_sleep_timer');
-      if (dir.existsSync()) {
-        dir.deleteSync(recursive: true);
+      if (tempHiveDir.existsSync()) {
+        tempHiveDir.deleteSync(recursive: true);
       }
     } catch (_) {}
   });

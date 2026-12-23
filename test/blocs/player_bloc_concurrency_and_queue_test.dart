@@ -223,20 +223,18 @@ void main() {
         duration: const Duration(seconds: 240),
       );
 
+  late Directory tempHiveDir;
+
   setUpAll(() {
-    final dir = Directory('./test_hive_concurrency');
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
-    Hive.init(dir.path);
+    tempHiveDir = Directory.systemTemp.createTempSync('prism_hive_concurrency_');
+    Hive.init(tempHiveDir.path);
   });
 
   tearDownAll(() async {
     await Hive.close();
     try {
-      final dir = Directory('./test_hive_concurrency');
-      if (dir.existsSync()) {
-        dir.deleteSync(recursive: true);
+      if (tempHiveDir.existsSync()) {
+        tempHiveDir.deleteSync(recursive: true);
       }
     } catch (_) {}
   });

@@ -217,21 +217,19 @@ void main() {
     createSong('s3', 'Song 3'),
   ];
 
+  late Directory tempHiveDir;
+
   setUpAll(() async {
-    final dir = Directory('./test_hive_repeat');
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
-    Hive.init(dir.path);
+    tempHiveDir = Directory.systemTemp.createTempSync('prism_hive_repeat_');
+    Hive.init(tempHiveDir.path);
     await Hive.openBox('settings');
   });
 
   tearDownAll(() async {
     await Hive.close();
     try {
-      final dir = Directory('./test_hive_repeat');
-      if (dir.existsSync()) {
-        dir.deleteSync(recursive: true);
+      if (tempHiveDir.existsSync()) {
+        tempHiveDir.deleteSync(recursive: true);
       }
     } catch (_) {}
   });
