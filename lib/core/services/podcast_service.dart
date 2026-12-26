@@ -224,11 +224,12 @@ class PodcastService {
             ? itunesImage
             : podcast.artworkUrl;
 
-        final episodeId =
-            item.findElements('guid').firstOrNull?.innerText.trim() ??
-            '${podcast.id}_${title.hashCode}';
-
-        final progress = getEpisodeProgress(episodeId);
+        final guid = item.findElements('guid').firstOrNull?.innerText.trim();
+        final legacyId = guid ?? '${podcast.id}_${title.hashCode}';
+        final episodeId = '${podcast.id}:${guid == null || guid.isEmpty ? audioUrl : guid}';
+        final progress = _progressBox?.containsKey(episodeId) == true
+            ? getEpisodeProgress(episodeId)
+            : getEpisodeProgress(legacyId);
 
         episodes.add(
           PodcastEpisode(
@@ -243,8 +244,9 @@ class PodcastService {
             artworkUrl: artworkUrl,
             playbackPosition: progress,
             isCompleted:
-                duration > Duration.zero &&
-                progress >= duration - const Duration(seconds: 15),
+                progress > Duration.zero && duration > Duration.zero &&
+                progress >= duration - Duration(milliseconds:
+                    (duration.inMilliseconds * 0.05).round().clamp(0, 15000)),
           ),
         );
       }

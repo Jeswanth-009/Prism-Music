@@ -74,10 +74,12 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
 
   void _playEpisode(PodcastEpisode episode) {
     final song = PodcastService.instance.episodeToSong(episode);
-    final resumePosition =
-        !episode.isCompleted && episode.playbackPosition > Duration.zero
-        ? episode.playbackPosition
-        : null;
+    final savedPosition = PodcastService.instance.getEpisodeProgress(episode.id);
+    final position = savedPosition > Duration.zero ? savedPosition : episode.playbackPosition;
+    final resumePosition = !episode.isCompleted &&
+        position > Duration.zero &&
+        (episode.duration == Duration.zero || position < episode.duration)
+        ? position : null;
     context.read<PlayerBloc>().add(
       PlaySongEvent(
         song: song,

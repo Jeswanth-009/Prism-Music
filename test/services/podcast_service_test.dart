@@ -71,14 +71,14 @@ void main() {
       expect(episodes.length, equals(2));
 
       final ep1 = episodes[0];
-      expect(ep1.id, equals('ep_guid_001'));
+      expect(ep1.id, endsWith(':ep_guid_001'));
       expect(ep1.title, equals('Episode 1: The Beginning'));
       expect(ep1.audioUrl, equals('https://example.com/ep1.mp3'));
       expect(ep1.duration, equals(const Duration(minutes: 45, seconds: 30)));
       expect(ep1.artworkUrl, equals('https://example.com/ep1.jpg'));
 
       final ep2 = episodes[1];
-      expect(ep2.id, equals('ep_guid_002'));
+      expect(ep2.id, endsWith(':ep_guid_002'));
       expect(ep2.duration, equals(const Duration(hours: 1, minutes: 15, seconds: 20)));
       expect(ep2.artworkUrl, equals('https://example.com/show.jpg')); // fallback to podcast
     });
