@@ -18,7 +18,7 @@ void main() {
 
       expect(find.text('Profiles'), findsOneWidget);
       expect(find.text('Add Profile'), findsOneWidget);
-      expect(find.text('Local profiles for multi-user family devices'), findsOneWidget);
+      expect(find.text('Separate library, downloads, history, queues and connected accounts. Device preferences are shared.'), findsOneWidget);
       expect(find.text('Primary'), findsOneWidget);
     });
 

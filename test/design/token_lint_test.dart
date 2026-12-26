@@ -84,7 +84,7 @@ const baseline = <String, int>{
   'circular(<number>)': 124,
   'fontWeight: FontWeight.*': 183,
   'TextStyle(': 45,
-  'Icons.*_outlined / _sharp': 62,
+  'Icons.*_outlined / _sharp': 61,
 };
 
 final _patterns = <String, RegExp>{

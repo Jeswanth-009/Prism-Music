@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../core/di/injection.dart';
 import '../../../core/services/user_profile_service.dart';
+import '../../../core/services/kids_mode_service.dart';
 import '../../../domain/entities/user_profile.dart';
 import '../../blocs/library/library.dart';
 import '../../blocs/search/search.dart';
@@ -29,11 +29,28 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
   late UserProfile _activeProfile;
 
   static const List<String> _emojiPresets = [
-    '🎧', '🎸', '🎹', '🥁', '🎤', '🦄', '🚀', '🐱', '🎮', '🌈', '⚡', '🌟',
+    '🎧',
+    '🎸',
+    '🎹',
+    '🥁',
+    '🎤',
+    '🦄',
+    '🚀',
+    '🐱',
+    '🎮',
+    '🌈',
+    '⚡',
+    '🌟',
   ];
 
   static const List<int> _colorPresets = [
-    0xFF8B7BFF, 0xFF6355E8, 0xFFFF416C, 0xFF00C6FF, 0xFF38EF7D, 0xFFF7971E, 0xFFE94057,
+    0xFF8B7BFF,
+    0xFF6355E8,
+    0xFFFF416C,
+    0xFF00C6FF,
+    0xFF38EF7D,
+    0xFFF7971E,
+    0xFFE94057,
   ];
 
   @override
@@ -55,17 +72,46 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
       return;
     }
 
-    await UserProfileService.instance.switchProfile(profile.id);
-
-    // Reload library and search history for the new active profile
-    if (getIt.isRegistered<LibraryBloc>()) {
-      getIt<LibraryBloc>().add(const LoadLibraryEvent());
+    String? pin;
+    if (_activeProfile.isKidsMode) {
+      pin = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Parent PIN'),
+          content: TextField(
+            autofocus: true,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            maxLength: 4,
+            onSubmitted: (value) => Navigator.pop(ctx, value),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      );
+      if (pin == null || !mounted) return;
     }
+    try {
+      await UserProfileService.instance.switchProfile(profile.id, pin: pin);
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
+      return;
+    }
+
+    // Reload the visible library and search history.
     if (mounted) {
       try {
         context.read<LibraryBloc>().add(const LoadLibraryEvent());
       } catch (_) {}
       try {
+        context.read<SearchBloc>().add(const ClearSearchEvent());
         context.read<SearchBloc>().add(const LoadSearchHistoryEvent());
       } catch (_) {}
     }
@@ -94,7 +140,9 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
         builder: (dialogCtx, setDialogState) {
           final isDark = Theme.of(dialogCtx).brightness == Brightness.dark;
           return AlertDialog(
-            backgroundColor: isDark ? PrismColors.inkRaised : PrismColors.paperRaised,
+            backgroundColor: isDark
+                ? PrismColors.inkRaised
+                : PrismColors.paperRaised,
             title: const Text('Add Local Profile'),
             content: SingleChildScrollView(
               child: Column(
@@ -110,7 +158,10 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
                     autofocus: true,
                   ),
                   const SizedBox(height: 16),
-                  const Text('Choose Avatar', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const Text(
+                    'Choose Avatar',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
@@ -118,7 +169,8 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
                     children: _emojiPresets.map((emoji) {
                       final isSelected = selectedEmoji == emoji;
                       return GestureDetector(
-                        onTap: () => setDialogState(() => selectedEmoji = emoji),
+                        onTap: () =>
+                            setDialogState(() => selectedEmoji = emoji),
                         child: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
@@ -127,23 +179,32 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                              color: isSelected ? PrismColors.accentDark : Colors.white12,
+                              color: isSelected
+                                  ? PrismColors.accentDark
+                                  : Colors.white12,
                             ),
                           ),
-                          child: Text(emoji, style: const TextStyle(fontSize: 20)),
+                          child: Text(
+                            emoji,
+                            style: const TextStyle(fontSize: 20),
+                          ),
                         ),
                       );
                     }).toList(),
                   ),
                   const SizedBox(height: 16),
-                  const Text('Color Accent', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const Text(
+                    'Color Accent',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     children: _colorPresets.map((colorVal) {
                       final isSelected = selectedColor == colorVal;
                       return GestureDetector(
-                        onTap: () => setDialogState(() => selectedColor = colorVal),
+                        onTap: () =>
+                            setDialogState(() => selectedColor = colorVal),
                         child: Container(
                           width: 28,
                           height: 28,
@@ -151,7 +212,9 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
                             color: Color(colorVal),
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: isSelected ? Colors.white : Colors.transparent,
+                              color: isSelected
+                                  ? Colors.white
+                                  : Colors.transparent,
                               width: 2,
                             ),
                           ),
@@ -162,10 +225,18 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
                   const SizedBox(height: 16),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Kids Mode', style: TextStyle(fontSize: 14)),
-                    subtitle: const Text('Filter explicit songs & content', style: TextStyle(fontSize: 12)),
+                    title: const Text(
+                      'Kids Mode',
+                      style: TextStyle(fontSize: 14),
+                    ),
+                    subtitle: const Text(
+                      'Filter explicit songs & content',
+                      style: TextStyle(fontSize: 12),
+                    ),
                     value: isKidsMode,
-                    onChanged: (val) => setDialogState(() => isKidsMode = val),
+                    onChanged: KidsModeService.instance.hasPin
+                        ? (val) => setDialogState(() => isKidsMode = val)
+                        : null,
                   ),
                 ],
               ),
@@ -179,12 +250,20 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
                 onPressed: () async {
                   final name = nameCtrl.text.trim();
                   if (name.isNotEmpty) {
-                    await UserProfileService.instance.createProfile(
-                      name: name,
-                      avatarEmoji: selectedEmoji,
-                      avatarColorValue: selectedColor,
-                      isKidsMode: isKidsMode,
-                    );
+                    try {
+                      await UserProfileService.instance.createProfile(
+                        name: name,
+                        avatarEmoji: selectedEmoji,
+                        avatarColorValue: selectedColor,
+                        isKidsMode: isKidsMode,
+                      );
+                    } catch (e) {
+                      if (dialogCtx.mounted)
+                        ScaffoldMessenger.of(
+                          dialogCtx,
+                        ).showSnackBar(SnackBar(content: Text(e.toString())));
+                      return;
+                    }
                     if (dialogCtx.mounted) {
                       Navigator.pop(dialogCtx);
                     }
@@ -203,13 +282,19 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
   }
 
   Future<void> _deleteProfile(UserProfile profile) async {
+    if (_activeProfile.isKidsMode) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Delete "${profile.name}"?'),
-        content: const Text('This will remove this local profile and its profile-specific data from this device.'),
+        content: const Text(
+          'This will remove this local profile and its profile-specific data from this device.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: TextButton.styleFrom(foregroundColor: Colors.red),
@@ -266,14 +351,16 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
               ),
               const Spacer(),
               TextButton.icon(
-                onPressed: _showAddProfileDialog,
+                onPressed: _activeProfile.isKidsMode
+                    ? null
+                    : _showAddProfileDialog,
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: const Text('Add Profile'),
               ),
             ],
           ),
           Text(
-            'Local profiles for multi-user family devices',
+            'Separate library, downloads, history, queues and connected accounts. Device preferences are shared.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -290,7 +377,10 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
 
               return ListTile(
                 onTap: () => _switchProfile(profile),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                   side: BorderSide(
@@ -303,21 +393,29 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
                     : PrismColors.onScrim.withValues(alpha: 0.04),
                 leading: CircleAvatar(
                   backgroundColor: Color(profile.avatarColorValue),
-                  child: Text(profile.avatarEmoji, style: const TextStyle(fontSize: 18)),
+                  child: Text(
+                    profile.avatarEmoji,
+                    style: const TextStyle(fontSize: 18),
+                  ),
                 ),
                 title: Row(
                   children: [
                     Text(
                       profile.name,
                       style: TextStyle(
-                        fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
+                        fontWeight: isActive
+                            ? FontWeight.bold
+                            : FontWeight.w500,
                         fontSize: 15,
                       ),
                     ),
                     if (profile.isKidsMode) ...[
                       const SizedBox(width: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.green.withOpacity(0.2),
                           borderRadius: BorderRadius.circular(6),
@@ -345,7 +443,11 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
                       )
                     else if (_profiles.length > 1 && profile.id != 'default')
                       IconButton(
-                        icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.white54),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                          color: Colors.white54,
+                        ),
                         onPressed: () => _deleteProfile(profile),
                       ),
                   ],

@@ -180,18 +180,6 @@ class SettingsAudioSection extends StatelessWidget {
           ),
         ),
         SettingRow(
-          leading: const Icon(Icons.privacy_tip_outlined),
-          title: 'Exclude Incognito Sessions',
-          subtitle: 'Do not persist private listening sessions to disk',
-          trailing: Switch.adaptive(
-            value: settingsService.excludeIncognitoQueue,
-            onChanged: (value) async {
-              await settingsService.setExcludeIncognitoQueue(value);
-              onChanged();
-            },
-          ),
-        ),
-        SettingRow(
           leading: const Icon(Icons.delete_sweep_outlined),
           title: 'Clear Saved Queue',
           subtitle: 'Erase persisted listening queue from private storage',
@@ -220,10 +208,8 @@ class SettingsAudioSection extends StatelessWidget {
           leading: const Icon(Icons.language_rounded),
           title: 'Music Languages',
           subtitle: settingsService.preferredLanguages.join(', '),
-          onTap: () => SettingsDialogs.showLanguagePreferencesDialog(
-            context,
-            onChanged,
-          ),
+          onTap: () =>
+              SettingsDialogs.showLanguagePreferencesDialog(context, onChanged),
         ),
         SettingRow(
           leading: const Icon(Icons.thumb_down_outlined),
@@ -259,8 +245,8 @@ class SettingsAudioSection extends StatelessWidget {
                 : TextButton(
                     onPressed: () async {
                       await PermissionService.requestIgnoreBatteryOptimizations();
-                      final ignored = await PermissionService
-                          .hasIgnoreBatteryOptimizations();
+                      final ignored =
+                          await PermissionService.hasIgnoreBatteryOptimizations();
                       onBatteryStatusUpdated(ignored);
                     },
                     child: const Text('Optimize'),

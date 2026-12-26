@@ -38,7 +38,6 @@ import 'presentation/pages/home_page.dart';
 import 'presentation/pages/onboarding_page.dart';
 
 bool _loggerAttached = false;
-final ValueNotifier<int> _backupRestoreEpoch = ValueNotifier<int>(0);
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -85,6 +84,7 @@ void main() async {
   try {
     // Initialize Hive FIRST, before any services that depend on it
     await Hive.initFlutter();
+    await LocalBackupService.instance.recoverInterruptedRestore();
 
     // Settings & crash reporting must be ready BEFORE DI / first frame
     await Future.wait([
@@ -92,14 +92,36 @@ void main() async {
       SettingsService.instance.initialize().timeout(const Duration(seconds: 5)),
     ]);
 
+    await LocalBackupService.instance.restoreIfNeeded();
+    await UserProfileService.instance.initialize();
+    await KidsModeService.instance.initialize();
+
     // Pure/fast DI registration (SettingsService is now guaranteed ready)
     await initializeDependencies().timeout(const Duration(seconds: 8));
+    final profiles = UserProfileService.instance;
+    final downloads = getIt<DownloadService>();
+    final activeId = profiles.getActiveProfile().id;
+    await downloads.prepareProfile(activeId);
+    await SettingsService.instance.prepareAccountProfile(activeId);
+    await getIt<LastFmService>().prepareAccountProfile(activeId);
+    profiles.removeProfileCredentials = (id) async {
+      await SettingsService.instance.deleteAccountProfile(id);
+      await getIt<LastFmService>().deleteAccountProfile(id);
+    };
+    profiles.prepareProfileSwitch = (id) async {
+      await downloads.prepareProfile(id);
+      await SettingsService.instance.prepareAccountProfile(id);
+      await getIt<LastFmService>().prepareAccountProfile(id);
+    };
 
     // Set preferred orientations: allow all orientations on tablets/large screens,
     // while defaulting to portrait on compact phone devices.
     final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
-    final isTabletDevice = view != null &&
-        (view.physicalSize.shortestSide / (view.devicePixelRatio > 0 ? view.devicePixelRatio : 1)) >= 600.0;
+    final isTabletDevice =
+        view != null &&
+        (view.physicalSize.shortestSide /
+                (view.devicePixelRatio > 0 ? view.devicePixelRatio : 1)) >=
+            600.0;
 
     if (isTabletDevice) {
       await SystemChrome.setPreferredOrientations([
@@ -164,12 +186,14 @@ Future<void> _initializeBackgroundServices() async {
     WearOsService.instance.initialize(playerService: audioPlayerService);
 
     await Future.wait([
-      _safeInit('DownloadService', () => getIt<DownloadService>().initialize()),
-      _safeInit('OfflineModeService', () => getIt<OfflineModeService>().initialize()),
-      _safeInit('RecommendationService', () => getIt<RecommendationService>().initialize()),
-      _safeInit('KidsModeService', () => KidsModeService.instance.initialize()),
-      _safeInit('UserProfileService', () => UserProfileService.instance.initialize()),
-      _safeInit('LastFmService', () => getIt<LastFmService>().initialize()),
+      _safeInit(
+        'OfflineModeService',
+        () => getIt<OfflineModeService>().initialize(),
+      ),
+      _safeInit(
+        'RecommendationService',
+        () => getIt<RecommendationService>().initialize(),
+      ),
       _safeInit('ChartService', () => ChartService.instance.init()),
     ]);
 
@@ -177,22 +201,11 @@ Future<void> _initializeBackgroundServices() async {
       ChartService.instance.startAutoSync(
         getRegionCode: () => SettingsService.instance.countryCode,
         getRegionName: () => SettingsService.instance.selectedCountry.name,
-        getPreferredLanguages: () => SettingsService.instance.preferredLanguages,
+        getPreferredLanguages: () =>
+            SettingsService.instance.preferredLanguages,
       );
     } catch (e, stack) {
       logError('ChartService.startAutoSync failed', e, stack);
-    }
-
-    // Restore user library from the on-device backup (survives uninstall).
-    try {
-      final restored = await LocalBackupService.instance
-          .restoreIfNeeded()
-          .timeout(const Duration(seconds: 5));
-      if (restored) {
-        _backupRestoreEpoch.value++;
-      }
-    } catch (e) {
-      logDebug('Backup restore skipped due to timeout or error: $e');
     }
   } catch (e, stack) {
     logError('Background services initialization error', e, stack);
@@ -220,7 +233,10 @@ class StartupErrorApp extends StatelessWidget {
       home: Scaffold(
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 32.0),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 24.0,
+              vertical: 32.0,
+            ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.center,
@@ -243,10 +259,7 @@ class StartupErrorApp extends StatelessWidget {
                 const SizedBox(height: 12),
                 const Text(
                   'The application encountered a problem during initialization. Your downloads and library data are preserved.',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Color(0xFFB0B0C0),
-                  ),
+                  style: TextStyle(fontSize: 14, color: Color(0xFFB0B0C0)),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 20),
@@ -311,8 +324,6 @@ class PrismMusicApp extends StatelessWidget {
         BlocProvider<LibraryBloc>(
           create: (_) {
             final bloc = getIt<LibraryBloc>()..add(const LoadLibraryEvent());
-            void onRestore() => bloc.add(const LoadLibraryEvent());
-            _backupRestoreEpoch.addListener(onRestore);
             return bloc;
           },
         ),

@@ -1,3 +1,4 @@
+import '../../../core/services/user_profile_service.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -48,7 +49,8 @@ class PortableBackupSheetContent extends StatefulWidget {
       _PortableBackupSheetContentState();
 }
 
-class _PortableBackupSheetContentState extends State<PortableBackupSheetContent> {
+class _PortableBackupSheetContentState
+    extends State<PortableBackupSheetContent> {
   bool _loading = true;
   bool _exporting = false;
   bool _restoring = false;
@@ -171,18 +173,29 @@ class _PortableBackupSheetContentState extends State<PortableBackupSheetContent>
     try {
       final res = isMerge
           ? await LocalBackupService.instance.mergeBackupFromFile(file)
-          : await LocalBackupService.instance.importBackupFromFile(file, overwrite: true);
+          : await LocalBackupService.instance.importBackupFromFile(
+              file,
+              overwrite: true,
+            );
 
       if (!mounted) return;
 
       if (res.isSuccess) {
+        await UserProfileService.instance.reloadAfterRestore();
+        if (!mounted) return;
         context.read<LibraryBloc>().add(const LoadLibraryEvent());
         final mode = isMerge ? 'Merged' : 'Restored';
-        showPrismToast(context, '$mode ${res.totalRestored} items into library');
+        showPrismToast(
+          context,
+          '$mode ${res.totalRestored} items into library',
+        );
         await _loadBackupInfo();
         widget.onBackupChanged?.call();
       } else {
-        showPrismToast(context, 'Restore failed: ${res.error ?? 'unknown error'}');
+        showPrismToast(
+          context,
+          'Restore failed: ${res.error ?? 'unknown error'}',
+        );
       }
     } finally {
       if (mounted) setState(() => _restoring = false);
@@ -216,9 +229,7 @@ class _PortableBackupSheetContentState extends State<PortableBackupSheetContent>
     final mediaQuery = MediaQuery.of(context);
 
     return Container(
-      constraints: BoxConstraints(
-        maxHeight: mediaQuery.size.height * 0.88,
-      ),
+      constraints: BoxConstraints(maxHeight: mediaQuery.size.height * 0.88),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -241,7 +252,9 @@ class _PortableBackupSheetContentState extends State<PortableBackupSheetContent>
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                    color: theme.colorScheme.onSurfaceVariant.withValues(
+                      alpha: 0.4,
+                    ),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -310,7 +323,10 @@ class _PortableBackupSheetContentState extends State<PortableBackupSheetContent>
                           Center(
                             child: TextButton.icon(
                               onPressed: _confirmDelete,
-                              icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                              ),
                               label: const Text('Delete Local Backups'),
                               style: TextButton.styleFrom(
                                 foregroundColor: theme.colorScheme.error,
@@ -334,7 +350,9 @@ class _PortableBackupSheetContentState extends State<PortableBackupSheetContent>
         width: double.infinity,
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+          color: theme.colorScheme.surfaceContainerHighest.withValues(
+            alpha: 0.4,
+          ),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: theme.colorScheme.outline.withValues(alpha: 0.15),
@@ -425,10 +443,26 @@ class _PortableBackupSheetContentState extends State<PortableBackupSheetContent>
             spacing: 8,
             runSpacing: 6,
             children: [
-              _buildCountChip(theme, 'Likes', info.boxCounts['liked_songs'] ?? 0),
-              _buildCountChip(theme, 'Playlists', info.boxCounts['playlists'] ?? 0),
-              _buildCountChip(theme, 'Plays', info.boxCounts['listening_history'] ?? 0),
-              _buildCountChip(theme, 'Downloads', info.boxCounts['downloads'] ?? 0),
+              _buildCountChip(
+                theme,
+                'Likes',
+                info.boxCounts['liked_songs'] ?? 0,
+              ),
+              _buildCountChip(
+                theme,
+                'Playlists',
+                info.boxCounts['playlists'] ?? 0,
+              ),
+              _buildCountChip(
+                theme,
+                'Plays',
+                info.boxCounts['listening_history'] ?? 0,
+              ),
+              _buildCountChip(
+                theme,
+                'Downloads',
+                info.boxCounts['downloads'] ?? 0,
+              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -436,7 +470,8 @@ class _PortableBackupSheetContentState extends State<PortableBackupSheetContent>
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () => _restore(file: File(info.filePath), isMerge: true),
+                  onPressed: () =>
+                      _restore(file: File(info.filePath), isMerge: true),
                   icon: const Icon(Icons.merge_type_rounded, size: 16),
                   label: const Text('Merge with Library'),
                   style: OutlinedButton.styleFrom(
@@ -447,7 +482,8 @@ class _PortableBackupSheetContentState extends State<PortableBackupSheetContent>
               const SizedBox(width: 8),
               Expanded(
                 child: FilledButton.tonalIcon(
-                  onPressed: () => _restore(file: File(info.filePath), isMerge: false),
+                  onPressed: () =>
+                      _restore(file: File(info.filePath), isMerge: false),
                   icon: const Icon(Icons.restore_rounded, size: 16),
                   label: const Text('Clean Restore'),
                   style: FilledButton.styleFrom(
@@ -486,7 +522,9 @@ class _PortableBackupSheetContentState extends State<PortableBackupSheetContent>
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        color: theme.colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.35,
+        ),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: theme.colorScheme.outline.withValues(alpha: 0.15),
@@ -530,7 +568,9 @@ class _PortableBackupSheetContentState extends State<PortableBackupSheetContent>
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.share_rounded, size: 18),
-              label: Text(_exporting ? 'Generating Backup…' : 'Export & Share Backup'),
+              label: Text(
+                _exporting ? 'Generating Backup…' : 'Export & Share Backup',
+              ),
             ),
           ),
         ],
@@ -543,7 +583,9 @@ class _PortableBackupSheetContentState extends State<PortableBackupSheetContent>
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        color: theme.colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.35,
+        ),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: theme.colorScheme.outline.withValues(alpha: 0.15),
@@ -585,7 +627,10 @@ class _PortableBackupSheetContentState extends State<PortableBackupSheetContent>
                     hintText: '/path/to/prism_backup.json',
                     border: OutlineInputBorder(),
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                   ),
                 ),
               ),
