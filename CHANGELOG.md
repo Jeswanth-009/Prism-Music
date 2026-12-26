@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.25] - 2026-12-26
+
+### Fixed
+
+- Initialize profile policy before playback and align settings UI
+- Scope listening sessions and recommendations to active profiles
+- Isolate downloads and account credentials with parental controls
+- Validate scoped records and recover interrupted restores
+
 ## [1.1.24] - 2026-12-23
 
 ### Fixed
@@ -2241,3 +2250,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.22]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.22
 [1.1.23]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.23
 [1.1.24]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.24
+[1.1.25]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.25
