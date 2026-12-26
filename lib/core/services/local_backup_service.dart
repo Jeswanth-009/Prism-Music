@@ -1,3 +1,4 @@
+import 'user_profile_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -43,7 +44,8 @@ class RestoreResult {
     this.error,
   });
 
-  int get totalRestored => restoredCounts.values.fold(0, (sum, count) => sum + count);
+  int get totalRestored =>
+      restoredCounts.values.fold(0, (sum, count) => sum + count);
 }
 
 /// Metadata describing a reachable backup snapshot on disk.
@@ -91,7 +93,7 @@ class LocalBackupService {
   ];
 
   static final RegExp _suffixedProfileBoxPattern = RegExp(
-    r'^(listening_history|liked_songs|playlists|favorite_artists|search_history)_profile_[a-zA-Z0-9_-]{1,64}$',
+    r'^(listening_history|liked_songs|playlists|favorite_artists|search_history|downloads|podcast_subscriptions_box|podcast_progress_box)_profile_[a-zA-Z0-9_-]{1,64}$',
   );
 
   Future<List<String>> _resolveBoxesToExport() async {
@@ -107,6 +109,9 @@ class LocalBackupService {
           'playlists',
           'favorite_artists',
           'search_history',
+          'downloads',
+          'podcast_subscriptions_box',
+          'podcast_progress_box',
         ]) {
           final candidate = '${base}_$id';
           if (isAllowedBoxName(candidate) && !result.contains(candidate)) {
@@ -114,7 +119,9 @@ class LocalBackupService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      throw StateError('Could not enumerate profile backups: $e');
+    }
     return result;
   }
 
@@ -178,6 +185,8 @@ class LocalBackupService {
       final file = File('${base.path}/PrismMusic/backup/library_backup.json');
       try {
         if (await file.exists()) files.add(file);
+        final previous = File('${file.path}.bak');
+        if (await previous.exists()) files.add(previous);
       } catch (_) {
         // Unreadable candidate — skip it.
       }
@@ -203,8 +212,9 @@ class LocalBackupService {
   }
 
   /// Shared base dir for *writing* the opt-in extra copy.
-  Future<List<Directory>> _sharedBaseDirs() async =>
-      <Directory>[Directory('/storage/emulated/0/Download')];
+  Future<List<Directory>> _sharedBaseDirs() async => <Directory>[
+    Directory('/storage/emulated/0/Download'),
+  ];
 
   /// The shared-storage copy is written only on explicit opt-in. When the
   /// setting cannot be read, fail closed: no shared writes.
@@ -234,6 +244,12 @@ class LocalBackupService {
   /// Write all tracked boxes to the JSON backup file: always to app-private
   /// storage, plus one shared-storage copy when the user opted in.
   Future<BackupResult> backup() async {
+    if (_restoring)
+      return BackupResult(
+        isSuccess: false,
+        timestamp: DateTime.now(),
+        error: 'Restore in progress',
+      );
     final now = DateTime.now();
     try {
       final Map<String, dynamic> payload = <String, dynamic>{
@@ -256,15 +272,24 @@ class LocalBackupService {
           }
           payload['boxes'][name] = entries;
           boxCounts[name] = entries.length;
-        } catch (_) {
-          // Skip boxes that fail to open; keep the rest.
+        } catch (e) {
+          throw StateError('Could not export $name: $e');
         }
       }
 
       payload['boxCounts'] = boxCounts;
-      payload['totalItems'] = boxCounts.values.fold<int>(0, (sum, count) => sum + count);
+      payload['totalItems'] = boxCounts.values.fold<int>(
+        0,
+        (sum, count) => sum + count,
+      );
 
+      if (validateRestoredPayload(payload) == null) {
+        throw StateError('Export contains invalid backup records');
+      }
       final String encoded = jsonEncode(payload);
+      if (utf8.encode(encoded).length > _maxBackupBytes) {
+        throw StateError('Backup exceeds supported size');
+      }
       final List<File> targets = <File>[];
 
       // Private primary copy — always.
@@ -367,7 +392,10 @@ class LocalBackupService {
           final dynamic payload = jsonDecode(await file.readAsString());
           if (payload is! Map<String, dynamic>) continue;
 
-          final boxes = validateRestoredPayload(payload, downloadRoots: downloadRoots);
+          final boxes = validateRestoredPayload(
+            payload,
+            downloadRoots: downloadRoots,
+          );
           if (boxes == null) continue;
 
           final backedUpAtStr = payload['backedUpAt']?.toString();
@@ -409,7 +437,8 @@ class LocalBackupService {
       }
 
       final downloadRoots = await DownloadPathGuard.allowedRoots();
-      final List<(DateTime, Map<String, Map<String, dynamic>>)> validBackups = [];
+      final List<(DateTime, Map<String, Map<String, dynamic>>)> validBackups =
+          [];
 
       for (final file in candidates) {
         try {
@@ -418,7 +447,10 @@ class LocalBackupService {
           final dynamic payload = jsonDecode(await file.readAsString());
           if (payload is! Map<String, dynamic>) continue;
 
-          final boxes = validateRestoredPayload(payload, downloadRoots: downloadRoots);
+          final boxes = validateRestoredPayload(
+            payload,
+            downloadRoots: downloadRoots,
+          );
           if (boxes == null) continue;
 
           final backedUpAtStr = payload['backedUpAt']?.toString();
@@ -442,20 +474,18 @@ class LocalBackupService {
       final selected = validBackups.first;
       final boxes = selected.$2;
 
-      final restoredCounts = <String, int>{};
-      for (final String name in _boxes) {
-        final Map<String, dynamic>? entries = boxes[name];
-        if (entries == null || entries.isEmpty) continue;
-
-        final Box<dynamic> box = await Hive.openBox(name);
-        if (overwrite) {
-          await box.clear();
+      final restoredCounts = await _transaction(boxes.keys, () async {
+        final counts = <String, int>{};
+        for (final name in boxes.keys) {
+          final entries = boxes[name]!;
+          final box = await Hive.openBox(name);
+          if (overwrite) await box.clear();
+          await box.putAll(entries);
+          await box.flush();
+          counts[name] = entries.length;
         }
-        for (final MapEntry<String, dynamic> entry in entries.entries) {
-          await box.put(entry.key, entry.value);
-        }
-        restoredCounts[name] = entries.length;
-      }
+        return counts;
+      });
 
       return RestoreResult(
         isSuccess: true,
@@ -463,15 +493,13 @@ class LocalBackupService {
         restoredCounts: restoredCounts,
       );
     } catch (e) {
-      return RestoreResult(
-        isSuccess: false,
-        error: e.toString(),
-      );
+      return RestoreResult(isSuccess: false, error: e.toString());
     }
   }
 
   /// Exports the latest backup file. If none exists, creates one first.
   Future<File?> getBackupFileForExport() async {
+    if (UserProfileService.instance.getActiveProfile().isKidsMode) return null;
     var candidates = await _existingBackupFiles();
     if (candidates.isEmpty) {
       final res = await backup();
@@ -484,6 +512,7 @@ class LocalBackupService {
 
   /// Exports a timestamped portable JSON backup file suitable for user sharing/saving.
   Future<File?> exportPortableBackup() async {
+    if (UserProfileService.instance.getActiveProfile().isKidsMode) return null;
     final res = await backup();
     if (!res.isSuccess) return null;
     final file = await getBackupFileForExport();
@@ -516,7 +545,10 @@ class LocalBackupService {
       if (payload is! Map<String, dynamic>) return null;
 
       final downloadRoots = await DownloadPathGuard.allowedRoots();
-      final boxes = validateRestoredPayload(payload, downloadRoots: downloadRoots);
+      final boxes = validateRestoredPayload(
+        payload,
+        downloadRoots: downloadRoots,
+      );
       if (boxes == null) return null;
 
       final backedUpAtStr = payload['backedUpAt']?.toString();
@@ -573,7 +605,10 @@ class LocalBackupService {
       }
 
       final downloadRoots = await DownloadPathGuard.allowedRoots();
-      final boxes = validateRestoredPayload(payload, downloadRoots: downloadRoots);
+      final boxes = validateRestoredPayload(
+        payload,
+        downloadRoots: downloadRoots,
+      );
       if (boxes == null) {
         return const RestoreResult(
           isSuccess: false,
@@ -586,105 +621,124 @@ class LocalBackupService {
           ? (DateTime.tryParse(backedUpAtStr) ?? await file.lastModified())
           : await file.lastModified();
 
-      final restoredCounts = <String, int>{};
+      final restoredCounts = await _transaction(boxes.keys, () async {
+        final counts = <String, int>{};
+        for (final name in boxes.keys) {
+          final entries = boxes[name]!;
 
-      for (final String name in _boxes) {
-        final Map<String, dynamic>? entries = boxes[name];
-        if (entries == null || entries.isEmpty) continue;
+          final Box<dynamic> box = await Hive.openBox(name);
+          int mergedInBox = 0;
 
-        final Box<dynamic> box = await Hive.openBox(name);
-        int mergedInBox = 0;
-
-        if (name == 'playlists') {
-          for (final MapEntry<String, dynamic> entry in entries.entries) {
-            final restoredPlaylistMap = Map<String, dynamic>.from(entry.value as Map);
-            final existingRaw = box.get(entry.key);
-            if (existingRaw == null) {
-              // Try to find if a playlist with the exact same name exists
-              String? matchingKey;
-              for (final dynamic key in box.keys) {
-                final cur = box.get(key);
-                if (cur is Map && cur['name'] == restoredPlaylistMap['name']) {
-                  matchingKey = key.toString();
-                  break;
+          if (_boxFamily(name) == 'playlists') {
+            for (final MapEntry<String, dynamic> entry in entries.entries) {
+              final restoredPlaylistMap = Map<String, dynamic>.from(
+                entry.value as Map,
+              );
+              final existingRaw = box.get(entry.key);
+              if (existingRaw == null) {
+                // Try to find if a playlist with the exact same name exists
+                String? matchingKey;
+                for (final dynamic key in box.keys) {
+                  final cur = box.get(key);
+                  if (cur is Map &&
+                      cur['name'] == restoredPlaylistMap['name']) {
+                    matchingKey = key.toString();
+                    break;
+                  }
                 }
-              }
 
-              if (matchingKey != null) {
-                final curMap = Map<String, dynamic>.from(box.get(matchingKey) as Map);
-                _mergePlaylistSongs(curMap, restoredPlaylistMap);
-                await box.put(matchingKey, curMap);
+                if (matchingKey != null) {
+                  final curMap = Map<String, dynamic>.from(
+                    box.get(matchingKey) as Map,
+                  );
+                  _mergePlaylistSongs(curMap, restoredPlaylistMap);
+                  await box.put(matchingKey, curMap);
+                } else {
+                  // Restore new playlist with original id
+                  await box.put(entry.key, restoredPlaylistMap);
+                }
+                mergedInBox++;
+              } else if (existingRaw is Map) {
+                final existingMap = Map<String, dynamic>.from(existingRaw);
+                _mergePlaylistSongs(existingMap, restoredPlaylistMap);
+                await box.put(entry.key, existingMap);
+                mergedInBox++;
+              }
+            }
+          } else if (_boxFamily(name) == 'liked_songs' ||
+              _boxFamily(name) == 'search_history') {
+            for (final MapEntry<String, dynamic> entry in entries.entries) {
+              if (!box.containsKey(entry.key)) {
+                await box.put(entry.key, entry.value);
+                mergedInBox++;
+              }
+            }
+          } else if (_boxFamily(name) == 'listening_history') {
+            for (final MapEntry<String, dynamic> entry in entries.entries) {
+              if (!box.containsKey(entry.key)) {
+                await box.put(entry.key, entry.value);
+                mergedInBox++;
               } else {
-                // Restore new playlist with original id
-                await box.put(entry.key, restoredPlaylistMap);
-              }
-              mergedInBox++;
-            } else if (existingRaw is Map) {
-              final existingMap = Map<String, dynamic>.from(existingRaw);
-              _mergePlaylistSongs(existingMap, restoredPlaylistMap);
-              await box.put(entry.key, existingMap);
-              mergedInBox++;
-            }
-          }
-        } else if (name == 'liked_songs' || name == 'search_history') {
-          for (final MapEntry<String, dynamic> entry in entries.entries) {
-            if (!box.containsKey(entry.key)) {
-              await box.put(entry.key, entry.value);
-              mergedInBox++;
-            }
-          }
-        } else if (name == 'listening_history') {
-          for (final MapEntry<String, dynamic> entry in entries.entries) {
-            if (!box.containsKey(entry.key)) {
-              await box.put(entry.key, entry.value);
-              mergedInBox++;
-            } else {
-              final existing = box.get(entry.key);
-              if (existing is Map && entry.value is Map) {
-                final merged = Map<String, dynamic>.from(existing);
-                final restored = Map<String, dynamic>.from(entry.value as Map);
-                final existingCount = (merged['playCount'] as num?)?.toInt() ?? 1;
-                final restoredCount = (restored['playCount'] as num?)?.toInt() ?? 1;
-                merged['playCount'] = existingCount + restoredCount;
+                final existing = box.get(entry.key);
+                if (existing is Map && entry.value is Map) {
+                  final merged = Map<String, dynamic>.from(existing);
+                  final restored = Map<String, dynamic>.from(
+                    entry.value as Map,
+                  );
+                  final existingCount =
+                      (merged['playCount'] as num?)?.toInt() ?? 1;
+                  final restoredCount =
+                      (restored['playCount'] as num?)?.toInt() ?? 1;
+                  merged['playCount'] = existingCount > restoredCount
+                      ? existingCount
+                      : restoredCount;
 
-                final existingPlayedAt = DateTime.tryParse(merged['playedAt']?.toString() ?? '');
-                final restoredPlayedAt = DateTime.tryParse(restored['playedAt']?.toString() ?? '');
-                if (restoredPlayedAt != null &&
-                    (existingPlayedAt == null || restoredPlayedAt.isAfter(existingPlayedAt))) {
-                  merged['playedAt'] = restoredPlayedAt.toIso8601String();
+                  final existingPlayedAt = DateTime.tryParse(
+                    merged['playedAt']?.toString() ?? '',
+                  );
+                  final restoredPlayedAt = DateTime.tryParse(
+                    restored['playedAt']?.toString() ?? '',
+                  );
+                  if (restoredPlayedAt != null &&
+                      (existingPlayedAt == null ||
+                          restoredPlayedAt.isAfter(existingPlayedAt))) {
+                    merged['playedAt'] = restoredPlayedAt.toIso8601String();
+                  }
+                  await box.put(entry.key, merged);
+                  mergedInBox++;
                 }
-                await box.put(entry.key, merged);
+              }
+            }
+          } else if (_boxFamily(name) == 'downloads') {
+            for (final MapEntry<String, dynamic> entry in entries.entries) {
+              if (entry.value is Map) {
+                final item = Map<String, dynamic>.from(entry.value as Map);
+                final localPath = item['localPath'] as String?;
+                if (localPath != null && File(localPath).existsSync()) {
+                  try {
+                    final resolved = File(localPath).resolveSymbolicLinksSync();
+                    if (isPathWithinAllowedRoots(resolved, downloadRoots)) {
+                      await box.put(entry.key, item);
+                      mergedInBox++;
+                    }
+                  } catch (_) {}
+                }
+              }
+            }
+          } else {
+            for (final MapEntry<String, dynamic> entry in entries.entries) {
+              if (!box.containsKey(entry.key)) {
+                await box.put(entry.key, entry.value);
                 mergedInBox++;
               }
             }
           }
-        } else if (name == 'downloads') {
-          for (final MapEntry<String, dynamic> entry in entries.entries) {
-            if (entry.value is Map) {
-              final item = Map<String, dynamic>.from(entry.value as Map);
-              final localPath = item['localPath'] as String?;
-              if (localPath != null && File(localPath).existsSync()) {
-                try {
-                  final resolved = File(localPath).resolveSymbolicLinksSync();
-                  if (isPathWithinAllowedRoots(resolved, downloadRoots)) {
-                    await box.put(entry.key, item);
-                    mergedInBox++;
-                  }
-                } catch (_) {}
-              }
-            }
-          }
-        } else {
-          for (final MapEntry<String, dynamic> entry in entries.entries) {
-            if (!box.containsKey(entry.key)) {
-              await box.put(entry.key, entry.value);
-              mergedInBox++;
-            }
-          }
-        }
 
-        restoredCounts[name] = mergedInBox;
-      }
+          await box.flush();
+          counts[name] = mergedInBox;
+        }
+        return counts;
+      });
 
       return RestoreResult(
         isSuccess: true,
@@ -692,20 +746,29 @@ class LocalBackupService {
         restoredCounts: restoredCounts,
       );
     } catch (e) {
-      return RestoreResult(
-        isSuccess: false,
-        error: e.toString(),
-      );
+      return RestoreResult(isSuccess: false, error: e.toString());
     }
   }
 
-  void _mergePlaylistSongs(Map<String, dynamic> target, Map<String, dynamic> source) {
+  void _mergePlaylistSongs(
+    Map<String, dynamic> target,
+    Map<String, dynamic> source,
+  ) {
     final targetSongs =
-        (target['songs'] as List?)?.map((s) => Map<String, dynamic>.from(s as Map)).toList() ?? [];
+        (target['songs'] as List?)
+            ?.map((s) => Map<String, dynamic>.from(s as Map))
+            .toList() ??
+        [];
     final sourceSongs =
-        (source['songs'] as List?)?.map((s) => Map<String, dynamic>.from(s as Map)).toList() ?? [];
+        (source['songs'] as List?)
+            ?.map((s) => Map<String, dynamic>.from(s as Map))
+            .toList() ??
+        [];
 
-    final existingIds = targetSongs.map((s) => s['id']?.toString()).whereType<String>().toSet();
+    final existingIds = targetSongs
+        .map((s) => s['id']?.toString())
+        .whereType<String>()
+        .toSet();
     for (final song in sourceSongs) {
       final songId = song['id']?.toString();
       if (songId != null && !existingIds.contains(songId)) {
@@ -751,8 +814,10 @@ class LocalBackupService {
       }
 
       final downloadRoots = await DownloadPathGuard.allowedRoots();
-      final boxes =
-          validateRestoredPayload(payload, downloadRoots: downloadRoots);
+      final boxes = validateRestoredPayload(
+        payload,
+        downloadRoots: downloadRoots,
+      );
       if (boxes == null) {
         return const RestoreResult(
           isSuccess: false,
@@ -765,20 +830,18 @@ class LocalBackupService {
           ? (DateTime.tryParse(backedUpAtStr) ?? await file.lastModified())
           : await file.lastModified();
 
-      final restoredCounts = <String, int>{};
-      for (final String name in _boxes) {
-        final Map<String, dynamic>? entries = boxes[name];
-        if (entries == null || entries.isEmpty) continue;
-
-        final Box<dynamic> box = await Hive.openBox(name);
-        if (overwrite) {
-          await box.clear();
+      final restoredCounts = await _transaction(boxes.keys, () async {
+        final counts = <String, int>{};
+        for (final name in boxes.keys) {
+          final entries = boxes[name]!;
+          final box = await Hive.openBox(name);
+          if (overwrite) await box.clear();
+          await box.putAll(entries);
+          await box.flush();
+          counts[name] = entries.length;
         }
-        for (final MapEntry<String, dynamic> entry in entries.entries) {
-          await box.put(entry.key, entry.value);
-        }
-        restoredCounts[name] = entries.length;
-      }
+        return counts;
+      });
 
       return RestoreResult(
         isSuccess: true,
@@ -786,15 +849,13 @@ class LocalBackupService {
         restoredCounts: restoredCounts,
       );
     } catch (e) {
-      return RestoreResult(
-        isSuccess: false,
-        error: e.toString(),
-      );
+      return RestoreResult(isSuccess: false, error: e.toString());
     }
   }
 
   /// Deletes all backup files found across private and shared locations.
   Future<int> deleteBackupFiles() async {
+    if (UserProfileService.instance.getActiveProfile().isKidsMode) return 0;
     final candidates = await _existingBackupFiles();
     int count = 0;
     for (final file in candidates) {
@@ -810,6 +871,8 @@ class LocalBackupService {
 
   /// Removes backup files or refreshes backup after user explicitly clears data.
   Future<void> clearBackupData({List<String>? boxes}) async {
+    if (UserProfileService.instance.getActiveProfile().isKidsMode)
+      throw StateError('Adult profile required');
     try {
       if (boxes == null) {
         final candidates = await _existingBackupFiles();
@@ -837,7 +900,8 @@ class LocalBackupService {
       final candidates = await _existingBackupFiles();
       if (candidates.isEmpty) return false;
 
-      final List<(DateTime, Map<String, Map<String, dynamic>>)> validBackups = [];
+      final List<(DateTime, Map<String, Map<String, dynamic>>)> validBackups =
+          [];
       final downloadRoots = await DownloadPathGuard.allowedRoots();
 
       for (final file in candidates) {
@@ -850,7 +914,10 @@ class LocalBackupService {
           final dynamic payload = jsonDecode(await file.readAsString());
           if (payload is! Map<String, dynamic>) continue;
 
-          final boxes = validateRestoredPayload(payload, downloadRoots: downloadRoots);
+          final boxes = validateRestoredPayload(
+            payload,
+            downloadRoots: downloadRoots,
+          );
           if (boxes == null) {
             logError('Backup restore rejected: invalid schema (${file.path})');
             continue;
@@ -859,7 +926,8 @@ class LocalBackupService {
           DateTime backupTime;
           final backedUpAtStr = payload['backedUpAt']?.toString();
           if (backedUpAtStr != null) {
-            backupTime = DateTime.tryParse(backedUpAtStr) ?? await file.lastModified();
+            backupTime =
+                DateTime.tryParse(backedUpAtStr) ?? await file.lastModified();
           } else {
             backupTime = await file.lastModified();
           }
@@ -918,18 +986,51 @@ class LocalBackupService {
       final entries = <String, dynamic>{};
       for (final MapEntry<dynamic, dynamic> entry in rawEntries.entries) {
         if (entry.key is! String) return null;
+        if (name == 'user_profiles_box' &&
+            entry.key == '__active_profile_id__') {
+          if (entry.value is! String || !_validProfileId(entry.value as String))
+            return null;
+          entries[entry.key as String] = entry.value;
+          continue;
+        }
+        if (_boxFamily(name) == 'podcast_progress_box') {
+          final value = entry.value;
+          if (value is! int || value < 0 || value > 315360000000) return null;
+          entries[entry.key as String] = value;
+          continue;
+        }
         if (entry.value is! Map) return null;
+        if (name == 'user_profiles_box') {
+          final id = entry.key as String;
+          if (!_validProfileId(id) || (entry.value as Map)['id'] != id)
+            return null;
+        }
         if (_exceedsDepth(entry.value, 0)) return null;
         if (utf8.encode(jsonEncode(entry.value)).length > _maxEntryBytes) {
           return null;
         }
-        entries[entry.key as String] =
-            _sanitizeRestoredEntry(name, entry.value as Map, downloadRoots);
+        entries[entry.key as String] = _sanitizeRestoredEntry(
+          name,
+          entry.value as Map,
+          downloadRoots,
+        );
       }
       validated[name] = entries;
     }
+    final profiles = validated['user_profiles_box'];
+    final active = profiles?['__active_profile_id__'];
+    if (active is String &&
+        active != 'default' &&
+        profiles!.length > 1 &&
+        !profiles.containsKey(active))
+      return null;
     return validated;
   }
+
+  static bool _validProfileId(String id) =>
+      id == 'default' || RegExp(r'^profile_[a-zA-Z0-9_-]{1,64}$').hasMatch(id);
+
+  static String _boxFamily(String name) => name.split('_profile_').first;
 
   static bool _exceedsDepth(dynamic node, int depth) {
     if (depth > _maxNestingDepth) return true;
@@ -952,29 +1053,29 @@ class LocalBackupService {
     List<String> downloadRoots,
   ) {
     final map = Map<String, dynamic>.from(value);
-    for (final urlKey in const ['thumbnailUrl', 'artworkUrl', 'streamUrl', 'url']) {
+    for (final urlKey in const [
+      'thumbnailUrl',
+      'artworkUrl',
+      'streamUrl',
+      'url',
+    ]) {
       final rawUrl = map[urlKey];
-      if (rawUrl != null && (rawUrl is! String || !isSafePublicHttpsUrl(rawUrl))) {
+      if (rawUrl != null &&
+          (rawUrl is! String || !isSafePublicHttpsUrl(rawUrl))) {
         map.remove(urlKey);
       }
     }
     if (map['thumbnails'] is Map) {
       final thumbs = Map<String, dynamic>.from(map['thumbnails'] as Map);
-      thumbs.removeWhere(
-        (_, v) => v is! String || !isSafePublicHttpsUrl(v),
-      );
+      thumbs.removeWhere((_, v) => v is! String || !isSafePublicHttpsUrl(v));
       map['thumbnails'] = thumbs;
     }
-    if (boxName == 'playlists' && map['songs'] is List) {
+    if (_boxFamily(boxName) == 'playlists' && map['songs'] is List) {
       final rawSongs = map['songs'] as List;
       final sanitizedSongs = <Map<String, dynamic>>[];
       for (final entry in rawSongs) {
         if (entry is Map) {
-          final songMap = _sanitizeRestoredEntry(
-            'songs',
-            entry,
-            downloadRoots,
-          );
+          final songMap = _sanitizeRestoredEntry('songs', entry, downloadRoots);
           for (final pathKey in const [
             'localPath',
             'localArtworkPath',
@@ -987,12 +1088,19 @@ class LocalBackupService {
       }
       map['songs'] = sanitizedSongs;
     }
-    if (boxName == 'downloads') {
-      for (final pathKey in const ['localPath', 'localArtworkPath', 'localLyricsPath']) {
+    if (_boxFamily(boxName) == 'downloads') {
+      for (final pathKey in const [
+        'localPath',
+        'localArtworkPath',
+        'localLyricsPath',
+      ]) {
         final dynamic path = map[pathKey];
+        final profileId = boxName.contains('_profile_') ? boxName.substring(boxName.indexOf('_profile_') + 1) : 'default';
+        final roots = profileId == 'default' ? downloadRoots : downloadRoots.map((root) => '$root/$profileId').toList();
         if (path is! String ||
             path.isEmpty ||
-            !isPathWithinAllowedRoots(path, downloadRoots)) {
+            !isPathWithinAllowedRoots(path, roots) ||
+            (profileId == 'default' && RegExp(r'[/\\]profile_[a-zA-Z0-9_-]+[/\\]').hasMatch(path))) {
           map.remove(pathKey);
         }
       }
@@ -1002,20 +1110,76 @@ class LocalBackupService {
 
   /// Writes validated entries into currently-empty boxes only.
   /// Returns true if at least one box was restored.
-  Future<bool> _writeValidatedBoxes(Map<String, Map<String, dynamic>> boxes) async {
-    var restoredAny = false;
-    for (final String name in _boxes) {
-      final Map<String, dynamic>? entries = boxes[name];
-      if (entries == null || entries.isEmpty) continue;
+  Future<bool> _writeValidatedBoxes(
+    Map<String, Map<String, dynamic>> boxes,
+  ) async {
+    return _transaction(boxes.keys, () async {
+      var restoredAny = false;
+      for (final name in boxes.keys) {
+        final entries = boxes[name]!;
+        if (entries.isEmpty) continue;
 
-      final Box<dynamic> box = await Hive.openBox(name);
-      if (box.isNotEmpty) continue; // Never clobber live data.
+        final Box<dynamic> box = await Hive.openBox(name);
+        if (box.isNotEmpty) continue; // Never clobber live data.
 
-      for (final MapEntry<String, dynamic> entry in entries.entries) {
-        await box.put(entry.key, entry.value);
+        for (final MapEntry<String, dynamic> entry in entries.entries) {
+          await box.put(entry.key, entry.value);
+        }
+        await box.flush();
+        restoredAny = true;
       }
-      restoredAny = true;
+      return restoredAny;
+    });
+  }
+
+  static const _journalName = 'prism_backup_restore_journal';
+  bool _restoring = false;
+
+  /// Recover interrupted writes before any repository reads the boxes.
+  Future<void> recoverInterruptedRestore() async {
+    final journal = await Hive.openBox(_journalName);
+    final snapshot = journal.get('before');
+    if (snapshot is! Map) return;
+    for (final entry in snapshot.entries) {
+      final name = entry.key as String;
+      if (!isAllowedBoxName(name)) throw StateError('Invalid restore journal');
+      final box = await Hive.openBox(name);
+      await box.clear();
+      await box.putAll(Map<dynamic, dynamic>.from(entry.value as Map));
+      await box.flush();
     }
-    return restoredAny;
+    await journal.delete('before');
+    await journal.flush();
+  }
+
+  Future<T> _transaction<T>(
+    Iterable<String> names,
+    Future<T> Function() write,
+  ) async {
+    if (UserProfileService.instance.getActiveProfile().isKidsMode)
+      throw StateError('Restore requires an adult profile');
+    if (_restoring || UserProfileService.instance.isSwitching) throw StateError('Another restore or profile switch is in progress');
+    _restoring = true;
+    try {
+      await recoverInterruptedRestore();
+      final journal = await Hive.openBox(_journalName);
+      final snapshot = <String, Map<dynamic, dynamic>>{};
+      for (final name in names) {
+        snapshot[name] = (await Hive.openBox(name)).toMap();
+      }
+      await journal.put('before', snapshot);
+      await journal.flush();
+      try {
+        final result = await write();
+        await journal.delete('before');
+        await journal.flush();
+        return result;
+      } catch (_) {
+        await recoverInterruptedRestore();
+        rethrow;
+      }
+    } finally {
+      _restoring = false;
+    }
   }
 }
