@@ -296,12 +296,12 @@ class StreamLoaderService {
 
     // Check if already prefetching - wait for that instead of starting new fetch
     final existingPrefetch = _prefetchQueue[flightKey];
-    if (existingPrefetch != null && preferredResolverName == null) {
+    if (useCache && existingPrefetch != null && preferredResolverName == null) {
       logDebug('StreamLoader: Waiting for prefetch result for ${song.title}');
       final genBefore = _invalidationGen[videoId] ?? 0;
       try {
-        final result = await existingPrefetch;
-        if (result != null && isAllowedCached(result)) {
+        final result = await existingPrefetch.timeout(const Duration(seconds: 2));
+        if (result != null && isAllowedCached(result) && _isUsableStream(result)) {
           if ((_invalidationGen[videoId] ?? 0) != genBefore) {
             logDebug(
               'StreamLoader: Prefetch result for ${song.title} was '
@@ -322,18 +322,21 @@ class StreamLoaderService {
     }
 
     final canCoalesce =
-        preferredResolverName == null &&
+        useCache && preferredResolverName == null &&
         (explicitExcludedResolvers == null || explicitExcludedResolvers.isEmpty);
 
     if (canCoalesce) {
       final existingLoad = _inflightLoads[flightKey];
       if (existingLoad != null) {
         final genBefore = _invalidationGen[videoId] ?? 0;
-        final coalesced = await existingLoad;
-        if ((_invalidationGen[videoId] ?? 0) == genBefore &&
-            isAllowedCached(coalesced) &&
-            _isUsableStream(coalesced)) {
-          return coalesced;
+        try {
+          final coalesced = await existingLoad.timeout(const Duration(seconds: 2));
+          if ((_invalidationGen[videoId] ?? 0) == genBefore &&
+              isAllowedCached(coalesced) && _isUsableStream(coalesced)) {
+            return coalesced;
+          }
+        } catch (_) {
+          // A speculative failure should never prevent a foreground attempt.
         }
       }
     }

@@ -121,7 +121,14 @@ void main() {
       );
     });
 
-    test('quality mismatch discards mismatched pre-resolved entry', () async {
+    test('overlapping song identifiers never consume another pre-resolved source', () async {
+      resolver.preResolveSong(_song('abc_def'), preferredQuality: AudioQuality.high);
+      await Future<void>.delayed(Duration.zero);
+      expect(resolver.takePreResolved('abc'), isNull);
+      expect(resolver.takePreResolvedForQuality('abc_def', AudioQuality.high), isNotNull);
+    });
+
+    test('quality mismatch preserves the correctly keyed pre-resolved entry', () async {
       final s = _song('5');
       resolver.preResolveSong(s, preferredQuality: AudioQuality.high);
       await Future<void>.delayed(Duration.zero);
@@ -130,10 +137,10 @@ void main() {
         resolver.takePreResolvedForQuality('5', AudioQuality.low),
         isNull,
       );
-      // Already discarded so second lookup at high is also null
+      // A low-quality miss must not evict a valid high-quality entry.
       expect(
         resolver.takePreResolvedForQuality('5', AudioQuality.high),
-        isNull,
+        isNotNull,
       );
     });
 

@@ -72,8 +72,9 @@ class MediaResolverService {
       '$_profilePrefix${songId}_${quality.name}';
 
   void _removePreResolvedForSong(String songId) {
-    final prefix = '$_profilePrefix${songId}_';
-    _preResolved.removeWhere((k, _) => k == songId || k.startsWith(prefix));
+    for (final quality in AudioQuality.values) {
+      _preResolved.remove(_cacheKey(songId, quality));
+    }
   }
 
   int _genFor(String songId) => _invalidationGen[songId] ?? 0;
@@ -210,14 +211,12 @@ class MediaResolverService {
   }
 
   ResolvedMediaSource? takePreResolved(String songId) {
-    final prefix = '$_profilePrefix${songId}_';
+    final keys = AudioQuality.values.map((quality) => _cacheKey(songId, quality)).toSet();
     final matchKey = _preResolved.keys.cast<String?>().firstWhere(
-      (k) => k == '$_profilePrefix$songId' || (k != null && k.startsWith(prefix)),
-      orElse: () => null,
-    );
-    final entry = matchKey != null ? _preResolved.remove(matchKey) : null;
+      (key) => keys.contains(key), orElse: () => null);
+    final entry = matchKey == null ? null : _preResolved.remove(matchKey);
     if (entry == null) return null;
-    if (entry.isStale) {
+    if (entry.isStale || (OfflineModeService.instance.isOffline && !entry.source.isOffline)) {
       _log('MediaResolver: Discarding stale pre-resolved source for $songId');
       _streamLoader.invalidateCache(songId);
       return null;
@@ -231,10 +230,8 @@ class MediaResolverService {
   ) {
     final key = _cacheKey(songId, preferredQuality);
     final entry = _preResolved.remove(key);
-    // Discard any mismatched-quality pre-resolved entry for the same song.
-    _removePreResolvedForSong(songId);
     if (entry == null) return null;
-    if (entry.isStale) {
+    if (entry.isStale || (OfflineModeService.instance.isOffline && !entry.source.isOffline)) {
       _log('MediaResolver: Discarding stale pre-resolved source for $songId');
       _streamLoader.invalidateCache(songId);
       return null;
@@ -246,8 +243,9 @@ class MediaResolverService {
     _invalidationGen[songId] = ++_globalGen;
 
     _removePreResolvedForSong(songId);
-    final prefix = '$_profilePrefix${songId}_';
-    _inflightPreResolve.removeWhere((k, _) => k == songId || k.startsWith(prefix));
+    for (final quality in AudioQuality.values) {
+      _inflightPreResolve.remove(_cacheKey(songId, quality));
+    }
     _streamLoader.invalidateCache(songId);
     YouTubeAudioSource.invalidate(songId);
   }

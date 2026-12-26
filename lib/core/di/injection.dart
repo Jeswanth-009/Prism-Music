@@ -88,7 +88,7 @@ Future<void> initializeDependencies() async {
       streamCache: getIt<StreamCacheService>(),
       deferredResolver: (songId, title, artist, quality) async {
         final resolver = getIt<MediaResolverService>();
-        final pre = resolver.takePreResolved(songId);
+        final pre = resolver.takePreResolvedForQuality(songId, quality);
         if (pre != null) return pre;
         final placeholder = Song(
           id: songId,
