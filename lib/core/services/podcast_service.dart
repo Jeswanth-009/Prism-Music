@@ -1,3 +1,4 @@
+import 'user_profile_service.dart';
 import 'dart:convert';
 import 'dart:io' show HttpDate;
 import 'package:dio/dio.dart';
@@ -13,14 +14,15 @@ import '../utils/link_validation.dart';
 class PodcastService {
   static final PodcastService instance = PodcastService._();
   PodcastService._({Dio? dio})
-      : _dio = dio ??
-            Dio(
-              BaseOptions(
-                connectTimeout: const Duration(seconds: 10),
-                sendTimeout: const Duration(seconds: 10),
-                receiveTimeout: const Duration(seconds: 15),
-              ),
-            );
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 10),
+              sendTimeout: const Duration(seconds: 10),
+              receiveTimeout: const Duration(seconds: 15),
+            ),
+          );
   factory PodcastService({Dio? dio}) =>
       dio != null ? PodcastService._(dio: dio) : instance;
 
@@ -31,22 +33,23 @@ class PodcastService {
   static const String _subscriptionsBoxName = 'podcast_subscriptions_box';
   static const String _progressBoxName = 'podcast_progress_box';
 
-  Box? _subsBox;
-  Box? _progressBox;
-  bool _initialized = false;
+  String _scope(String name) {
+    final id = UserProfileService.instance.getActiveProfile().id;
+    return id == 'default' ? name : '${name}_$id';
+  }
+
+  Box? get _subsBox => Hive.isBoxOpen(_scope(_subscriptionsBoxName))
+      ? Hive.box(_scope(_subscriptionsBoxName))
+      : null;
+  Box? get _progressBox => Hive.isBoxOpen(_scope(_progressBoxName))
+      ? Hive.box(_scope(_progressBoxName))
+      : null;
 
   Future<void> initialize() async {
-    if (_initialized && (_subsBox?.isOpen ?? false) && (_progressBox?.isOpen ?? false)) {
-      return;
-    }
-    try {
-      _subsBox = await Hive.openBox(_subscriptionsBoxName);
-      _progressBox = await Hive.openBox(_progressBoxName);
-      _initialized = true;
-    } catch (e) {
-      debugPrint('PodcastService: Initialization warning: $e');
-      _initialized = false;
-    }
+    final subscriptions = _scope(_subscriptionsBoxName);
+    final progress = _scope(_progressBoxName);
+    await Hive.openBox(subscriptions);
+    await Hive.openBox(progress);
   }
 
   /// Search podcasts globally via iTunes Search API (no API key required)
@@ -55,26 +58,39 @@ class PodcastService {
     if (clean.isEmpty) return [];
 
     try {
-      final url = 'https://itunes.apple.com/search?media=podcast&term=${Uri.encodeComponent(clean)}&limit=$limit';
+      final url =
+          'https://itunes.apple.com/search?media=podcast&term=${Uri.encodeComponent(clean)}&limit=$limit';
       final response = await _dio.get<dynamic>(url);
 
       if (response.statusCode == 200) {
-        final data = response.data is String ? jsonDecode(response.data as String) : response.data;
+        final data = response.data is String
+            ? jsonDecode(response.data as String)
+            : response.data;
         if (data is Map && data.containsKey('results')) {
           final results = data['results'] as List<dynamic>;
-          return results.map((item) {
-            final m = item as Map<dynamic, dynamic>;
-            final genresList = (m['genres'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
-            return Podcast(
-              id: m['collectionId']?.toString() ?? '',
-              title: m['collectionName']?.toString() ?? 'Podcast',
-              author: m['artistName']?.toString() ?? 'Unknown Author',
-              feedUrl: m['feedUrl']?.toString() ?? '',
-              artworkUrl: m['artworkUrl600']?.toString() ?? m['artworkUrl100']?.toString() ?? '',
-              genres: genresList,
-              episodeCount: (m['trackCount'] as num?)?.toInt() ?? 0,
-            );
-          }).where((p) => p.feedUrl.isNotEmpty).toList();
+          return results
+              .map((item) {
+                final m = item as Map<dynamic, dynamic>;
+                final genresList =
+                    (m['genres'] as List<dynamic>?)
+                        ?.map((e) => e.toString())
+                        .toList() ??
+                    [];
+                return Podcast(
+                  id: m['collectionId']?.toString() ?? '',
+                  title: m['collectionName']?.toString() ?? 'Podcast',
+                  author: m['artistName']?.toString() ?? 'Unknown Author',
+                  feedUrl: m['feedUrl']?.toString() ?? '',
+                  artworkUrl:
+                      m['artworkUrl600']?.toString() ??
+                      m['artworkUrl100']?.toString() ??
+                      '',
+                  genres: genresList,
+                  episodeCount: (m['trackCount'] as num?)?.toInt() ?? 0,
+                );
+              })
+              .where((p) => p.feedUrl.isNotEmpty)
+              .toList();
         }
       }
     } catch (e) {
@@ -85,7 +101,9 @@ class PodcastService {
   }
 
   /// Fetch popular podcasts by category
-  Future<List<Podcast>> getFeaturedPodcasts({String query = 'technology'}) async {
+  Future<List<Podcast>> getFeaturedPodcasts({
+    String query = 'technology',
+  }) async {
     return searchPodcasts(query, limit: 12);
   }
 
@@ -121,7 +139,9 @@ class PodcastService {
         final bytes = <int>[];
         await for (final chunk in response.data!.stream) {
           if (bytes.length + chunk.length > _maxRssBytes) {
-            debugPrint('PodcastService: RSS feed exceeded ${_maxRssBytes}B cap for ${podcast.title}');
+            debugPrint(
+              'PodcastService: RSS feed exceeded ${_maxRssBytes}B cap for ${podcast.title}',
+            );
             return [];
           }
           bytes.addAll(chunk);
@@ -130,7 +150,9 @@ class PodcastService {
         return parseRssFeed(xmlText, podcast);
       }
     } catch (e) {
-      debugPrint('PodcastService: fetchEpisodes error for ${podcast.title}: $e');
+      debugPrint(
+        'PodcastService: fetchEpisodes error for ${podcast.title}: $e',
+      );
     }
 
     return [];
@@ -153,9 +175,12 @@ class PodcastService {
 
       for (final item in items) {
         if (episodes.length >= _maxEpisodes) break;
-        final title = item.findElements('title').firstOrNull?.innerText.trim() ?? '';
-        final desc = item.findElements('description').firstOrNull?.innerText.trim() ??
-            item.findElements('itunes:summary').firstOrNull?.innerText.trim() ?? '';
+        final title =
+            item.findElements('title').firstOrNull?.innerText.trim() ?? '';
+        final desc =
+            item.findElements('description').firstOrNull?.innerText.trim() ??
+            item.findElements('itunes:summary').firstOrNull?.innerText.trim() ??
+            '';
         final enclosure = item.findElements('enclosure').firstOrNull;
         final audioUrl = enclosure?.getAttribute('url')?.trim() ?? '';
 
@@ -163,7 +188,11 @@ class PodcastService {
 
         // Parse pubDate (ISO-8601 or RFC 822 / RFC 1123 RSS date)
         DateTime? pubDate;
-        final pubDateStr = item.findElements('pubDate').firstOrNull?.innerText.trim();
+        final pubDateStr = item
+            .findElements('pubDate')
+            .firstOrNull
+            ?.innerText
+            .trim();
         if (pubDateStr != null && pubDateStr.isNotEmpty) {
           pubDate = DateTime.tryParse(pubDateStr);
           if (pubDate == null) {
@@ -175,18 +204,28 @@ class PodcastService {
 
         // Parse duration
         Duration duration = Duration.zero;
-        final durationStr = item.findElements('itunes:duration').firstOrNull?.innerText.trim();
+        final durationStr = item
+            .findElements('itunes:duration')
+            .firstOrNull
+            ?.innerText
+            .trim();
         if (durationStr != null) {
           duration = _parseDuration(durationStr);
         }
 
         // Artwork (validate scheme/host)
-        final itunesImage = item.findElements('itunes:image').firstOrNull?.getAttribute('href')?.trim();
-        final artworkUrl = (itunesImage != null && isSafePublicHttpsUrl(itunesImage))
+        final itunesImage = item
+            .findElements('itunes:image')
+            .firstOrNull
+            ?.getAttribute('href')
+            ?.trim();
+        final artworkUrl =
+            (itunesImage != null && isSafePublicHttpsUrl(itunesImage))
             ? itunesImage
             : podcast.artworkUrl;
 
-        final episodeId = item.findElements('guid').firstOrNull?.innerText.trim() ??
+        final episodeId =
+            item.findElements('guid').firstOrNull?.innerText.trim() ??
             '${podcast.id}_${title.hashCode}';
 
         final progress = getEpisodeProgress(episodeId);
@@ -203,7 +242,9 @@ class PodcastService {
             duration: duration,
             artworkUrl: artworkUrl,
             playbackPosition: progress,
-            isCompleted: duration > Duration.zero && progress >= duration - const Duration(seconds: 15),
+            isCompleted:
+                duration > Duration.zero &&
+                progress >= duration - const Duration(seconds: 15),
           ),
         );
       }
@@ -236,14 +277,14 @@ class PodcastService {
 
   /// Subscribe to a podcast
   Future<void> subscribe(Podcast podcast) async {
-    await initialize();
-    await _subsBox?.put(podcast.id, podcast.toMap());
+    final box = await Hive.openBox(_scope(_subscriptionsBoxName));
+    await box.put(podcast.id, podcast.toMap());
   }
 
   /// Unsubscribe from a podcast
   Future<void> unsubscribe(String podcastId) async {
-    await initialize();
-    await _subsBox?.delete(podcastId);
+    final box = await Hive.openBox(_scope(_subscriptionsBoxName));
+    await box.delete(podcastId);
   }
 
   /// Get all subscribed podcasts
@@ -261,8 +302,8 @@ class PodcastService {
 
   /// Save playback progress for an episode
   Future<void> saveEpisodeProgress(String episodeId, Duration position) async {
-    await initialize();
-    await _progressBox?.put(episodeId, position.inMilliseconds);
+    final box = await Hive.openBox(_scope(_progressBoxName));
+    await box.put(episodeId, position.inMilliseconds);
   }
 
   /// Retrieve playback progress for an episode

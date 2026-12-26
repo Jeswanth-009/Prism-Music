@@ -1,3 +1,4 @@
+import '../../../core/services/user_profile_service.dart';
 import 'dart:async';
 
 import 'package:fpdart/fpdart.dart' show Either, Left, Right;
@@ -22,6 +23,7 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
   static const int _libraryHistoryLimit = 500;
   ImportCancellationToken? _activeImportToken;
   int _loadGeneration = 0;
+  String _loadedProfile = UserProfileService.instance.getActiveProfile().id;
 
   LibraryBloc({
     required LibraryRepository libraryRepository,
@@ -80,6 +82,11 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
     Emitter<LibraryState> emit,
   ) async {
     final gen = ++_loadGeneration;
+    final profile = UserProfileService.instance.getActiveProfile().id;
+    if (profile != _loadedProfile) {
+      _loadedProfile = profile;
+      emit(const LibraryState());
+    }
     emit(state.copyWith(
       status: LibraryStatus.loading,
       clearErrorMessage: true,
@@ -97,7 +104,7 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
         _libraryRepository.getHistoryEntries(limit: _libraryHistoryLimit),
       ]);
 
-      if (emit.isDone || gen != _loadGeneration) return;
+      if (emit.isDone || gen != _loadGeneration || profile != UserProfileService.instance.getActiveProfile().id) return;
 
       final likedResult = results[0] as Either<Failure, List<Song>>;
       final playlistsResult = results[1] as Either<Failure, List<Playlist>>;
@@ -206,7 +213,7 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
         ));
       }
     } catch (e) {
-      if (emit.isDone || gen != _loadGeneration) return;
+      if (emit.isDone || gen != _loadGeneration || profile != UserProfileService.instance.getActiveProfile().id) return;
       emit(state.copyWith(
         status: LibraryStatus.error,
         errorMessage: e.toString(),

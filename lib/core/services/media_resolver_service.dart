@@ -1,3 +1,5 @@
+import 'user_profile_service.dart';
+import 'kids_mode_service.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
@@ -65,11 +67,12 @@ class MediaResolverService {
     logDebug(message);
   }
 
+  String get _profilePrefix => '${UserProfileService.instance.getActiveProfile().id}|';
   String _cacheKey(String songId, AudioQuality quality) =>
-      '${songId}_${quality.name}';
+      '$_profilePrefix${songId}_${quality.name}';
 
   void _removePreResolvedForSong(String songId) {
-    final prefix = '${songId}_';
+    final prefix = '$_profilePrefix${songId}_';
     _preResolved.removeWhere((k, _) => k == songId || k.startsWith(prefix));
   }
 
@@ -93,7 +96,8 @@ class MediaResolverService {
     }
 
     // Prefer local file when available for offline-safe playback.
-    if (_downloadService.isDownloaded(songId) && preferredResolverName == null) {
+    if (_downloadService.isDownloaded(songId) && preferredResolverName == null &&
+        (!KidsModeService.instance.blockExplicitTracks || _downloadService.isDownloadedChildSafe(songId))) {
       final localPath = _downloadService.getLocalPath(songId);
       if (localPath != null && await File(localPath).exists()) {
         _log('MediaResolver: Offline HIT for ${song.title}');
@@ -173,6 +177,7 @@ class MediaResolverService {
       return;
     }
 
+    final profileId = UserProfileService.instance.getActiveProfile().id;
     final gen = _invalidationGen[songId] ?? 0;
     final future = resolveForPlayback(song, preferredQuality: preferredQuality);
     _inflightPreResolve[key] = future;
@@ -180,7 +185,7 @@ class MediaResolverService {
     unawaited(
       future
           .then((resolved) {
-            if ((_invalidationGen[songId] ?? 0) != gen) {
+            if (profileId != UserProfileService.instance.getActiveProfile().id || (_invalidationGen[songId] ?? 0) != gen) {
               _log(
                 'MediaResolver: Discarding pre-resolve result for $songId (invalidated while in flight)',
               );
@@ -205,9 +210,9 @@ class MediaResolverService {
   }
 
   ResolvedMediaSource? takePreResolved(String songId) {
-    final prefix = '${songId}_';
+    final prefix = '$_profilePrefix${songId}_';
     final matchKey = _preResolved.keys.cast<String?>().firstWhere(
-      (k) => k == songId || (k != null && k.startsWith(prefix)),
+      (k) => k == '$_profilePrefix$songId' || (k != null && k.startsWith(prefix)),
       orElse: () => null,
     );
     final entry = matchKey != null ? _preResolved.remove(matchKey) : null;
@@ -241,7 +246,7 @@ class MediaResolverService {
     _invalidationGen[songId] = ++_globalGen;
 
     _removePreResolvedForSong(songId);
-    final prefix = '${songId}_';
+    final prefix = '$_profilePrefix${songId}_';
     _inflightPreResolve.removeWhere((k, _) => k == songId || k.startsWith(prefix));
     _streamLoader.invalidateCache(songId);
     YouTubeAudioSource.invalidate(songId);

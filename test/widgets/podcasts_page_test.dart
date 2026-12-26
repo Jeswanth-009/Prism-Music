@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:prism_music/core/services/podcast_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_music/domain/entities/podcast.dart';
 import 'package:prism_music/presentation/pages/podcast_detail_page.dart';
@@ -7,6 +9,11 @@ import 'package:prism_music/presentation/pages/podcasts_page.dart';
 import '../helpers/fakes.dart';
 
 void main() {
+  setUp(() async {
+    initTestHive('podcast_pages');
+    await PodcastService.instance.initialize();
+  });
+  tearDown(() async { await Hive.close(); });
   group('PodcastsPage & PodcastDetailPage', () {
     testWidgets('renders search field, categories, and layout properly', (tester) async {
       await tester.pumpWidget(

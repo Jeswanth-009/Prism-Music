@@ -1,3 +1,4 @@
+import 'user_profile_service.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../domain/entities/song.dart';
 import '../../domain/repositories/music_repository.dart';
@@ -73,6 +74,22 @@ class RecommendationService {
 
   Box? _settingsBox;
   Box? _profileBox;
+  String? _tasteProfileId;
+  Future<void> _ensureProfile() async {
+    final id = UserProfileService.instance.getActiveProfile().id;
+    if (_tasteProfileId == id && (_profileBox?.isOpen ?? false)) return;
+    final name = id == 'default' ? _profileBoxName : '${_profileBoxName}_$id';
+    final box = await Hive.openBox(name);
+    if (id != UserProfileService.instance.getActiveProfile().id) return;
+    _profileBox = box;
+    _tasteProfileId = id;
+    _artistPlayCounts = {};
+    _genrePlayCounts = {};
+    _languagePlayCounts = {};
+    _recentlyPlayedKeys = {};
+    _profileCacheTime = null;
+    _loadCachedProfile();
+  }
 
   // User taste profile - built freshly from listening history and favorites
   Map<String, int> _artistPlayCounts = {};
@@ -92,13 +109,7 @@ class RecommendationService {
         _settingsBox = await Hive.openBox(_settingsBoxName);
       }
 
-      if (Hive.isBoxOpen(_profileBoxName)) {
-        _profileBox = Hive.box(_profileBoxName);
-      } else {
-        _profileBox = await Hive.openBox(_profileBoxName);
-      }
-
-      _loadCachedProfile();
+      await _ensureProfile();
       logDebug('RecommendationService: Initialized successfully');
     } catch (e) {
       logError('Recommendation service initialization error', e, StackTrace.current);
@@ -131,10 +142,13 @@ class RecommendationService {
 
   Future<void> _saveTasteProfile() async {
     try {
-      await _profileBox?.put('artist_counts', _artistPlayCounts);
-      await _profileBox?.put('genre_counts', _genrePlayCounts);
-      await _profileBox?.put('language_counts', _languagePlayCounts);
-      await _profileBox?.put('last_updated', DateTime.now().toIso8601String());
+      final box = _profileBox;
+      await box?.putAll({
+        'artist_counts': Map<String, int>.of(_artistPlayCounts),
+        'genre_counts': Map<String, int>.of(_genrePlayCounts),
+        'language_counts': Map<String, int>.of(_languagePlayCounts),
+        'last_updated': DateTime.now().toIso8601String(),
+      });
     } catch (e) {
       logError('Error saving taste profile', e, StackTrace.current);
     }
@@ -164,6 +178,8 @@ class RecommendationService {
   /// Record a song play - updates profile and recently played tracks
   Future<void> recordPlay(Song song) async {
     try {
+      await _ensureProfile();
+      if (_tasteProfileId != UserProfileService.instance.getActiveProfile().id) return;
       final artistKey = song.artist.toLowerCase().trim();
       if (artistKey.isNotEmpty && !_isLikelyNonMusicArtistName(artistKey)) {
         _artistPlayCounts[artistKey] = (_artistPlayCounts[artistKey] ?? 0) + 1;
@@ -198,6 +214,7 @@ class RecommendationService {
     Song? currentSong,
     int limit = 10,
   }) async {
+    await _ensureProfile();
     await _refreshListeningProfile();
 
     if (mode == RecommendationMode.similar) {
@@ -264,6 +281,7 @@ class RecommendationService {
     }
 
     try {
+      final profileId = UserProfileService.instance.getActiveProfile().id;
       final historyResult = await _libraryRepository.getListeningHistory(limit: 100);
       final favoritesResult = await _libraryRepository.getLikedSongs();
 
@@ -319,6 +337,7 @@ class RecommendationService {
         },
       );
 
+      if (profileId != UserProfileService.instance.getActiveProfile().id) return;
       _artistPlayCounts = newArtistCounts;
       _genrePlayCounts = newGenreCounts;
       _languagePlayCounts = newLanguageCounts;

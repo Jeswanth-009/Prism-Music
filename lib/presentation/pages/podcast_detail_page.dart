@@ -38,10 +38,14 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
       _error = null;
     });
     try {
+      await PodcastService.instance.initialize();
       final eps = await PodcastService.instance.fetchEpisodes(widget.podcast);
       if (mounted) {
         setState(() {
           _episodes = eps;
+          _isSubscribed = PodcastService.instance.isSubscribed(
+            widget.podcast.id,
+          );
           _isLoading = false;
         });
       }
@@ -72,8 +76,8 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
     final song = PodcastService.instance.episodeToSong(episode);
     final resumePosition =
         !episode.isCompleted && episode.playbackPosition > Duration.zero
-            ? episode.playbackPosition
-            : null;
+        ? episode.playbackPosition
+        : null;
     context.read<PlayerBloc>().add(
       PlaySongEvent(
         song: song,
@@ -100,10 +104,7 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
 
     return Scaffold(
       bottomNavigationBar: const PrismPersistentMiniPlayer(),
-      appBar: AppBar(
-        title: Text(widget.podcast.title),
-        elevation: 0,
-      ),
+      appBar: AppBar(title: Text(widget.podcast.title), elevation: 0),
       body: Stack(
         children: [
           CustomScrollView(
@@ -136,8 +137,8 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                                   height: 104,
                                   fit: BoxFit.cover,
                                   placeholder: (_, __) => Container(
-                                    color: theme
-                                        .colorScheme.surfaceContainerHigh,
+                                    color:
+                                        theme.colorScheme.surfaceContainerHigh,
                                   ),
                                   errorWidget: (_, __, ___) => Container(
                                     color:
@@ -152,8 +153,7 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                               : Container(
                                   width: 104,
                                   height: 104,
-                                  color:
-                                      theme.colorScheme.surfaceContainerHigh,
+                                  color: theme.colorScheme.surfaceContainerHigh,
                                   child: Icon(
                                     Icons.podcasts_rounded,
                                     size: PrismIconSize.xl,
@@ -191,7 +191,8 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                                   size: PrismIconSize.sm,
                                 ),
                                 label: Text(
-                                    _isSubscribed ? 'Subscribed' : 'Subscribe'),
+                                  _isSubscribed ? 'Subscribed' : 'Subscribe',
+                                ),
                                 style: FilledButton.styleFrom(
                                   backgroundColor: _isSubscribed
                                       ? theme.colorScheme.surfaceContainerHigh
@@ -237,9 +238,9 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                     children: [
                       Text(
                         'Episodes',
-                        style: PrismText.overline(context)?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
+                        style: PrismText.overline(
+                          context,
+                        )?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                       ),
                       const Spacer(),
                       if (_episodes.isNotEmpty)
@@ -256,9 +257,7 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
               if (_isLoading)
                 const SliverFillRemaining(
                   hasScrollBody: false,
-                  child: Center(
-                    child: CircularProgressIndicator(),
-                  ),
+                  child: Center(child: CircularProgressIndicator()),
                 )
               else if (_error != null)
                 SliverFillRemaining(
@@ -279,12 +278,16 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                         Icon(
                           Icons.podcasts_rounded,
                           size: PrismIconSize.xxl,
-                          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                          color: theme.colorScheme.onSurfaceVariant.withValues(
+                            alpha: 0.4,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         Text(
                           'No episodes available in this feed',
-                          style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                          style: TextStyle(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -302,7 +305,9 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
 
                       return Container(
                         decoration: BoxDecoration(
-                          color: isDark ? PrismColors.onScrim.withValues(alpha: 0.04) : PrismColors.scrim.withValues(alpha: 0.03),
+                          color: isDark
+                              ? PrismColors.onScrim.withValues(alpha: 0.04)
+                              : PrismColors.scrim.withValues(alpha: 0.03),
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: ListTile(
@@ -310,12 +315,18 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                             borderRadius: BorderRadius.circular(14),
                           ),
                           onTap: () => _playEpisode(ep),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
                           title: Text(
                             ep.title,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
                           ),
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -324,23 +335,41 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                               Row(
                                 children: [
                                   if (durationText.isNotEmpty) ...[
-                                    Icon(Icons.schedule_rounded, size: 12, color: theme.colorScheme.onSurfaceVariant),
+                                    Icon(
+                                      Icons.schedule_rounded,
+                                      size: 12,
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
                                     const SizedBox(width: 4),
-                                    Text(durationText, style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
+                                    Text(
+                                      durationText,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
                                     const SizedBox(width: 12),
                                   ],
                                   if (ep.playbackPosition > Duration.zero) ...[
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 1,
+                                      ),
                                       decoration: BoxDecoration(
-                                        color: theme.colorScheme.primary.withValues(alpha: 0.16),
-                                        borderRadius: BorderRadius.circular(PrismRadius.xs - 2),
+                                        color: theme.colorScheme.primary
+                                            .withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(
+                                          PrismRadius.xs - 2,
+                                        ),
                                       ),
                                       child: Text(
                                         'In Progress',
-                                        style: theme.textTheme.labelSmall?.copyWith(
-                                          color: theme.colorScheme.primary,
-                                        ),
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: theme.colorScheme.primary,
+                                            ),
                                       ),
                                     ),
                                   ],
@@ -350,15 +379,19 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                                   ep.duration > Duration.zero) ...[
                                 const SizedBox(height: PrismSpacing.xs + 2),
                                 ClipRRect(
-                                  borderRadius: BorderRadius.circular(PrismRadius.pill),
+                                  borderRadius: BorderRadius.circular(
+                                    PrismRadius.pill,
+                                  ),
                                   child: LinearProgressIndicator(
                                     minHeight: 2,
-                                    value: (ep.playbackPosition.inMilliseconds /
-                                            ep.duration.inMilliseconds)
-                                        .clamp(0.0, 1.0),
+                                    value:
+                                        (ep.playbackPosition.inMilliseconds /
+                                                ep.duration.inMilliseconds)
+                                            .clamp(0.0, 1.0),
                                     color: theme.colorScheme.primary,
-                                    backgroundColor:
-                                        theme.colorScheme.surfaceContainerHighest,
+                                    backgroundColor: theme
+                                        .colorScheme
+                                        .surfaceContainerHighest,
                                   ),
                                 ),
                               ],

@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'user_profile_service.dart';
+import '../utils/link_validation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../domain/entities/entities.dart';
 import 'settings_service.dart';
@@ -28,15 +30,15 @@ class QueuePersistenceService {
   static QueuePersistenceService? _instance;
 
   Box? _box;
-  Future<Box>? _openingBox;
+
   final SettingsService? _settingsService;
 
   QueuePersistenceService._() : _settingsService = null;
 
   @visibleForTesting
   QueuePersistenceService.forTest({Box? box, SettingsService? settingsService})
-      : _box = box,
-        _settingsService = settingsService;
+    : _box = box,
+      _settingsService = settingsService;
 
   static QueuePersistenceService get instance =>
       _instance ??= QueuePersistenceService._();
@@ -48,12 +50,8 @@ class QueuePersistenceService {
 
   Future<Box> _getBox() {
     if (_box != null && _box!.isOpen) return Future.value(_box!);
-    return _openingBox ??= Hive.openBox(_boxName).then((box) {
-      _box = box;
-      return box;
-    }).whenComplete(() {
-      _openingBox = null;
-    });
+    final id = UserProfileService.instance.getActiveProfile().id;
+    return Hive.openBox(id == 'default' ? _boxName : '${_boxName}_$id');
   }
 
   /// Persists current playback session if privacy settings permit.
@@ -151,28 +149,32 @@ class QueuePersistenceService {
   }
 
   static Map<String, dynamic> _songToMap(Song song) => {
-        'id': song.id,
-        'title': song.title,
-        'artist': song.artist,
-        'artists': song.artists,
-        'album': song.album,
-        'albumId': song.albumId,
-        'durationMs': song.duration.inMilliseconds,
-        'thumbnailLow': song.thumbnails.low,
-        'thumbnailMed': song.thumbnails.medium,
-        'thumbnailHigh': song.thumbnails.high,
-        'thumbnailMax': song.thumbnails.max,
-        'source': song.source.index,
-        'sourceName': song.source.name,
-        'jioSaavnId': song.jioSaavnId,
-        'youtubeId': song.youtubeId,
-        'spotifyId': song.spotifyId,
-        'isExplicit': song.isExplicit,
-        'year': song.year,
-        'genre': song.genre,
-        'playCount': song.playCount,
-        'matchConfidence': song.matchConfidence,
-      };
+    'id': song.id,
+    'title': song.title,
+    'artist': song.artist,
+    'artists': song.artists,
+    'album': song.album,
+    'albumId': song.albumId,
+    'durationMs': song.duration.inMilliseconds,
+    'thumbnailLow': song.thumbnails.low,
+    'thumbnailMed': song.thumbnails.medium,
+    'thumbnailHigh': song.thumbnails.high,
+    'thumbnailMax': song.thumbnails.max,
+    'source': song.source.index,
+    'sourceName': song.source.name,
+    'jioSaavnId': song.jioSaavnId,
+    'youtubeId': song.youtubeId,
+    'spotifyId': song.spotifyId,
+    'isExplicit': song.isExplicit,
+    'streamProvenance': song.streamProvenance,
+    if (song.streamProvenance == 'podcast_feed' &&
+        isSafePublicHttpsUrl(song.streamUrl ?? ''))
+      'streamUrl': song.streamUrl,
+    'year': song.year,
+    'genre': song.genre,
+    'playCount': song.playCount,
+    'matchConfidence': song.matchConfidence,
+  };
 
   static Song _mapToSong(Map data) {
     MusicSource source = MusicSource.unknown;
@@ -182,7 +184,8 @@ class QueuePersistenceService {
         orElse: () => MusicSource.unknown,
       );
     } else if (data['source'] is int) {
-      source = MusicSource.values.elementAtOrNull(data['source'] as int) ??
+      source =
+          MusicSource.values.elementAtOrNull(data['source'] as int) ??
           MusicSource.unknown;
     }
 
@@ -205,6 +208,13 @@ class QueuePersistenceService {
       youtubeId: data['youtubeId'] as String?,
       spotifyId: data['spotifyId'] as String?,
       isExplicit: data['isExplicit'] as bool? ?? false,
+      streamProvenance: data['streamProvenance'] as String?,
+      streamUrl:
+          data['streamProvenance'] == 'podcast_feed' &&
+              data['streamUrl'] is String &&
+              isSafePublicHttpsUrl(data['streamUrl'] as String)
+          ? data['streamUrl'] as String
+          : null,
       year: data['year'] as int?,
       genre: data['genre'] as String?,
       playCount: data['playCount'] as int?,
