@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.26] - 2026-12-26
+
+### Fixed
+
+- Namespace episode progress and improve resume handling
+- Reject incomplete transfers and invalid resumed ranges
+- Recover stalled next tracks and synchronize native queue transitions
+- Make speculative stream reuse quality-aware and bounded
+
 ## [1.1.25] - 2026-12-26
 
 ### Fixed
@@ -2251,3 +2260,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.23]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.23
 [1.1.24]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.24
 [1.1.25]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.25
+[1.1.26]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.26
