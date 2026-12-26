@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:convert';
+import 'package:dio/dio.dart';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +14,22 @@ import '../helpers/fakes.dart';
 class _FakeStreamLoaderService implements StreamLoaderService {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PartialAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream,
+      Future<void>? cancelFuture) async {
+    final data = Uint8List(20 * 1024)..setAll(0, [0x49, 0x44, 0x33]);
+    return ResponseBody.fromBytes(data, 206, headers: {
+      'content-type': ['audio/mpeg'],
+      'content-range': ['bytes 1-20480/20481'],
+      'etag': ['"etag"'],
+      'content-length': ['20480'],
+    });
+  }
+  @override
+  void close({bool force = false}) {}
 }
 
 void main() {
@@ -39,6 +57,23 @@ void main() {
   });
 
   group('Download Integrity & Multi-Key Matching', () {
+    test('rejects a mismatched 206 instead of treating it as a complete download', () async {
+      final service = DownloadService(_FakeStreamLoaderService(),
+        dio: Dio()..httpClientAdapter = _PartialAdapter());
+      await service.initialize();
+      final track = song('partial', 'Partial');
+      const stream = StreamInfo(url: 'https://example.org/audio', codec: 'mp3',
+        bitrate: 128, container: 'mp3', quality: AudioQuality.medium);
+      final target = File('${tempDir.path}/${downloadFileName(track.playableId, track.title, extension: 'mp3')}');
+      final partial = File('${target.path}.tmp');
+      await partial.writeAsBytes([0x49, 0x44, 0x33, 0]);
+      await File('${partial.path}.meta').writeAsString(jsonEncode({'url': stream.url, 'etag': '"etag"'}));
+      expect(await service.downloadSong(track, resolvedStream: stream), isFalse);
+      expect(await target.exists(), isFalse);
+      expect(await partial.exists(), isFalse);
+      expect(service.isDownloaded(track.playableId), isFalse);
+    });
+
     test('verifyDownloadIntegrity validates matching SHA-256 and detects corrupted files', () async {
       // Create a valid audio file with ID3 magic bytes and padding to exceed min size (16KB)
       final dummyAudio = Uint8List(20 * 1024);

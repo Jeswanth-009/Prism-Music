@@ -715,7 +715,7 @@ class DownloadService {
             }
           } catch (_) {}
         }
-        if (metaValid) {
+        if (metaValid && savedEtag != null && !savedEtag.startsWith('W/')) {
           existingBytes = await tempFile.length();
         } else {
           // URL changed or missing validator metadata: restart cleanly to avoid
@@ -780,29 +780,30 @@ class DownloadService {
         throw Exception('Failed to obtain audio download response');
       }
 
+      final responseEtag = response.headers.value('etag')?.trim();
       final contentRange = response.headers.value('content-range');
-      var rangeOffsetMatches = false;
-      if (response.statusCode == 206 &&
-          existingBytes > 0 &&
-          contentRange != null) {
-        final match = RegExp(
-          r'^bytes\s+(\d+)-(\d+|\*)/(\d+|\*)$',
-          caseSensitive: false,
-        ).firstMatch(contentRange.trim());
-        if (match != null) {
-          final startByte = int.tryParse(match.group(1)!);
-          rangeOffsetMatches = startByte == existingBytes;
+      int? representationLength;
+      if (response.statusCode == 206) {
+        final match = RegExp(r'^bytes (\d+)-(\d+)/(\d+)$', caseSensitive: false)
+            .firstMatch(contentRange?.trim() ?? '');
+        final start = int.tryParse(match?.group(1) ?? '');
+        final end = int.tryParse(match?.group(2) ?? '');
+        final total = int.tryParse(match?.group(3) ?? '');
+        final valid = existingBytes > 0 && start == existingBytes &&
+            end != null && total != null && end == total - 1 &&
+            end >= existingBytes && savedEtag != null && savedEtag == responseEtag;
+        if (!valid) {
+          await response.data?.stream.listen((_) {}).cancel();
+          if (await tempFile.exists()) await tempFile.delete();
+          if (await tempMetaFile.exists()) await tempMetaFile.delete();
+          throw StateError('Invalid partial response; retry will restart download');
         }
-      }
-      final isPartial = response.statusCode == 206 && rangeOffsetMatches;
-      final fileMode = (isPartial && existingBytes > 0)
-          ? FileMode.append
-          : FileMode.write;
-      if (!isPartial) {
+        representationLength = total;
+      } else {
         existingBytes = 0;
       }
+      final fileMode = existingBytes > 0 ? FileMode.append : FileMode.write;
 
-      final responseEtag = response.headers.value('etag')?.trim();
       try {
         await tempMetaFile.writeAsString(
           jsonEncode({
@@ -824,15 +825,14 @@ class DownloadService {
       final streamLength = rawContentLength != null
           ? int.tryParse(rawContentLength) ?? -1
           : -1;
-      final totalExpectedBytes = streamLength > 0
-          ? (existingBytes + streamLength)
-          : -1;
+      final totalExpectedBytes = representationLength ??
+          (streamLength > 0 ? existingBytes + streamLength : -1);
 
       final sink = tempFile.openWrite(mode: fileMode);
       int totalReceived = existingBytes;
 
       try {
-        await for (final chunk in responseBody.stream) {
+        await for (final chunk in responseBody.stream.timeout(const Duration(seconds: 20))) {
           sink.add(chunk);
           totalReceived += chunk.length;
           if (totalExpectedBytes > 0) {
@@ -848,6 +848,10 @@ class DownloadService {
       } finally {
         await sink.flush();
         await sink.close();
+      }
+
+      if (totalExpectedBytes > 0 && totalReceived != totalExpectedBytes) {
+        throw StateError('Incomplete download: $totalReceived of $totalExpectedBytes bytes');
       }
 
       final contentType =
@@ -975,7 +979,7 @@ class DownloadService {
         'checksum': calculatedChecksum,
         'quality': resolvedStream != null
             ? resolvedStream.quality.name
-            : (quality?.name ?? 'unknown'),
+            : 'unknown',
         'requestedQuality':
             (quality ??
                     AudioQuality.fromString(
