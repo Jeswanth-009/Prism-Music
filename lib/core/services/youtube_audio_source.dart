@@ -161,17 +161,24 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
 
     int resolvedSourceLength = totalBytes;
     final contentRange = response.headers['content-range'];
-    if (response.statusCode == 206 && contentRange != null) {
-      final rangeMatch = RegExp(r'bytes\s+(\d+)-(\d+)/').firstMatch(contentRange);
-      if (rangeMatch != null) {
-        final rangeStart = int.tryParse(rangeMatch.group(1)!);
-        if (rangeStart != null && rangeStart != start) {
-          closeClient();
-          throw Exception(
-            'Upstream Content-Range start $rangeStart != requested start $start',
-          );
-        }
+    if (response.statusCode == 206) {
+      final match = RegExp(r'^bytes (\d+)-(\d+)/(\d+)$').firstMatch(contentRange ?? '');
+      final first = int.tryParse(match?.group(1) ?? '');
+      final last = int.tryParse(match?.group(2) ?? '');
+      final total = int.tryParse(match?.group(3) ?? '');
+      final expectedEnd = rangeEnd != null && total != null
+          ? (rangeEnd < total ? rangeEnd : total) - 1 : (total == null ? null : total - 1);
+      if (first != start || last == null || total == null ||
+          last < start || last >= total || last != expectedEnd ||
+          (totalBytes > 0 && totalBytes != total) ||
+          (response.contentLength != null && response.contentLength != last - start + 1)) {
+        closeClient();
+        throw StateError('Invalid upstream Content-Range');
       }
+    } else if (rangeEnd != null && (response.contentLength == null ||
+        response.contentLength! > rangeEnd - start)) {
+      closeClient();
+      throw StateError('Upstream ignored bounded Range request');
     }
     if (resolvedSourceLength <= 0 && contentRange != null) {
       resolvedSourceLength = parseTotalBytesFromContentRange(contentRange) ?? 0;
@@ -220,6 +227,7 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
       late final StreamController<List<int>> controller;
       StreamSubscription<List<int>>? subscription;
       Timer? idleTimer;
+      var received = 0;
       void resetChunkWatchdog() {
         idleTimer?.cancel();
         idleTimer = Timer(const Duration(seconds: 15), () {
@@ -238,6 +246,14 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
           subscription = response.stream.listen(
             (chunk) {
               resetChunkWatchdog();
+              received += chunk.length;
+              if (received > resolvedContentLength!) {
+                closeClient();
+                controller.addError(StateError('Range response exceeded declared length'));
+                unawaited(subscription?.cancel() ?? Future<void>.value());
+                unawaited(controller.close());
+                return;
+              }
               controller.add(chunk);
             },
             onError: (Object error, StackTrace stack) {
@@ -253,7 +269,10 @@ Future<StreamAudioResponse> openHttpRangeAudioStream({
               idleTimer = null;
               closeClient();
               if (!controller.isClosed) {
-                controller.close();
+                if (received != resolvedContentLength) {
+                  controller.addError(StateError('Incomplete range response'));
+                }
+                unawaited(controller.close());
               }
             },
             cancelOnError: false,

@@ -149,6 +149,9 @@ class _FakeMediaResolverService implements MediaResolverService {
 
   @override
   ResolvedMediaSource? takePreResolved(String videoId) => null;
+
+  @override
+  ResolvedMediaSource? takePreResolvedForQuality(String songId, AudioQuality quality) => null;
   @override
   void invalidate(String videoId) {}
   @override

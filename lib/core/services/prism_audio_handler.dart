@@ -222,7 +222,12 @@ class PrismAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> play() async {
     try {
-      await player.play();
+      final coordinator = MediaSessionCoordinator.instance;
+      if (coordinator.hasPlaybackOwner) {
+        await coordinator.resume();
+      } else {
+        await player.play();
+      }
     } catch (e, st) {
       logError('PrismAudioHandler: play error', e, st);
     }
@@ -231,7 +236,12 @@ class PrismAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> pause() async {
     try {
-      await player.pause();
+      final coordinator = MediaSessionCoordinator.instance;
+      if (coordinator.hasPlaybackOwner) {
+        await coordinator.pause();
+      } else {
+        await player.pause();
+      }
     } catch (e, st) {
       logError('PrismAudioHandler: pause error', e, st);
     }
@@ -275,7 +285,12 @@ class PrismAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> seek(Duration position) async {
     try {
-      await player.seek(position);
+      final coordinator = MediaSessionCoordinator.instance;
+      if (coordinator.hasPlaybackOwner) {
+        await coordinator.seek(position);
+      } else {
+        await player.seek(position);
+      }
     } catch (e, st) {
       logError('PrismAudioHandler: seek error', e, st);
     }
@@ -288,9 +303,9 @@ class PrismAudioHandler extends BaseAudioHandler with SeekHandler {
       final total = player.duration;
       final target = current + const Duration(seconds: 10);
       if (total != null && target > total) {
-        await player.seek(total);
+        await seek(total);
       } else {
-        await player.seek(target);
+        await seek(target);
       }
     } catch (e, st) {
       logError('PrismAudioHandler: fastForward error', e, st);
@@ -302,7 +317,7 @@ class PrismAudioHandler extends BaseAudioHandler with SeekHandler {
     try {
       final current = player.position;
       final target = current - const Duration(seconds: 10);
-      await player.seek(target < Duration.zero ? Duration.zero : target);
+      await seek(target < Duration.zero ? Duration.zero : target);
     } catch (e, st) {
       logError('PrismAudioHandler: rewind error', e, st);
     }

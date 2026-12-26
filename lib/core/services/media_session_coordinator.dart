@@ -23,6 +23,10 @@ class MediaSessionCoordinator {
   PrismAudioHandler? _handler;
 
   Future<void> Function()? _onNext;
+  Future<void> Function()? _onResume;
+  Future<void> Function()? _onPause;
+  Future<void> Function(Duration)? _onSeek;
+  bool get hasPlaybackOwner => _onResume != null;
   Future<void> Function()? _onPrevious;
   Future<void> Function()? _onStop;
   Future<void> Function()? _onToggleLike;
@@ -48,6 +52,9 @@ class MediaSessionCoordinator {
   void bindBloc({
     Object? owner,
     required Future<void> Function() onNext,
+    Future<void> Function()? onResume,
+    Future<void> Function()? onPause,
+    Future<void> Function(Duration)? onSeek,
     required Future<void> Function() onPrevious,
     required Future<void> Function() onStop,
     Future<void> Function()? onToggleLike,
@@ -59,6 +66,9 @@ class MediaSessionCoordinator {
   }) {
     _boundOwner = owner;
     _onNext = onNext;
+    _onResume = onResume;
+    _onPause = onPause;
+    _onSeek = onSeek;
     _onPrevious = onPrevious;
     _onStop = onStop;
     _onToggleLike = onToggleLike;
@@ -74,6 +84,9 @@ class MediaSessionCoordinator {
     if (owner != null && !identical(_boundOwner, owner)) return;
     _boundOwner = null;
     _onNext = null;
+    _onResume = null;
+    _onPause = null;
+    _onSeek = null;
     _onPrevious = null;
     _onStop = null;
     _onToggleLike = null;
@@ -112,6 +125,10 @@ class MediaSessionCoordinator {
   /// Whether the current queue position allows skipping back — drives the
   /// previous button's visibility in the notification.
   bool get canSkipPrevious => _hasPrevious?.call() ?? false;
+
+  Future<void> resume() async => await _onResume?.call();
+  Future<void> pause() async => await _onPause?.call();
+  Future<void> seek(Duration position) async => await _onSeek?.call(position);
 
   /// Notification "next" pressed → route to the bloc's queue logic.
   Future<void> skipNext() async {

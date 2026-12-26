@@ -31,6 +31,7 @@ class DeferredStreamAudioSource extends StreamAudioSource {
   ) resolver;
 
   ResolvedMediaSource? _resolved;
+  Future<ResolvedMediaSource?>? _pending;
   final Set<http.Client> _activeClients = {};
 
   DeferredStreamAudioSource({
@@ -45,7 +46,20 @@ class DeferredStreamAudioSource extends StreamAudioSource {
   @override
   Future<StreamAudioResponse> request([int? start, int? end]) async {
     start ??= 0;
-    _resolved ??= await resolver(songId, title, artist, quality);
+    if (_resolved != null && !_resolved!.isOffline &&
+        (StreamCacheService.isUrlExpired(_resolved!.uri) || _resolved!.streamInfo?.isExpired == true)) {
+      // Do not splice a different representation into an already-open decoder.
+      if (start > 0) throw StateError('Deferred stream expired during playback');
+      _resolved = null;
+    }
+    if (_resolved == null) {
+      final pending = _pending ??= resolver(songId, title, artist, quality);
+      try {
+        _resolved = await pending;
+      } finally {
+        if (identical(_pending, pending)) _pending = null;
+      }
+    }
     final source = _resolved;
     if (source == null || source.uri.isEmpty) {
       throw Exception('Failed to resolve deferred stream for $songId');
@@ -64,7 +78,9 @@ class DeferredStreamAudioSource extends StreamAudioSource {
         contentLength: math.max(0, actualEnd - start),
         offset: start,
         stream: file.openRead(start, actualEnd),
-        contentType: 'audio/mp4',
+        contentType: source.uri.toLowerCase().endsWith('.webm') ? 'audio/webm' :
+            source.uri.toLowerCase().endsWith('.mp3') ? 'audio/mpeg' :
+            source.uri.toLowerCase().endsWith('.flac') ? 'audio/flac' : 'audio/mp4',
       );
     }
 
@@ -327,9 +343,7 @@ class AudioPlayerService {
           if (state.processingState == ProcessingState.completed) {
             if (kDebugMode) debugPrint('AudioPlayerService: Playback completed');
             // In queue mode, check if we're at the last song
-            if (_isQueueMode &&
-                !_player.hasNext &&
-                !_completedEmittedForCurrentTrack) {
+            if (_isQueueMode && !_completedEmittedForCurrentTrack) {
               _completedEmittedForCurrentTrack = true;
               _completedController.add(true);
             }
@@ -386,10 +400,11 @@ class AudioPlayerService {
     final cachedStream = (videoId != null && videoId.isNotEmpty)
         ? _streamCache?.getCached(videoId, _parseAudioQuality(quality))
         : null;
-    final effectiveHeaders = sanitizedHeaders ?? cachedStream?.headers;
-    final effectiveContentLength = cachedStream?.contentLength;
+    final matchingCache = cachedStream?.url == url ? cachedStream : null;
+    final effectiveHeaders = sanitizedHeaders ?? matchingCache?.headers;
+    final effectiveContentLength = matchingCache?.contentLength;
     final effectiveContentType =
-        cachedStream != null ? 'audio/${cachedStream.container}' : null;
+        matchingCache != null ? 'audio/${matchingCache.container}' : null;
 
     PlayerException? lastDirectException;
     Object? lastDirectError;
@@ -652,17 +667,21 @@ class AudioPlayerService {
         );
       }
 
-      _queueSources
-        ..clear()
-        ..add(source);
+      final index = _player.currentIndex ?? 0;
+      final updated = List<AudioSource>.of(_queueSources);
+      if (index >= updated.length || updated.isEmpty) return false;
+      updated[index] = source;
       _isQueueMode = true;
       _completedEmittedForCurrentTrack = false;
       await _player.setAudioSources(
-        [source],
-        initialIndex: 0,
+        updated,
+        initialIndex: index,
         initialPosition: currentPos,
         preload: true,
       );
+      _queueSources
+        ..clear()
+        ..addAll(updated);
       if (wasPlaying) {
         unawaited(play());
       }
@@ -988,13 +1007,14 @@ class AudioPlayerService {
     final cached = (videoId != null && videoId.isNotEmpty)
         ? _streamCache?.getCached(videoId, parsedQuality)
         : null;
-    final effectiveHeaders = sanitizedHeaders ?? cached?.headers;
-    final effectiveLength =
-        (songData['contentLength'] as int?) ?? cached?.contentLength;
-    final effectiveContentType = (songData['contentType'] as String?) ??
-        (cached != null ? 'audio/${cached.container}' : null);
     final effectiveUrl =
         (url != null && url.isNotEmpty) ? url : cached?.url;
+    final matchingCache = cached?.url == effectiveUrl ? cached : null;
+    final effectiveHeaders = sanitizedHeaders ?? matchingCache?.headers;
+    final effectiveLength =
+        (songData['contentLength'] as int?) ?? matchingCache?.contentLength;
+    final effectiveContentType = (songData['contentType'] as String?) ??
+        (matchingCache != null ? 'audio/${matchingCache.container}' : null);
 
     final mediaItem = MediaItem(
       id: (videoId != null && videoId.isNotEmpty)
@@ -1012,6 +1032,14 @@ class AudioPlayerService {
 
     if (isLocal) {
       return AudioSource.uri(uriForUrl(effectiveUrl), tag: mediaItem);
+    }
+    final resolve = songData['resolve'] as Future<ResolvedMediaSource?> Function()?;
+    if (resolve != null && (url == null || url.isEmpty)) {
+      return DeferredStreamAudioSource(
+        songId: videoId ?? '', title: title, artist: artist,
+        quality: parsedQuality, resolver: (_, __, ___, ____) => resolve(),
+        tag: mediaItem,
+      );
     }
     if (isYouTube) {
       return YouTubeAudioSource(
@@ -1069,9 +1097,10 @@ class AudioPlayerService {
 
       for (final songData in songs) {
         final source = _buildQueueAudioSource(songData);
-        if (source != null) {
-          sources.add(source);
+        if (source == null) {
+          throw StateError('Queue contains an unresolvable entry');
         }
+        sources.add(source);
       }
 
       if (sources.isEmpty) {

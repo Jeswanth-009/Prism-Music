@@ -77,6 +77,9 @@ class _SuccessMediaResolver implements MediaResolverService {
 
   @override
   ResolvedMediaSource? takePreResolved(String songId) => null;
+
+  @override
+  ResolvedMediaSource? takePreResolvedForQuality(String songId, AudioQuality quality) => null;
   @override
   void preResolveSong(
     Song song, {
@@ -110,6 +113,7 @@ class FakeQueueAudioPlayerService implements AudioPlayerService {
   int skipToNextCalls = 0;
   int skipToPreviousCalls = 0;
   int loadQueueCalls = 0;
+  int playCalls = 0;
   @override
   int currentIndex = 0;
 
@@ -222,6 +226,9 @@ class FakeQueueAudioPlayerService implements AudioPlayerService {
     _idxCtrl.add(index);
   }
 
+  void emitCompleted() => _compCtrl.add(true);
+  void emitPosition(Duration position) => _posCtrl.add(position);
+
   void emitBuffering(bool isBuffering) {
     _bufferingCtrl.add(isBuffering);
   }
@@ -231,7 +238,7 @@ class FakeQueueAudioPlayerService implements AudioPlayerService {
   }
 
   @override
-  Future<void> play() async {}
+  Future<void> play() async { playCalls++; }
   @override
   Future<void> pause() async {}
   @override
@@ -319,6 +326,32 @@ void main() {
       ),
     );
   }
+
+  test('completion with a successor reloads and starts next track', () async {
+    await playThreeSongQueue();
+    final before = audioPlayer.playCalls;
+    final next = expectLater(playerBloc.stream, emitsThrough(
+      predicate<PlayerState>((s) => s.currentSong?.id == songB.id &&
+          s.status == PlayerStatus.playing)));
+    audioPlayer.emitCompleted();
+    await next;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(audioPlayer.playCalls, greaterThan(before));
+    audioPlayer.emitPosition(const Duration(seconds: 2));
+    await expectLater(playerBloc.stream, emitsThrough(
+      predicate<PlayerState>((s) => s.currentSong?.id == songB.id &&
+          s.position >= const Duration(seconds: 2))));
+  });
+
+  test('native index advances while stopped and actively restarts playback', () async {
+    await playThreeSongQueue();
+    final before = audioPlayer.playCalls;
+    audioPlayer.nativeAdvancesTo(1);
+    await expectLater(playerBloc.stream, emitsThrough(
+      predicate<PlayerState>((s) => s.currentSong?.id == songB.id)));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(audioPlayer.playCalls, greaterThan(before));
+  });
 
   test('native auto-advance over a skipped entry lands on the right song',
       () async {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_music/core/services/playback_reliability_service.dart';
 import 'package:prism_music/presentation/blocs/player/player_bloc.dart';
+import 'package:prism_music/presentation/blocs/player/player_event.dart';
 import 'package:prism_music/presentation/blocs/player/player_state.dart';
 
 import '../helpers/fakes.dart';
@@ -11,6 +12,9 @@ import '../helpers/fakes.dart';
 /// by hand, standing in for the native queue advancing on its own.
 class _QueueModePlayer extends FakeAudioPlayerService {
   final _indexCtrl = StreamController<int?>.broadcast();
+
+  @override
+  Future<void> pause() async { isPlayingFlag = false; }
 
   @override
   bool get isQueueMode => true;
@@ -126,7 +130,9 @@ void main() {
       player.emitIndex(1);
       await pumpEventQueue();
 
-      player.isPlayingFlag = false; // the user paused right after the skip
+      player.isPlayingFlag = false;
+      bloc.add(const PauseEvent()); // explicit user pause
+      await pumpEventQueue();
 
       await waitPastWatchdog();
 

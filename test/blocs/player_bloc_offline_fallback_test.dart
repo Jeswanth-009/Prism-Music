@@ -73,7 +73,7 @@ void main() {
   });
 
   group('PlayerBloc offline fallback', () {
-    test('when offline and requested song is not downloaded, falls back to downloaded song in queue', () async {
+    test('when offline and requested song is not downloaded, retains selected song and reports unavailable', () async {
       await offlineService.initialize();
       await offlineService.setForceOffline(true);
 
@@ -95,19 +95,19 @@ void main() {
         ),
       );
 
-      // Verify that the bloc falls back to downloadedSong
+      // Verify that the requested song remains selected.
       await expectLater(
         playerBloc.stream,
         emitsThrough(
           predicate<PlayerState>((state) {
-            return state.currentSong?.playableId == downloadedSong.playableId &&
-                state.queueIndex == 1;
+            return state.currentSong?.playableId == onlineSong1.playableId &&
+                state.queueIndex == 0 && state.status == PlayerStatus.error;
           }),
         ),
       );
     });
 
-    test('when offline and no songs in queue are downloaded, falls back to device downloaded library', () async {
+    test('when offline and no songs in queue are downloaded, retains selected song without unrelated substitution', () async {
       await offlineService.initialize();
       await offlineService.setForceOffline(true);
 
@@ -133,8 +133,8 @@ void main() {
         playerBloc.stream,
         emitsThrough(
           predicate<PlayerState>((state) {
-            return state.currentSong?.playableId == downloadedSong.playableId &&
-                state.queue.contains(downloadedSong);
+            return state.currentSong?.playableId == onlineSong1.playableId &&
+                !state.queue.contains(downloadedSong) && state.status == PlayerStatus.error;
           }),
         ),
       );
@@ -166,7 +166,7 @@ void main() {
         emitsThrough(
           predicate<PlayerState>((state) {
             return state.status == PlayerStatus.error &&
-                (state.errorMessage?.contains('Offline mode') ?? false);
+                (state.errorMessage?.contains('unavailable offline') ?? false);
           }),
         ),
       );

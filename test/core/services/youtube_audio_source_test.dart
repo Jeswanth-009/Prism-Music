@@ -61,7 +61,7 @@ void main() {
       final response = await openHttpRangeAudioStream(
         streamUrl: '$baseUrl/audio',
         start: 0,
-        end: null,
+        end: 5,
         totalBytes: 0,
         fallbackContentType: 'audio/mp4',
         headers: const {'User-Agent': 'AndroidClient/20.10'},
@@ -86,6 +86,16 @@ void main() {
       expect(bytes, [1, 2, 3, 4, 5]);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(clients, isEmpty);
+    });
+
+    test('rejects a mismatched representation range', () async {
+      await expectLater(openHttpRangeAudioStream(
+        streamUrl: '$baseUrl/audio', start: 3, end: 6, totalBytes: 10,
+        fallbackContentType: 'audio/mp4', activeClients: <http.Client>{},
+        httpClientFactory: () => MockClient.streaming((req, body) async =>
+          http.StreamedResponse(Stream.value([1,2,3]), 206,
+            headers: {'content-range': 'bytes 3-5/12'})),
+      ), throwsStateError);
     });
 
     test('concurrent range requests do not abort each other', () async {

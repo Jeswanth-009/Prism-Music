@@ -90,5 +90,7 @@ void main() {
     // Tapping replay sends PlaySongEvent
     await tester.tap(find.byIcon(Icons.replay_rounded));
     await tester.pump();
+    playerBloc.add(const PauseEvent());
+    await tester.pump();
   });
 }

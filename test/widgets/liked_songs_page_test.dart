@@ -1,3 +1,4 @@
+import 'package:prism_music/presentation/blocs/player/player_event.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_music/presentation/blocs/library/library_bloc.dart';
 import 'package:prism_music/presentation/blocs/library/library_event.dart';
@@ -67,5 +68,8 @@ void main() {
 
     await tester.tap(find.text('First Like'));
     await waitFor(() => audio.setUrls.isNotEmpty);
+    await tester.pump();
+    playerBloc.add(const PauseEvent());
+    await tester.pump();
   });
 }

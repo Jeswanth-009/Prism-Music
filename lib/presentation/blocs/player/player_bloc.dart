@@ -177,6 +177,9 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       onNext: () async {
         if (!isClosed) add(const NextEvent());
       },
+      onResume: () async { if (!isClosed) add(const ResumeEvent()); },
+      onPause: () async { if (!isClosed) add(const PauseEvent()); },
+      onSeek: (position) async { if (!isClosed) add(SeekEvent(position)); },
       onPrevious: () async {
         if (!isClosed) add(const PreviousEvent());
       },
@@ -365,7 +368,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
 
     _completedSubscription = _audioPlayer.completedStream.listen((completed) {
       if (completed && !isClosed) {
-        add(const _CompletedEvent());
+        add(_CompletedEvent(_playbackGeneration, state.queueIndex));
       }
     });
 
@@ -549,12 +552,33 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   int _playbackGeneration = 0;
   bool _isNativeQueueTransitionLoading = false;
   bool _isSettingAudioSource = false;
+  bool _queueEdited = false;
+  Future<void> _nativeSourceTail = Future<void>.value();
+
+  Future<T?> _withNativeSource<T>(int generation, Future<T> Function() operation) async {
+    final previous = _nativeSourceTail;
+    final done = Completer<void>();
+    _nativeSourceTail = done.future;
+    await previous;
+    try {
+      if (generation != _playbackGeneration || isClosed) return null;
+      try {
+        return await operation();
+      } on TimeoutException {
+        await _audioPlayer.stop();
+        rethrow;
+      }
+    } finally {
+      done.complete();
+    }
+  }
+  Duration _trackStartPosition = Duration.zero;
 
   /// Upper bounds for network-bound playback stages. Without these a dead
   /// source (e.g. a hung stream manifest fetch) leaves the UI in `loading`
   /// forever with no failure to recover from.
-  static const Duration _resolveTimeout = Duration(seconds: 45);
-  static const Duration _setSourceTimeout = Duration(seconds: 45);
+  static const Duration _resolveTimeout = Duration(seconds: 26);
+  static const Duration _setSourceTimeout = Duration(seconds: 25);
 
   /// Watchdog for tracks the native queue advanced to on its own (auto-advance
   /// or skip). Unlike [_onPlaySong] they have no timeout of their own, so a
@@ -634,6 +658,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     _sessionProfileId = UserProfileService.instance.getActiveProfile().id;
     final generation = ++_playbackGeneration;
     _isNativeQueueTransitionLoading = false;
+    _queueEdited = false;
     // This attempt has its own timeouts and error handling; a watchdog armed
     // for an earlier native auto-advance no longer applies.
     _cancelTrackStartWatchdog();
@@ -674,49 +699,10 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     // Offline check & fallback to downloaded tracks
     if (OfflineModeService.instance.isOffline &&
         !_downloadService.isDownloaded(songToPlay.playableId)) {
-      _log(
-        'PlayerBloc: Offline mode active and "${songToPlay.title}" is not downloaded. Searching for offline fallback.',
-      );
-
-      // 1. Try to find a downloaded song within the initial queue
-      int fallbackIndex = -1;
-      for (int i = 0; i < initialQueue.length; i++) {
-        if (_downloadService.isDownloaded(initialQueue[i].playableId)) {
-          fallbackIndex = i;
-          break;
-        }
-      }
-
-      if (fallbackIndex != -1) {
-        songToPlay = initialQueue[fallbackIndex];
-        initialQueueIndex = fallbackIndex;
-        _log(
-          'PlayerBloc: Found downloaded song in queue: "${songToPlay.title}"',
-        );
-      } else {
-        // 2. Queue has no downloaded songs; fall back to library downloads
-        final downloadedSongs = KidsModeService.instance.filterChildSafeSongs(
-          _downloadService.getDownloadedSongsList(),
-        );
-        if (downloadedSongs.isNotEmpty) {
-          songToPlay = downloadedSongs.first;
-          initialQueue = List<Song>.from(downloadedSongs);
-          initialQueueIndex = 0;
-          _log(
-            'PlayerBloc: Falling back to downloaded library track: "${songToPlay.title}"',
-          );
-        } else {
-          // 3. No downloaded songs exist anywhere
-          emit(
-            state.copyWith(
-              status: PlayerStatus.error,
-              errorMessage:
-                  'Offline mode: No downloaded songs available. Connect to internet or download tracks.',
-            ),
-          );
-          return;
-        }
-      }
+      emit(state.copyWith(status: PlayerStatus.error,
+        currentSong: songToPlay, queue: initialQueue, queueIndex: initialQueueIndex,
+        errorMessage: 'This track is unavailable offline. Connect or select a downloaded track.'));
+      return;
     }
 
     // Honor the persisted Auto Shuffle preference: on a user-initiated play
@@ -755,6 +741,10 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     }
 
     final Song? previousSong = state.currentSong;
+    if (previousSong?.playableId != songToPlay.playableId) {
+      _maybeSavePodcastProgress(previousSong, state.position, force: true);
+      _lastPodcastProgressSave = null;
+    }
 
     // Update UI immediately with the song info (before loading)
     emit(
@@ -810,7 +800,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       final resolveStopwatch = Stopwatch()..start();
       final preResolved = event.preferredResolver != null
           ? null
-          : _mediaResolver.takePreResolved(songToPlay.playableId);
+          : _mediaResolver.takePreResolvedForQuality(songToPlay.playableId, playbackQuality);
       final usedPreResolved = preResolved != null;
       final resolvedSource =
           preResolved ??
@@ -868,7 +858,8 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
         _isSettingAudioSource = true;
         final Duration? duration;
         try {
-          duration = shouldCrossfade
+          duration = await _withNativeSource<Duration?>(generation, () async {
+            return shouldCrossfade
               ? await _audioPlayer
                     .crossfadeTo(
                       resolvedSource.uri,
@@ -896,6 +887,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
                   resolvedSource,
                   notificationArtwork,
                   isYouTubeSong,
+                  generation,
                 )
               : await _audioPlayer
                     .setUrl(
@@ -911,8 +903,9 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
                       allowYouTubeFallbackOnDirectFailure: isYouTubeSong,
                     )
                     .timeout(_setSourceTimeout);
+          });
         } finally {
-          _isSettingAudioSource = false;
+          if (generation == _playbackGeneration) _isSettingAudioSource = false;
         }
         if (generation != _playbackGeneration) return; // user moved on
         setSourceStopwatch.stop();
@@ -939,6 +932,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
           } catch (_) {}
         }
 
+        if (generation != _playbackGeneration) return;
         emit(
           state.copyWith(
             status: PlayerStatus.playing,
@@ -953,17 +947,15 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
           ),
         );
 
-        _reliability.registerSuccess(songToPlay.playableId);
-        _recoveryController.clearFreshResolutionAttempts(songToPlay.playableId);
-        try {
-          _streamLoader.clearExcludedResolvers(songToPlay.playableId);
-        } catch (_) {}
-        _recoveryController.resetConsecutiveSkips();
+        _trackStartPosition = resumePos;
+        _isNativeQueueTransitionLoading = true;
+        _armTrackStartWatchdog(songToPlay, queueIndex);
         unawaited(updateNowPlaying(songToPlay));
         try {
           _libraryRepository
               .isSongLiked(songToPlay.id)
               .then((liked) {
+                if (generation != _playbackGeneration || state.currentSong?.playableId != songToPlay.playableId) return;
                 final isDown = _downloadService.isDownloaded(
                   songToPlay.playableId,
                 );
@@ -1189,7 +1181,9 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
 
   Future<void> _onPause(PauseEvent event, Emitter<PlayerState> emit) async {
     _playbackGeneration++;
+    _isSettingAudioSource = false;
     _isNativeQueueTransitionLoading = false;
+    _cancelTrackStartWatchdog();
     _audioFocus.notifyUserPaused(true);
     await _audioPlayer.pause();
     await _audioFocus.deactivate();
@@ -1337,6 +1331,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
 
   Future<void> _onSeek(SeekEvent event, Emitter<PlayerState> emit) async {
     await _audioPlayer.seek(event.position);
+    _trackStartPosition = event.position;
     _progressController.updatePosition(event.position);
     emit(state.copyWith(position: event.position));
     _persistCurrentSession(customPosition: event.position);
@@ -1364,6 +1359,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     SetShuffleEvent event,
     Emitter<PlayerState> emit,
   ) async {
+    _queueEdited = true;
     if (event.enabled && !state.isShuffleEnabled) {
       final result = _queueController.enableShuffle(
         queue: state.queue,
@@ -1426,6 +1422,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     AddToQueueEvent event,
     Emitter<PlayerState> emit,
   ) async {
+    _queueEdited = true;
     if (!KidsModeService.instance.isSongChildSafe(event.song)) {
       emit(
         state.copyWith(
@@ -1469,6 +1466,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     RemoveFromQueueEvent event,
     Emitter<PlayerState> emit,
   ) async {
+    _queueEdited = true;
     final result = _queueController.removeFromQueue(
       queue: state.queue,
       originalQueue: state.originalQueue,
@@ -1526,7 +1524,8 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     );
     if (result == null) return;
 
-    emit(state.copyWith(queue: result.queue, queueIndex: result.queueIndex));
+    _queueEdited = true;
+    emit(state.copyWith(queue: result.queue, originalQueue: result.originalQueue, queueIndex: result.queueIndex));
     MediaSessionCoordinator.instance.notifyQueueChanged();
     _persistCurrentSession();
     _safePrefetchUpcomingArtwork(result.queue, result.queueIndex);
@@ -1536,6 +1535,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     ClearQueueEvent event,
     Emitter<PlayerState> emit,
   ) async {
+    _queueEdited = true;
     final preserved = state.currentSong != null
         ? [state.currentSong!]
         : <Song>[];
@@ -1653,6 +1653,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
 
   Future<void> _onStop(StopEvent event, Emitter<PlayerState> emit) async {
     _playbackGeneration++;
+    _isSettingAudioSource = false;
     _isNativeQueueTransitionLoading = false;
     _cancelTrackStartWatchdog();
     _prefetchTimer?.cancel();
@@ -1682,6 +1683,19 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     if (UserProfileService.instance.isSwitching ||
         _sessionProfileId != UserProfileService.instance.getActiveProfile().id)
       return;
+    if (_isNativeQueueTransitionLoading &&
+        event.position >= _trackStartPosition + _trackStartMinProgress) {
+      _isNativeQueueTransitionLoading = false;
+      _cancelTrackStartWatchdog();
+      final song = state.currentSong;
+      if (song != null) {
+        _reliability.registerSuccess(song.playableId);
+        _recoveryController.clearFreshResolutionAttempts(song.playableId);
+        try { _streamLoader.clearExcludedResolvers(song.playableId); } catch (_) {}
+        _recoveryController.resetConsecutiveSkips();
+      }
+    }
+    if (_isSettingAudioSource) return;
     _progressController.updatePosition(event.position);
     if (event.position != state.position) {
       emit(state.copyWith(position: event.position));
@@ -1708,8 +1722,8 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     if (currentSong != null) {
       if (state.duration.inSeconds > 0) {
         unawaited(attemptScrobble(currentSong, event.position, state.duration));
-        _maybeSavePodcastProgress(currentSong, event.position);
       }
+      _maybeSavePodcastProgress(currentSong, event.position);
       attemptRecordListeningSession(
         song: currentSong,
         position: event.position,
@@ -1760,9 +1774,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     // While video mode is active the video surface is the playback source; the
     // paused audio engine must not overwrite the shown play/pause state.
     if (state.isVideoMode) return;
-    if (event.isPlaying) {
-      _isNativeQueueTransitionLoading = false;
-    }
+    if (!event.isPlaying && (_isSettingAudioSource || _isNativeQueueTransitionLoading)) return;
     emit(
       state.copyWith(
         status: event.isPlaying ? PlayerStatus.playing : PlayerStatus.paused,
@@ -1783,6 +1795,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       if (_audioPlayer.playing && state.status != PlayerStatus.playing) {
         emit(state.copyWith(status: PlayerStatus.playing));
       } else if (!_audioPlayer.playing &&
+          !_isNativeQueueTransitionLoading && !_isSettingAudioSource &&
           state.currentSong != null &&
           state.status != PlayerStatus.paused) {
         emit(state.copyWith(status: PlayerStatus.paused));
@@ -1794,6 +1807,10 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     _CompletedEvent event,
     Emitter<PlayerState> emit,
   ) async {
+    if (event.generation != _playbackGeneration || event.index != state.queueIndex ||
+        _isSettingAudioSource || state.currentSong == null ||
+        state.status == PlayerStatus.completed || state.status == PlayerStatus.paused) return;
+    _cancelTrackStartWatchdog();
     handleTrackCompleted(
       currentSong: state.currentSong,
       libraryRepository: _libraryRepository,
@@ -1845,8 +1862,16 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
         return;
       }
     } else if (state.hasNext) {
-      // Use NextEvent which now has optimized prefetching
-      add(const NextEvent());
+      final nextIndex = _queueController.resolveNextIndex(
+        queue: state.queue, queueIndex: state.queueIndex,
+        repeatMode: state.repeatMode, isOffline: OfflineModeService.instance.isOffline,
+        isDownloaded: _downloadService.isDownloaded);
+      if (nextIndex != null) {
+        add(PlaySongEvent(song: state.queue[nextIndex], queue: state.queue,
+          queueIndex: nextIndex, userInitiated: false));
+      } else {
+        emit(state.copyWith(status: PlayerStatus.completed));
+      }
     } else if (state.repeatMode == RepeatMode.all && state.queue.isNotEmpty) {
       if (_recoveryController.consecutiveFailureSkips >= state.queue.length) {
         _recoveryController.resetConsecutiveSkips();
@@ -1877,6 +1902,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     Emitter<PlayerState> emit,
   ) {
     if (event.generation != _playbackGeneration) return;
+    _cancelTrackStartWatchdog();
     _handlePlaybackError(
       emit,
       failedSong: event.song,
@@ -2155,6 +2181,19 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     // build time, add/remove/reorder while playing). Map the native position
     // back to the right bloc entry by song identity instead of trusting a
     // 1:1 positional match.
+    if (_queueEdited && !_isSettingAudioSource && !_isNativeQueueInSync) {
+      final expected = _queueController.resolveNextIndex(
+        queue: state.queue, queueIndex: state.queueIndex, repeatMode: state.repeatMode,
+        isOffline: OfflineModeService.instance.isOffline, isDownloaded: _downloadService.isDownloaded);
+      if (expected == null) {
+        unawaited(_audioPlayer.pause());
+        emit(state.copyWith(status: PlayerStatus.completed));
+      } else {
+        add(PlaySongEvent(song: state.queue[expected], queue: state.queue,
+          queueIndex: expected, userInitiated: false));
+      }
+      return;
+    }
     final blocIndex = _blocIndexForNativeIndex(nativeIndex);
     if (blocIndex == null || blocIndex < 0 || blocIndex >= state.queue.length) {
       _log(
@@ -2175,6 +2214,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       return;
     }
 
+    final shouldContinue = state.status != PlayerStatus.paused || _isNativeQueueTransitionLoading;
     if (indexChanged && state.sleepTimerEndOfTrack) {
       _log(
         'PlayerBloc: End-of-track sleep timer triggered on queue track advance - pausing playback',
@@ -2194,22 +2234,35 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     _log('PlayerBloc: Synced active queue item to: ${newSong.title}');
 
     // Reset scrobbling flags for new song
+    _maybeSavePodcastProgress(state.currentSong, state.position, force: true);
+    _lastPodcastProgressSave = null;
     resetScrobbleState();
     _lastNearEndPrefetchIndex = -1;
 
     // Update state to reflect new song/index.
-    _isNativeQueueTransitionLoading = !_audioPlayer.playing;
+    _isNativeQueueTransitionLoading = true;
     emit(
       state.copyWith(
         currentSong: newSong,
         queueIndex: blocIndex,
         position: indexChanged ? Duration.zero : state.position,
-        status: _audioPlayer.playing ? PlayerStatus.playing : state.status,
+        duration: newSong.duration,
+        clearCurrentStreamInfo: true,
+        status: !shouldContinue ? PlayerStatus.paused :
+            (_audioPlayer.playing ? PlayerStatus.playing : PlayerStatus.loading),
       ),
     );
 
     // The native queue moved on by itself: make sure this track really starts.
-    _armTrackStartWatchdog(newSong, blocIndex);
+    _trackStartPosition = Duration.zero;
+    if (shouldContinue) _armTrackStartWatchdog(newSong, blocIndex);
+    if (!_audioPlayer.playing && shouldContinue) {
+      unawaited(_audioPlayer.play().catchError((Object error, StackTrace stack) {
+        if (!isClosed && state.currentSong?.playableId == newSong.playableId) {
+          add(PlayerErrorEvent(error.toString()));
+        }
+      }));
+    }
 
     // Update now playing and prefetch ahead.
     unawaited(updateNowPlaying(newSong));
@@ -2282,12 +2335,12 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       // drops to false while state.status remains loading — allow recovery.
       if (state.status == PlayerStatus.paused ||
           state.isVideoMode ||
-          (!_audioPlayer.playing && state.status != PlayerStatus.loading)) {
+          (!_audioPlayer.playing && !_isNativeQueueTransitionLoading && state.status != PlayerStatus.loading)) {
         return;
       }
 
       // Audio is flowing: the track started fine.
-      if (state.position >= _trackStartMinProgress) return;
+      if (state.position >= _trackStartPosition + _trackStartMinProgress) return;
 
       _log(
         'PlayerBloc: "${current.title}" made no progress within '
@@ -2329,12 +2382,24 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     ResolvedMediaSource? resolvedSource,
     bool isCurrent = false,
   }) {
+    final localPath = KidsModeService.instance.blockExplicitTracks &&
+        !_downloadService.isDownloadedChildSafe(s.playableId) ? null : _downloadedPathFor(s);
     final url = isCurrent && resolvedSource != null
         ? resolvedSource.uri
-        : (_downloadedPathFor(s) ?? s.streamUrl ?? '');
+        : (localPath ?? '');
     final streamInfo = isCurrent ? resolvedSource?.streamInfo : null;
+    final quality = _startupQuality(state.audioQuality);
+    final profileId = _sessionProfileId;
     return <String, dynamic>{
       'videoId': s.playableId,
+      'resolve': () async {
+        if (profileId != UserProfileService.instance.getActiveProfile().id ||
+            !KidsModeService.instance.isSongChildSafe(s)) {
+          throw StateError('Track is unavailable for the active profile');
+        }
+        return _mediaResolver.takePreResolvedForQuality(s.playableId, quality) ??
+            await _mediaResolver.resolveForPlayback(s, preferredQuality: quality);
+      },
       'url': url,
       'headers': isCurrent ? resolvedSource?.headers : null,
       'contentLength': streamInfo?.contentLength,
@@ -2357,17 +2422,13 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     ResolvedMediaSource resolvedSource,
     String? notificationArtwork,
     bool isYouTubeSong,
+    int generation,
   ) async {
     try {
-      final songsPayload = queue
-          .map(
-            (s) => _queueEntryFor(
-              s,
-              resolvedSource: resolvedSource,
-              isCurrent: s.playableId == songToPlay.playableId,
-            ),
-          )
-          .toList();
+      final songsPayload = <Map<String, dynamic>>[
+        for (var i = 0; i < queue.length; i++)
+          _queueEntryFor(queue[i], resolvedSource: resolvedSource, isCurrent: i == index),
+      ];
 
       // The user's prefetch setting also controls how many upcoming tracks
       // get their stream manifests warmed while the current one plays.
@@ -2379,10 +2440,13 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
           )
           .timeout(_setSourceTimeout);
       if (dur != null) return dur;
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       _log('PlayerBloc: loadQueue failed ($e), falling back to single setUrl');
     }
 
+    if (generation != _playbackGeneration) return null;
     return await _audioPlayer
         .setUrl(
           resolvedSource.uri,
@@ -2418,6 +2482,8 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   ) async {
     final song = state.currentSong;
     if (song == null) return;
+    final generation = _playbackGeneration;
+    final index = state.queueIndex;
 
     try {
       final candidateStream = await _streamLoader.resolveCandidateStream(
@@ -2426,6 +2492,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
         preferredQuality: state.audioQuality,
       );
 
+      if (generation != _playbackGeneration || index != state.queueIndex || song != state.currentSong) return;
       if (candidateStream == null) {
         emit(
           state.copyWith(
@@ -2450,12 +2517,11 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
         return;
       }
 
-      final success = await _audioPlayer.switchStreamSource(
-        candidateStream,
-        song: song,
-      );
+      final success = await _withNativeSource<bool>(generation, () =>
+        _audioPlayer.switchStreamSource(candidateStream, song: song));
 
-      if (success) {
+      if (generation != _playbackGeneration || index != state.queueIndex) return;
+      if (success == true) {
         emit(
           state.copyWith(
             currentStreamInfo: candidateStream,
@@ -2688,10 +2754,12 @@ class _BufferingChangedEvent extends PlayerEvent {
 
 /// Internal event for completion
 class _CompletedEvent extends PlayerEvent {
-  const _CompletedEvent();
+  final int generation;
+  final int index;
+  const _CompletedEvent(this.generation, this.index);
 
   @override
-  List<Object?> get props => [];
+  List<Object?> get props => [generation, index];
 }
 
 /// Alias for backwards compatibility with internal calls

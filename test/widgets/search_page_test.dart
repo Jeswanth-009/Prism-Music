@@ -1,3 +1,4 @@
+import 'package:prism_music/presentation/blocs/player/player_event.dart';
 import 'package:fpdart/fpdart.dart' show Right;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -110,6 +111,8 @@ void main() {
     expect(playerBloc.state.currentSong?.title, 'Fade To Black');
     expect(playerBloc.state.queue.first.title, 'Fade To Black');
     expect(playerBloc.state.queue.take(1).map((s) => s.id), ['s1']);
+    playerBloc.add(const PauseEvent());
+    await tester.pump();
   });
 
   testWidgets('renders complete multi-type sections when filter is all', (tester) async {
@@ -190,6 +193,8 @@ void main() {
 
     expect(playerBloc.state.currentSong?.id, 's2');
     expect(playerBloc.state.queue.first.id, 's2');
+    playerBloc.add(const PauseEvent());
+    await tester.pump();
   });
 
   testWidgets('renders Top Match hero card with verified quality metadata when top result is present', (tester) async {
