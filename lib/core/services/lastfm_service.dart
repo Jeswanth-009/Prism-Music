@@ -1,3 +1,4 @@
+import 'user_profile_service.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -55,6 +56,27 @@ class LastFmService {
 
   String? _customApiKey;
   String? _customApiSecret;
+  String _accountProfile = 'default';
+  String _accountKey(String key) => _accountProfile == 'default' ? key : '${key}_$_accountProfile';
+
+  Future<void> deleteAccountProfile(String id) async {
+    if (id == 'default') return;
+    for (final key in [secureKeyCustomApiKey, secureKeyCustomApiSecret, secureKeySession, secureKeyUsername]) {
+      await _secureStorage.delete(key: '${key}_$id');
+    }
+  }
+
+  Future<void> prepareAccountProfile(String id) async {
+    _accountProfile = id;
+    _sessionKey = null;
+    _username = null;
+    _customApiKey = null;
+    _customApiSecret = null;
+    _staticCustomApiKey = null;
+    _staticCustomApiSecret = null;
+    await initialize();
+  }
+
   String? _sessionKey;
   String? _username;
 
@@ -95,17 +117,17 @@ class LastFmService {
   Future<void> initialize() async {
     try {
       // 1. Read custom credentials if saved
-      _customApiKey = await _secureStorage.read(key: secureKeyCustomApiKey);
-      _customApiSecret = await _secureStorage.read(key: secureKeyCustomApiSecret);
+      _customApiKey = await _secureStorage.read(key: _accountKey(secureKeyCustomApiKey));
+      _customApiSecret = await _secureStorage.read(key: _accountKey(secureKeyCustomApiSecret));
       _staticCustomApiKey = _customApiKey;
       _staticCustomApiSecret = _customApiSecret;
 
       // 2. Read session key and username from OS-backed secure storage.
-      _sessionKey = await _secureStorage.read(key: secureKeySession);
-      _username = await _secureStorage.read(key: secureKeyUsername);
+      _sessionKey = await _secureStorage.read(key: _accountKey(secureKeySession));
+      _username = await _secureStorage.read(key: _accountKey(secureKeyUsername));
 
       // 3. Read-through migration from legacy plain-text Hive box if present.
-      if (_sessionKey == null || _username == null) {
+      if (_accountProfile == "default" && (_sessionKey == null || _username == null)) {
         await _migrateFromLegacyHiveBox();
       }
     } catch (e, stack) {
@@ -118,6 +140,9 @@ class LastFmService {
     required String apiKey,
     required String apiSecret,
   }) async {
+    if (UserProfileService.instance.isSwitching) throw StateError('Profile switch in progress');
+    final keyName = _accountKey(secureKeyCustomApiKey);
+    final secretName = _accountKey(secureKeyCustomApiSecret);
     final trimmedKey = apiKey.trim();
     final trimmedSecret = apiSecret.trim();
     if (trimmedKey.isEmpty || trimmedSecret.isEmpty) {
@@ -127,8 +152,8 @@ class LastFmService {
     _customApiSecret = trimmedSecret;
     _staticCustomApiKey = _customApiKey;
     _staticCustomApiSecret = _customApiSecret;
-    await _secureStorage.write(key: secureKeyCustomApiKey, value: _customApiKey);
-    await _secureStorage.write(key: secureKeyCustomApiSecret, value: _customApiSecret);
+    await _secureStorage.write(key: keyName, value: trimmedKey);
+    await _secureStorage.write(key: secretName, value: trimmedSecret);
   }
 
   /// Removes custom Last.fm credentials and logs out active session.
@@ -137,8 +162,8 @@ class LastFmService {
     _customApiSecret = null;
     _staticCustomApiKey = null;
     _staticCustomApiSecret = null;
-    await _secureStorage.delete(key: secureKeyCustomApiKey);
-    await _secureStorage.delete(key: secureKeyCustomApiSecret);
+    await _secureStorage.delete(key: _accountKey(secureKeyCustomApiKey));
+    await _secureStorage.delete(key: _accountKey(secureKeyCustomApiSecret));
     await logout();
   }
 
@@ -163,11 +188,11 @@ class LastFmService {
 
         if (legacyKey != null && legacyKey.isNotEmpty && _sessionKey == null) {
           _sessionKey = legacyKey;
-          await _secureStorage.write(key: secureKeySession, value: legacyKey);
+          await _secureStorage.write(key: _accountKey(secureKeySession), value: legacyKey);
         }
         if (legacyUser != null && legacyUser.isNotEmpty && _username == null) {
           _username = legacyUser;
-          await _secureStorage.write(key: secureKeyUsername, value: legacyUser);
+          await _secureStorage.write(key: _accountKey(secureKeyUsername), value: legacyUser);
         }
 
         // Delete plain-text credentials from disk and close the legacy box.
@@ -180,9 +205,9 @@ class LastFmService {
   }
 
   bool get isAuthenticated =>
-      hasValidCredentials && _sessionKey != null && _sessionKey!.isNotEmpty;
+      (_accountProfile == UserProfileService.instance.getActiveProfile().id && !UserProfileService.instance.isSwitching) && hasValidCredentials && _sessionKey != null && _sessionKey!.isNotEmpty;
 
-  String? get username => _username;
+  String? get username => _accountProfile == UserProfileService.instance.getActiveProfile().id && !UserProfileService.instance.isSwitching ? _username : null;
 
   // Generate API signature for authenticated requests
   String _generateSignature(Map<String, String> params) {
@@ -194,6 +219,8 @@ class LastFmService {
   }
 
   Future<bool> authenticate(String username, String password) async {
+    if (UserProfileService.instance.isSwitching) return false;
+    final profile = _accountProfile;
     if (!hasValidCredentials) return false;
 
     try {
@@ -220,10 +247,11 @@ class LastFmService {
         if (data is Map && data.containsKey('session')) {
           final session = data['session'];
           if (session is Map && session['key'] != null) {
+            if (profile != _accountProfile || UserProfileService.instance.isSwitching) return false;
             _sessionKey = session['key'].toString();
             _username = username;
-            await _secureStorage.write(key: secureKeySession, value: _sessionKey!);
-            await _secureStorage.write(key: secureKeyUsername, value: username);
+            await _secureStorage.write(key: _accountKey(secureKeySession), value: _sessionKey!);
+            await _secureStorage.write(key: _accountKey(secureKeyUsername), value: username);
             return true;
           }
         }
@@ -240,8 +268,8 @@ class LastFmService {
     _sessionKey = null;
     _username = null;
     try {
-      await _secureStorage.delete(key: secureKeySession);
-      await _secureStorage.delete(key: secureKeyUsername);
+      await _secureStorage.delete(key: _accountKey(secureKeySession));
+      await _secureStorage.delete(key: _accountKey(secureKeyUsername));
     } catch (e, stack) {
       logError('Last.fm logout error', e, stack);
     }

@@ -1,3 +1,4 @@
+import 'user_profile_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -44,10 +45,16 @@ class KidsModeService extends ChangeNotifier {
   int _failedAttempts = 0;
   DateTime? _lockoutUntil;
 
-  bool get isEnabled => _isEnabled;
-  bool get blockExplicitTracks => _isEnabled ? _blockExplicitTracks : false;
-  bool get maskExplicitLyrics => _isEnabled ? _maskExplicitLyrics : false;
-  bool get hasPin => _hasPinSetFlag || (_pinHash != null && _pinHash!.isNotEmpty);
+  bool get isEnabled =>
+      _isEnabled || UserProfileService.instance.getActiveProfile().isKidsMode;
+  bool get blockExplicitTracks =>
+      UserProfileService.instance.getActiveProfile().isKidsMode ||
+      (isEnabled && _blockExplicitTracks);
+  bool get maskExplicitLyrics =>
+      UserProfileService.instance.getActiveProfile().isKidsMode ||
+      (isEnabled && _maskExplicitLyrics);
+  bool get hasPin =>
+      _hasPinSetFlag || (_pinHash != null && _pinHash!.isNotEmpty);
   bool get isLockedOut =>
       _lockoutUntil != null && DateTime.now().isBefore(_lockoutUntil!);
   Duration get remainingLockout =>
@@ -98,7 +105,8 @@ class KidsModeService extends ChangeNotifier {
       _lockoutUntil = null;
 
       _box = await Hive.openBox(_boxName);
-      _isEnabled = _box?.get(_kEnabledKey, defaultValue: false) as bool? ?? false;
+      _isEnabled =
+          _box?.get(_kEnabledKey, defaultValue: false) as bool? ?? false;
       _blockExplicitTracks =
           _box?.get(_kBlockExplicitKey, defaultValue: true) as bool? ?? true;
       _maskExplicitLyrics =
@@ -106,7 +114,8 @@ class KidsModeService extends ChangeNotifier {
       _hasPinSetFlag =
           _box?.get(_kHasPinFlagKey, defaultValue: false) as bool? ?? false;
       _failedAttempts =
-          (_box?.get(_kFailedAttemptsKey, defaultValue: 0) as num?)?.toInt() ?? 0;
+          (_box?.get(_kFailedAttemptsKey, defaultValue: 0) as num?)?.toInt() ??
+          0;
       final lockoutMs = _box?.get(_kLockoutUntilKey) as int?;
       _lockoutUntil = lockoutMs != null
           ? DateTime.fromMillisecondsSinceEpoch(lockoutMs)
@@ -148,8 +157,10 @@ class KidsModeService extends ChangeNotifier {
   }
 
   Future<void> setBlockExplicitTracks(bool enabled, {String? pin}) async {
-    if (_isEnabled && hasPin && !enabled && (pin == null || !verifyPin(pin))) {
-      throw StateError('Kids Mode PIN verification is required to weaken explicit track filter.');
+    if (isEnabled && hasPin && !enabled && (pin == null || !verifyPin(pin))) {
+      throw StateError(
+        'Kids Mode PIN verification is required to weaken explicit track filter.',
+      );
     }
     _blockExplicitTracks = enabled;
     await _box?.put(_kBlockExplicitKey, enabled);
@@ -157,8 +168,10 @@ class KidsModeService extends ChangeNotifier {
   }
 
   Future<void> setMaskExplicitLyrics(bool enabled, {String? pin}) async {
-    if (_isEnabled && hasPin && !enabled && (pin == null || !verifyPin(pin))) {
-      throw StateError('Kids Mode PIN verification is required to weaken explicit lyrics filter.');
+    if (isEnabled && hasPin && !enabled && (pin == null || !verifyPin(pin))) {
+      throw StateError(
+        'Kids Mode PIN verification is required to weaken explicit lyrics filter.',
+      );
     }
     _maskExplicitLyrics = enabled;
     await _box?.put(_kMaskLyricsKey, enabled);
@@ -174,7 +187,9 @@ class KidsModeService extends ChangeNotifier {
 
     final rand = Random.secure();
     final saltBytes = List<int>.generate(16, (_) => rand.nextInt(256));
-    final salt = saltBytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final salt = saltBytes
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
     final hash = _hashPin(pin, salt);
 
     try {
@@ -228,8 +243,10 @@ class KidsModeService extends ChangeNotifier {
     _failedAttempts++;
     unawaited(_box?.put(_kFailedAttemptsKey, _failedAttempts));
     if (_failedAttempts >= 5) {
-      final backoffSec =
-          (30 * (1 << (_failedAttempts - 5).clamp(0, 10))).clamp(30, 900);
+      final backoffSec = (30 * (1 << (_failedAttempts - 5).clamp(0, 10))).clamp(
+        30,
+        900,
+      );
       _lockoutUntil = DateTime.now().add(Duration(seconds: backoffSec));
       unawaited(
         _box?.put(_kLockoutUntilKey, _lockoutUntil!.millisecondsSinceEpoch),
@@ -250,7 +267,9 @@ class KidsModeService extends ChangeNotifier {
   /// Sets Kids Mode enabled state directly (requires verifyPinAndDisable when a PIN is set)
   Future<void> setKidsModeEnabled(bool enabled) async {
     if (!enabled && hasPin) {
-      throw StateError('Kids Mode PIN verification is required to disable Kids Mode.');
+      throw StateError(
+        'Kids Mode PIN verification is required to disable Kids Mode.',
+      );
     }
     _isEnabled = enabled;
     await _box?.put(_kEnabledKey, enabled);
@@ -258,7 +277,8 @@ class KidsModeService extends ChangeNotifier {
   }
 
   /// Alias for setKidsModeEnabled
-  Future<void> setEnabledWithoutPin(bool enabled) => setKidsModeEnabled(enabled);
+  Future<void> setEnabledWithoutPin(bool enabled) =>
+      setKidsModeEnabled(enabled);
 
   /// Verifies entered PIN against stored cryptographic hash.
   /// Fail-closed if a PIN is flagged as configured but secure storage failed.
@@ -320,7 +340,9 @@ class KidsModeService extends ChangeNotifier {
   }
 
   String _legacy10kHashPin(String pin, String salt) {
-    var digest = sha256.convert(utf8.encode('$pin:$salt:prism_kids_safety')).bytes;
+    var digest = sha256
+        .convert(utf8.encode('$pin:$salt:prism_kids_safety'))
+        .bytes;
     for (var i = 0; i < 10000; i++) {
       digest = sha256.convert([...digest, ...utf8.encode(salt)]).bytes;
     }
@@ -334,7 +356,7 @@ class KidsModeService extends ChangeNotifier {
 
   /// Returns true if a song is safe for children (not explicit)
   bool isSongChildSafe(Song song) {
-    if (!_isEnabled || !_blockExplicitTracks) return true;
+    if (!blockExplicitTracks) return true;
     if (song.isExplicit) return false;
 
     final title = song.title;
@@ -354,13 +376,13 @@ class KidsModeService extends ChangeNotifier {
 
   /// Filters a list of songs to only include child-safe songs
   List<Song> filterChildSafeSongs(List<Song> songs) {
-    if (!_isEnabled) return songs;
+    if (!isEnabled) return songs;
     return songs.where(isSongChildSafe).toList();
   }
 
   /// Sanitizes text (e.g. lyrics or title) by masking profanity
   String sanitizeText(String text) {
-    if (!_isEnabled || !_maskExplicitLyrics) return text;
+    if (!maskExplicitLyrics) return text;
 
     String clean = text;
     for (final regex in _explicitPatterns) {

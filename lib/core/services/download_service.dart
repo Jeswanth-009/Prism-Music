@@ -1,3 +1,4 @@
+import 'user_profile_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -158,6 +159,20 @@ class DownloadService {
   final Set<String> _activeDownloadIds = {};
 
   Box? _downloadBox;
+  String _downloadProfile = 'default';
+  int _operations = 0;
+
+  Future<void> prepareProfile(String profileId) async {
+    if (_operations > 0 || _activeDownloadIds.isNotEmpty || _downloadQueue.isNotEmpty) {
+      throw StateError('Finish or cancel downloads before switching profiles');
+    }
+    final name = UserProfileService.instance.scopedBoxName(_downloadBoxName, profileId: profileId);
+    final box = await Hive.openBox(name);
+    _downloadBox = box;
+    _downloadProfile = profileId;
+    _downloadProgress.clear();
+    _rebuildSecondaryIndex();
+  }
   final Map<String, String> _secondaryKeyIndex = {};
   final Map<String, DownloadInfo> _downloadProgress = {};
   final List<Function(DownloadInfo)> _listeners = [];
@@ -167,9 +182,9 @@ class DownloadService {
     Dio? dio,
     SettingsService? settingsService,
     LyricsDataSource? lyricsDataSource,
-  })  : _dio = dio ?? Dio(),
-        _settingsService = settingsService ?? SettingsService.instance,
-        _lyricsDataSource = lyricsDataSource;
+  }) : _dio = dio ?? Dio(),
+       _settingsService = settingsService ?? SettingsService.instance,
+       _lyricsDataSource = lyricsDataSource;
 
   /// Sort queue by priority descending (high > normal > low), then FIFO
   void _sortQueue() {
@@ -181,7 +196,10 @@ class DownloadService {
   }
 
   /// Bump priority of a queued song (e.g. user taps "Download Now" on a queued song)
-  bool bumpPriority(String songId, [DownloadPriority priority = DownloadPriority.high]) {
+  bool bumpPriority(
+    String songId, [
+    DownloadPriority priority = DownloadPriority.high,
+  ]) {
     final idx = _downloadQueue.indexWhere((q) => q.song.playableId == songId);
     if (idx != -1) {
       _downloadQueue[idx].priority = priority;
@@ -195,7 +213,9 @@ class DownloadService {
   List<QueuedDownload> get queuedDownloads => List.unmodifiable(_downloadQueue);
 
   /// Check whether total downloaded storage + estimated download size fits in quota
-  Future<bool> checkStorageQuotaAllowed({int estimatedBytes = 8 * 1024 * 1024}) async {
+  Future<bool> checkStorageQuotaAllowed({
+    int estimatedBytes = 8 * 1024 * 1024,
+  }) async {
     final quotaMB = _settingsService.downloadStorageQuotaMB;
     if (quotaMB <= 0) return true; // 0 = unlimited
 
@@ -206,12 +226,7 @@ class DownloadService {
 
   Future<void> initialize() async {
     try {
-      if (Hive.isBoxOpen(_downloadBoxName)) {
-        _downloadBox = Hive.box(_downloadBoxName);
-      } else {
-        _downloadBox = await Hive.openBox(_downloadBoxName);
-      }
-      _rebuildSecondaryIndex();
+      await prepareProfile(UserProfileService.instance.getActiveProfile().id);
     } catch (e, stack) {
       logError('Download service initialization error', e, stack);
     }
@@ -263,18 +278,21 @@ class DownloadService {
   }
 
   /// Map of all current download progresses/statuses keyed by songId
-  Map<String, DownloadInfo> get activeDownloads => Map.unmodifiable(_downloadProgress);
+  Map<String, DownloadInfo> get activeDownloads =>
+      Map.unmodifiable(_downloadProgress);
 
   /// Get status info for a specific song
   DownloadInfo? getDownloadInfo(String songId) => _downloadProgress[songId];
 
   /// Get download directory (uses custom path from settings if available)
   Future<Directory> _getDownloadDirectory() async {
+    final profile = _downloadProfile;
+    String scoped(String base) => profile == 'default' ? base : '$base/$profile';
     final customPath = _settingsService.downloadFolderPath;
 
     // Try custom path first when provided
     if (customPath != null && customPath.isNotEmpty) {
-      final customDir = Directory(customPath);
+      final customDir = Directory(scoped(customPath));
       try {
         if (!await customDir.exists()) {
           await customDir.create(recursive: true);
@@ -289,7 +307,7 @@ class DownloadService {
     try {
       final extDir = await getExternalStorageDirectory();
       if (extDir != null) {
-        final dir = Directory('${extDir.path}/Downloads/PrismMusic/Audio');
+        final dir = Directory(scoped('${extDir.path}/Downloads/PrismMusic/Audio'));
         if (!await dir.exists()) {
           await dir.create(recursive: true);
         }
@@ -302,13 +320,15 @@ class DownloadService {
     // Fallback: app documents (always writable, scoped to application)
     try {
       final appDir = await getApplicationDocumentsDirectory();
-      final fallbackDir = Directory('${appDir.path}/Downloads/PrismMusic/Audio');
+      final fallbackDir = Directory(
+        scoped('${appDir.path}/Downloads/PrismMusic/Audio'),
+      );
       if (!await fallbackDir.exists()) {
         await fallbackDir.create(recursive: true);
       }
       return fallbackDir;
     } catch (_) {
-      final fallback = Directory('./build/test_downloads');
+      final fallback = Directory(scoped('./build/test_downloads'));
       if (!fallback.existsSync()) {
         fallback.createSync(recursive: true);
       }
@@ -323,6 +343,13 @@ class DownloadService {
   }
 
   /// Check if song is downloaded
+  bool isDownloadedChildSafe(String songId) {
+    if (!KidsModeService.instance.blockExplicitTracks) return true;
+    final record = _downloadBox?.get(songId) ??
+        _downloadBox?.get(_secondaryKeyIndex[songId]);
+    return record is Map && record['isExplicit'] == false;
+  }
+
   bool isDownloaded(String songId) {
     var info = _downloadBox?.get(songId) as Map?;
     if (info == null && _secondaryKeyIndex.containsKey(songId)) {
@@ -349,9 +376,16 @@ class DownloadService {
   /// Check if song is downloaded using any available provider identifier or ISRC
   bool isSongDownloaded(Song song) {
     if (isDownloaded(song.playableId)) return true;
-    if (song.isrc != null && song.isrc!.isNotEmpty && isDownloaded(song.isrc!)) return true;
-    if (song.youtubeId != null && song.youtubeId!.isNotEmpty && isDownloaded(song.youtubeId!)) return true;
-    if (song.jioSaavnId != null && song.jioSaavnId!.isNotEmpty && isDownloaded(song.jioSaavnId!)) return true;
+    if (song.isrc != null && song.isrc!.isNotEmpty && isDownloaded(song.isrc!))
+      return true;
+    if (song.youtubeId != null &&
+        song.youtubeId!.isNotEmpty &&
+        isDownloaded(song.youtubeId!))
+      return true;
+    if (song.jioSaavnId != null &&
+        song.jioSaavnId!.isNotEmpty &&
+        isDownloaded(song.jioSaavnId!))
+      return true;
     if (song.id.isNotEmpty && isDownloaded(song.id)) return true;
     return false;
   }
@@ -359,10 +393,14 @@ class DownloadService {
   /// Get local path for a song using any matching key
   String? getLocalPathForSong(Song song) {
     if (isDownloaded(song.playableId)) return getLocalPath(song.playableId);
-    if (song.isrc != null && isDownloaded(song.isrc!)) return getLocalPath(song.isrc!);
-    if (song.youtubeId != null && isDownloaded(song.youtubeId!)) return getLocalPath(song.youtubeId!);
-    if (song.jioSaavnId != null && isDownloaded(song.jioSaavnId!)) return getLocalPath(song.jioSaavnId!);
-    if (song.id.isNotEmpty && isDownloaded(song.id)) return getLocalPath(song.id);
+    if (song.isrc != null && isDownloaded(song.isrc!))
+      return getLocalPath(song.isrc!);
+    if (song.youtubeId != null && isDownloaded(song.youtubeId!))
+      return getLocalPath(song.youtubeId!);
+    if (song.jioSaavnId != null && isDownloaded(song.jioSaavnId!))
+      return getLocalPath(song.jioSaavnId!);
+    if (song.id.isNotEmpty && isDownloaded(song.id))
+      return getLocalPath(song.id);
     return null;
   }
 
@@ -371,11 +409,11 @@ class DownloadService {
     if (_downloadProgress.containsKey(songId)) {
       return _downloadProgress[songId]!.status;
     }
-    
+
     if (isDownloaded(songId)) {
       return DownloadStatus.completed;
     }
-    
+
     return DownloadStatus.notDownloaded;
   }
 
@@ -401,6 +439,10 @@ class DownloadService {
     AudioQuality? quality,
     DownloadPriority priority = DownloadPriority.normal,
   }) async {
+    if (UserProfileService.instance.isSwitching ||
+        _downloadProfile != UserProfileService.instance.getActiveProfile().id) return false;
+    _operations++;
+    try {
     if (!KidsModeService.instance.isSongChildSafe(song)) {
       logDebug('Kids Mode blocked download: ${song.title}');
       return false;
@@ -417,7 +459,8 @@ class DownloadService {
       try {
         final plugin = DeviceInfoPlugin();
         final androidInfo = await plugin.androidInfo;
-        if (androidInfo.version.sdkInt < 30 && !await Permission.storage.isGranted) {
+        if (androidInfo.version.sdkInt < 30 &&
+            !await Permission.storage.isGranted) {
           await Permission.storage.request();
         }
       } catch (e) {
@@ -444,10 +487,13 @@ class DownloadService {
     if (_settingsService.downloadWifiOnly) {
       try {
         final connectivityResults = await Connectivity().checkConnectivity();
-        final hasWifi = connectivityResults.contains(ConnectivityResult.wifi) ||
+        final hasWifi =
+            connectivityResults.contains(ConnectivityResult.wifi) ||
             connectivityResults.contains(ConnectivityResult.ethernet);
         if (!hasWifi) {
-          logDebug('Download skipped: Wi-Fi only is enabled and network is not Wi-Fi');
+          logDebug(
+            'Download skipped: Wi-Fi only is enabled and network is not Wi-Fi',
+          );
           final blockedInfo = DownloadInfo(
             songId: song.playableId,
             status: DownloadStatus.failed,
@@ -486,7 +532,9 @@ class DownloadService {
     }
 
     if (_activeDownloadIds.length >= _maxConcurrentDownloads) {
-      logDebug('Max concurrent downloads reached ($_maxConcurrentDownloads). Queueing: ${song.title} (priority: ${priority.name})');
+      logDebug(
+        'Max concurrent downloads reached ($_maxConcurrentDownloads). Queueing: ${song.title} (priority: ${priority.name})',
+      );
       final completer = Completer<bool>();
       final queuedInfo = DownloadInfo(
         songId: song.playableId,
@@ -508,10 +556,17 @@ class DownloadService {
       );
       _sortQueue();
       _notifyListeners(queuedInfo);
-      return completer.future;
+      return await completer.future;
     }
 
-    return _executeDownload(song, resolvedStream: resolvedStream, quality: quality);
+    return await _executeDownload(
+      song,
+      resolvedStream: resolvedStream,
+      quality: quality,
+    );
+    } finally {
+      _operations--;
+    }
   }
 
   Future<bool> _executeDownload(
@@ -540,24 +595,27 @@ class DownloadService {
     final next = _downloadQueue.removeAt(0);
     // If was cancelled while queued, advance to next
     if (!_downloadProgress.containsKey(next.song.playableId) ||
-        _downloadProgress[next.song.playableId]!.status != DownloadStatus.queued) {
+        _downloadProgress[next.song.playableId]!.status !=
+            DownloadStatus.queued) {
       _processNextInQueue();
       return;
     }
 
     _executeDownload(
-      next.song,
-      resolvedStream: next.resolvedStream,
-      quality: next.quality,
-    ).then((success) {
-      if (!next.completer.isCompleted) {
-        next.completer.complete(success);
-      }
-    }).catchError((e) {
-      if (!next.completer.isCompleted) {
-        next.completer.complete(false);
-      }
-    });
+          next.song,
+          resolvedStream: next.resolvedStream,
+          quality: next.quality,
+        )
+        .then((success) {
+          if (!next.completer.isCompleted) {
+            next.completer.complete(success);
+          }
+        })
+        .catchError((e) {
+          if (!next.completer.isCompleted) {
+            next.completer.complete(false);
+          }
+        });
   }
 
   Future<bool> _downloadSongInternal(
@@ -595,7 +653,8 @@ class DownloadService {
         streamUrl = song.streamUrl!;
       } else {
         try {
-          final effectiveQuality = quality ??
+          final effectiveQuality =
+              quality ??
               AudioQuality.fromString(_settingsService.downloadAudioQuality);
           final streamInfo = await _streamLoaderService.loadStream(
             song,
@@ -613,8 +672,9 @@ class DownloadService {
       if (streamUrl == null || !isAcceptableStreamUrl(streamUrl)) {
         downloadInfo = downloadInfo.copyWith(
           status: DownloadStatus.failed,
-          error:
-              streamUrl == null ? 'Failed to get stream URL' : 'Stream URL failed validation',
+          error: streamUrl == null
+              ? 'Failed to get stream URL'
+              : 'Stream URL failed validation',
         );
         if (streamUrl != null) {
           logError('Rejected untrusted stream URL scheme/host for download');
@@ -627,7 +687,7 @@ class DownloadService {
 
       // Get download directory
       final downloadDir = await _getDownloadDirectory();
-      
+
       // Create safe filename (id and title are untrusted provider data)
       final fileName = downloadFileName(
         song.playableId,
@@ -689,7 +749,10 @@ class DownloadService {
             responseType: ResponseType.stream,
             followRedirects: false,
             validateStatus: (status) =>
-                status != null && (status == 200 || status == 206 || (status >= 300 && status < 400)),
+                status != null &&
+                (status == 200 ||
+                    status == 206 ||
+                    (status >= 300 && status < 400)),
             sendTimeout: const Duration(seconds: 60),
             receiveTimeout: const Duration(seconds: 60),
           ),
@@ -703,7 +766,9 @@ class DownloadService {
           }
           final nextUri = Uri.parse(currentUrl).resolve(location);
           if (!isAcceptableStreamUrl(nextUri.toString())) {
-            throw Exception('Blocked insecure redirect target: ${nextUri.host}');
+            throw Exception(
+              'Blocked insecure redirect target: ${nextUri.host}',
+            );
           }
           currentUrl = nextUri.toString();
           continue;
@@ -717,26 +782,35 @@ class DownloadService {
 
       final contentRange = response.headers.value('content-range');
       var rangeOffsetMatches = false;
-      if (response.statusCode == 206 && existingBytes > 0 && contentRange != null) {
-        final match = RegExp(r'^bytes\s+(\d+)-(\d+|\*)/(\d+|\*)$', caseSensitive: false)
-            .firstMatch(contentRange.trim());
+      if (response.statusCode == 206 &&
+          existingBytes > 0 &&
+          contentRange != null) {
+        final match = RegExp(
+          r'^bytes\s+(\d+)-(\d+|\*)/(\d+|\*)$',
+          caseSensitive: false,
+        ).firstMatch(contentRange.trim());
         if (match != null) {
           final startByte = int.tryParse(match.group(1)!);
           rangeOffsetMatches = startByte == existingBytes;
         }
       }
       final isPartial = response.statusCode == 206 && rangeOffsetMatches;
-      final fileMode = (isPartial && existingBytes > 0) ? FileMode.append : FileMode.write;
+      final fileMode = (isPartial && existingBytes > 0)
+          ? FileMode.append
+          : FileMode.write;
       if (!isPartial) {
         existingBytes = 0;
       }
 
       final responseEtag = response.headers.value('etag')?.trim();
       try {
-        await tempMetaFile.writeAsString(jsonEncode({
-          'url': streamUrl,
-          if (responseEtag != null && responseEtag.isNotEmpty) 'etag': responseEtag,
-        }));
+        await tempMetaFile.writeAsString(
+          jsonEncode({
+            'url': streamUrl,
+            if (responseEtag != null && responseEtag.isNotEmpty)
+              'etag': responseEtag,
+          }),
+        );
       } catch (_) {}
 
       final responseBody = response.data;
@@ -744,9 +818,15 @@ class DownloadService {
         throw Exception('Received empty response body for download');
       }
 
-      final rawContentLength = response.headers.value(Headers.contentLengthHeader);
-      final streamLength = rawContentLength != null ? int.tryParse(rawContentLength) ?? -1 : -1;
-      final totalExpectedBytes = streamLength > 0 ? (existingBytes + streamLength) : -1;
+      final rawContentLength = response.headers.value(
+        Headers.contentLengthHeader,
+      );
+      final streamLength = rawContentLength != null
+          ? int.tryParse(rawContentLength) ?? -1
+          : -1;
+      final totalExpectedBytes = streamLength > 0
+          ? (existingBytes + streamLength)
+          : -1;
 
       final sink = tempFile.openWrite(mode: fileMode);
       int totalReceived = existingBytes;
@@ -756,7 +836,10 @@ class DownloadService {
           sink.add(chunk);
           totalReceived += chunk.length;
           if (totalExpectedBytes > 0) {
-            final progress = (totalReceived / totalExpectedBytes).clamp(0.0, 1.0);
+            final progress = (totalReceived / totalExpectedBytes).clamp(
+              0.0,
+              1.0,
+            );
             final progressInf = downloadInfo.copyWith(progress: progress);
             _downloadProgress[song.playableId] = progressInf;
             _notifyListeners(progressInf);
@@ -767,7 +850,8 @@ class DownloadService {
         await sink.close();
       }
 
-      final contentType = response.headers.value(Headers.contentTypeHeader) ?? '';
+      final contentType =
+          response.headers.value(Headers.contentTypeHeader) ?? '';
 
       if (!await tempFile.exists()) {
         throw Exception('Download finished but file was not created');
@@ -776,17 +860,22 @@ class DownloadService {
       final fileSize = await tempFile.length();
       if (fileSize < _minValidAudioBytes) {
         await tempFile.delete();
-        throw Exception('Downloaded file is too small ($fileSize bytes) and likely invalid');
+        throw Exception(
+          'Downloaded file is too small ($fileSize bytes) and likely invalid',
+        );
       }
 
-      if (!_isLikelyAudioContentType(contentType) || !await _looksLikeAudioFile(tempFile)) {
+      if (!_isLikelyAudioContentType(contentType) ||
+          !await _looksLikeAudioFile(tempFile)) {
         await tempFile.delete();
-        throw Exception('Downloaded content is not a valid audio file (content-type: $contentType)');
+        throw Exception(
+          'Downloaded content is not a valid audio file (content-type: $contentType)',
+        );
       }
 
       // Compute SHA-256 checksum via streaming (never load full audio file into RAM)
-      final calculatedChecksum =
-          (await sha256.bind(tempFile.openRead()).first).toString();
+      final calculatedChecksum = (await sha256.bind(tempFile.openRead()).first)
+          .toString();
 
       // Atomically promote validated temp file while preserving previous valid file on failure
       final targetFile = File(filePath);
@@ -882,11 +971,17 @@ class DownloadService {
         'container': resolvedStream?.container ?? '',
         'bitrate': resolvedStream?.bitrate ?? 0,
         'isrc': song.isrc,
+        'isExplicit': song.isExplicit,
         'checksum': calculatedChecksum,
         'quality': resolvedStream != null
             ? resolvedStream.quality.name
             : (quality?.name ?? 'unknown'),
-        'requestedQuality': (quality ?? AudioQuality.fromString(_settingsService.downloadAudioQuality)).name,
+        'requestedQuality':
+            (quality ??
+                    AudioQuality.fromString(
+                      _settingsService.downloadAudioQuality,
+                    ))
+                .name,
         'downloadedAt': DateTime.now().toIso8601String(),
       };
       await _downloadBox?.put(song.playableId, downloadRecord);
@@ -909,7 +1004,9 @@ class DownloadService {
 
       // Check if download was cancelled
       if (e is DioException && e.type == DioExceptionType.cancel) {
-        logDebug('Download cancelled for: ${song.title} (partial download kept for resume)');
+        logDebug(
+          'Download cancelled for: ${song.title} (partial download kept for resume)',
+        );
         _downloadProgress.remove(song.playableId);
         _notifyListeners(
           DownloadInfo(
@@ -922,9 +1019,9 @@ class DownloadService {
         );
         return false;
       }
-      
+
       logError('Error downloading song', e, stack);
-      
+
       var errorInfo = DownloadInfo(
         songId: song.playableId,
         status: DownloadStatus.failed,
@@ -936,13 +1033,15 @@ class DownloadService {
       _downloadProgress[song.playableId] = errorInfo;
       _notifyListeners(errorInfo);
       _cancelTokens.remove(song.playableId);
-      
+
       return false;
     }
   }
 
   /// Delete downloaded song
   Future<bool> deleteSong(String songId) async {
+    if (UserProfileService.instance.isSwitching) return false;
+    _operations++;
     try {
       final info = _downloadBox?.get(songId) as Map?;
       if (info == null) return false;
@@ -953,7 +1052,8 @@ class DownloadService {
       }
 
       final artworkPath = info['localArtworkPath'] as String?;
-      if (artworkPath != null && await DownloadPathGuard.canDelete(artworkPath)) {
+      if (artworkPath != null &&
+          await DownloadPathGuard.canDelete(artworkPath)) {
         final af = File(artworkPath);
         if (await af.exists()) await af.delete();
       }
@@ -965,7 +1065,8 @@ class DownloadService {
       }
 
       final tempFile = File('$localPath.tmp');
-      if (await tempFile.exists() && await DownloadPathGuard.canDelete(tempFile.path)) {
+      if (await tempFile.exists() &&
+          await DownloadPathGuard.canDelete(tempFile.path)) {
         await tempFile.delete();
       }
 
@@ -978,12 +1079,14 @@ class DownloadService {
       );
       _downloadProgress.remove(songId);
       _notifyListeners(removedInfo);
-      
+
       logDebug('Deleted downloaded song: $songId');
       return true;
     } catch (e, stack) {
       logError('Error deleting song', e, stack);
       return false;
+    } finally {
+      _operations--;
     }
   }
 
@@ -1020,8 +1123,11 @@ class DownloadService {
 
   Future<String?> _fetchOfflineLyrics(Song song) async {
     try {
-      final ds = _lyricsDataSource ??
-          (getIt.isRegistered<LyricsDataSource>() ? getIt<LyricsDataSource>() : null);
+      final ds =
+          _lyricsDataSource ??
+          (getIt.isRegistered<LyricsDataSource>()
+              ? getIt<LyricsDataSource>()
+              : null);
       if (ds != null) {
         final res = await ds.getSyncedLyrics(
           song.title,
@@ -1033,14 +1139,28 @@ class DownloadService {
           final buffer = StringBuffer();
           for (final line in res.syncedLyrics!) {
             final min = (line.startTimeMs ~/ 60000).toString().padLeft(2, '0');
-            final sec = ((line.startTimeMs % 60000) ~/ 1000).toString().padLeft(2, '0');
-            final hun = ((line.startTimeMs % 1000) ~/ 10).toString().padLeft(2, '0');
+            final sec = ((line.startTimeMs % 60000) ~/ 1000).toString().padLeft(
+              2,
+              '0',
+            );
+            final hun = ((line.startTimeMs % 1000) ~/ 10).toString().padLeft(
+              2,
+              '0',
+            );
             if (line.words != null && line.words!.isNotEmpty) {
               buffer.write('[$min:$sec.$hun]');
               for (final w in line.words!) {
-                final wMin = (w.startTimeMs ~/ 60000).toString().padLeft(2, '0');
-                final wSec = ((w.startTimeMs % 60000) ~/ 1000).toString().padLeft(2, '0');
-                final wHun = ((w.startTimeMs % 1000) ~/ 10).toString().padLeft(2, '0');
+                final wMin = (w.startTimeMs ~/ 60000).toString().padLeft(
+                  2,
+                  '0',
+                );
+                final wSec = ((w.startTimeMs % 60000) ~/ 1000)
+                    .toString()
+                    .padLeft(2, '0');
+                final wHun = ((w.startTimeMs % 1000) ~/ 10).toString().padLeft(
+                  2,
+                  '0',
+                );
                 buffer.write('<$wMin:$wSec.$wHun>${w.text} ');
               }
               buffer.writeln();
@@ -1081,7 +1201,9 @@ class DownloadService {
 
       final expectedSize = info['fileSize'];
       if (expectedSize is int && expectedSize > 0 && len != expectedSize) {
-        logError('Integrity check failed: file size mismatch ($len != $expectedSize)');
+        logError(
+          'Integrity check failed: file size mismatch ($len != $expectedSize)',
+        );
         return false;
       }
 
@@ -1092,10 +1214,12 @@ class DownloadService {
 
       final expectedChecksum = info['checksum'] as String?;
       if (expectedChecksum != null && expectedChecksum.isNotEmpty) {
-        final actualChecksum =
-            (await sha256.bind(file.openRead()).first).toString();
+        final actualChecksum = (await sha256.bind(file.openRead()).first)
+            .toString();
         if (actualChecksum != expectedChecksum) {
-          logError('Integrity check failed: checksum mismatch (expected $expectedChecksum, got $actualChecksum)');
+          logError(
+            'Integrity check failed: checksum mismatch (expected $expectedChecksum, got $actualChecksum)',
+          );
           return false;
         }
       }
@@ -1110,7 +1234,7 @@ class DownloadService {
   /// Get all downloaded songs
   List<Map<String, dynamic>> getAllDownloadedSongs() {
     if (_downloadBox == null) return [];
-    
+
     final songs = <Map<String, dynamic>>[];
     for (final key in _downloadBox!.keys) {
       final info = _downloadBox!.get(key) as Map?;
@@ -1149,12 +1273,13 @@ class DownloadService {
       title: songData['title'] ?? 'Unknown',
       artist: songData['artist'] ?? 'Unknown Artist',
       duration: Duration(seconds: songData['duration'] ?? 0),
-      thumbnails: (songData['localArtworkPath'] != null &&
+      thumbnails:
+          (songData['localArtworkPath'] != null &&
               File(songData['localArtworkPath']).existsSync())
           ? Thumbnails.fromUrl(songData['localArtworkPath'])
           : (songData['thumbnailUrl'] != null
-              ? Thumbnails.fromUrl(songData['thumbnailUrl'])
-              : Thumbnails.empty()),
+                ? Thumbnails.fromUrl(songData['thumbnailUrl'])
+                : Thumbnails.empty()),
       album: songData['album'],
       artists: (songData['artists'] is List)
           ? List<String>.from(songData['artists'])
@@ -1162,6 +1287,7 @@ class DownloadService {
       isrc: songData['isrc'],
       streamUrl: songData['localPath'],
       source: MusicSource.local,
+      isExplicit: songData['isExplicit'] != false,
     );
   }
 
@@ -1188,10 +1314,14 @@ class DownloadService {
       final containsAlbum = albumNorm.contains(cleanQuery);
 
       if (containsTitle || containsArtist || containsAlbum) {
-        final simTitle =
-            UnicodeSearchMatcher.computeSimilarity(song.title, cleanQuery);
-        final simArtist =
-            UnicodeSearchMatcher.computeSimilarity(song.artist, cleanQuery);
+        final simTitle = UnicodeSearchMatcher.computeSimilarity(
+          song.title,
+          cleanQuery,
+        );
+        final simArtist = UnicodeSearchMatcher.computeSimilarity(
+          song.artist,
+          cleanQuery,
+        );
         final baseScore = containsTitle ? 1.0 : (containsArtist ? 0.8 : 0.6);
         final score = baseScore + (simTitle > simArtist ? simTitle : simArtist);
         matched.add((song: song, score: score));
@@ -1206,7 +1336,7 @@ class DownloadService {
   Future<int> getTotalDownloadSize() async {
     int totalSize = 0;
     final songs = getAllDownloadedSongs();
-    
+
     for (final song in songs) {
       final localPath = song['localPath'] as String?;
       if (localPath != null) {
@@ -1216,7 +1346,7 @@ class DownloadService {
         }
       }
     }
-    
+
     return totalSize;
   }
 
@@ -1226,8 +1356,9 @@ class DownloadService {
   /// Cancel download
   void cancelDownload(String songId) {
     // If waiting in queue, cancel and remove cleanly without I/O
-    final queueIndex =
-        _downloadQueue.indexWhere((item) => item.song.playableId == songId);
+    final queueIndex = _downloadQueue.indexWhere(
+      (item) => item.song.playableId == songId,
+    );
     if (queueIndex != -1) {
       final item = _downloadQueue.removeAt(queueIndex);
       if (!item.completer.isCompleted) {
@@ -1273,6 +1404,8 @@ class DownloadService {
   /// Reconciles storage state by purging invalid Hive records whose files no longer exist
   /// or are corrupted/truncated, and cleaning up orphaned temporary (.tmp) files.
   Future<int> reconcileStorageState() async {
+    if (UserProfileService.instance.isSwitching || _activeDownloadIds.isNotEmpty) return 0;
+    _operations++;
     int cleanedCount = 0;
     try {
       final downloadDir = await _getDownloadDirectory();
@@ -1318,6 +1451,8 @@ class DownloadService {
       }
     } catch (e, stack) {
       logError('Error reconciling download storage state', e, stack);
+    } finally {
+      _operations--;
     }
     return cleanedCount;
   }
@@ -1343,7 +1478,9 @@ class DownloadService {
 
       // Obvious HTML/XML payload check.
       final headText = String.fromCharCodes(bytes).toLowerCase().trimLeft();
-      if (headText.startsWith('<!doctype') || headText.startsWith('<html') || headText.startsWith('<?xml')) {
+      if (headText.startsWith('<!doctype') ||
+          headText.startsWith('<html') ||
+          headText.startsWith('<?xml')) {
         return false;
       }
 

@@ -14,6 +14,8 @@ class SpotifyAuthService {
 
   String? _cachedToken;
   DateTime? _tokenExpiry;
+  String? _tokenClientId;
+  String? _tokenClientSecret;
 
   SpotifyAuthService({Dio? dio, SettingsService? settingsService})
       : _dio = dio ?? Dio(),
@@ -49,13 +51,20 @@ class SpotifyAuthService {
     }
 
     // Reuse valid token if at least 5 minutes remain before expiry
-    if (_cachedToken != null &&
+    if (_tokenClientId == clientId && _tokenClientSecret == clientSecret && _cachedToken != null &&
         _tokenExpiry != null &&
         DateTime.now().isBefore(_tokenExpiry!)) {
       return _cachedToken;
     }
 
-    return _fetchToken(clientId, clientSecret);
+    final token = await _fetchToken(clientId, clientSecret);
+    if (_settingsService.spotifyClientId != clientId || _settingsService.spotifyClientSecret != clientSecret) {
+      invalidateToken();
+      return null;
+    }
+    _tokenClientId = clientId;
+    _tokenClientSecret = clientSecret;
+    return token;
   }
 
   /// Test whether the provided or stored credentials authenticate successfully.

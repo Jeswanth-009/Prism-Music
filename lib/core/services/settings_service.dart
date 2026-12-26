@@ -1,3 +1,4 @@
+import 'user_profile_service.dart';
 import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
@@ -213,6 +214,28 @@ class SettingsService {
   bool _initialized = false;
 
   FlutterSecureStorage _secureStorage;
+  String _accountProfile = 'default';
+  String _accountKey(String key) => _accountProfile == 'default' ? key : '${key}_$_accountProfile';
+
+  Future<void> deleteAccountProfile(String id) async {
+    if (id == 'default') return;
+    await _secureStorage.delete(key: '${_spotifyClientIdKey}_$id');
+    await _secureStorage.delete(key: '${_spotifyClientSecretKey}_$id');
+  }
+
+  Future<void> prepareAccountProfile(String id) async {
+    _spotifyClientId = null;
+    _spotifyClientSecret = null;
+    _accountProfile = id;
+    try {
+      _spotifyClientId = await _secureStorage.read(key: _accountKey(_spotifyClientIdKey));
+      _spotifyClientSecret = await _secureStorage.read(key: _accountKey(_spotifyClientSecretKey));
+    } catch (_) {
+      _spotifyClientId = null;
+      _spotifyClientSecret = null;
+    }
+  }
+
   String? _spotifyClientId;
   String? _spotifyClientSecret;
   String? _sentryDsn;
@@ -249,8 +272,8 @@ class SettingsService {
       }
       // Load Spotify credentials from secure storage & perform transparent migration from Hive if present
       try {
-        _spotifyClientId = await _secureStorage.read(key: _spotifyClientIdKey);
-        _spotifyClientSecret = await _secureStorage.read(key: _spotifyClientSecretKey);
+        _spotifyClientId = await _secureStorage.read(key: _accountKey(_spotifyClientIdKey));
+        _spotifyClientSecret = await _secureStorage.read(key: _accountKey(_spotifyClientSecretKey));
 
         final legacyId = _settingsBox?.get(_spotifyClientIdKey)?.toString();
         final legacySecret = _settingsBox?.get(_spotifyClientSecretKey)?.toString();
@@ -258,7 +281,7 @@ class SettingsService {
         if (legacyId != null && legacyId.isNotEmpty) {
           if (_spotifyClientId == null || _spotifyClientId!.isEmpty) {
             _spotifyClientId = legacyId.trim();
-            await _secureStorage.write(key: _spotifyClientIdKey, value: _spotifyClientId!);
+            await _secureStorage.write(key: _accountKey(_spotifyClientIdKey), value: _spotifyClientId!);
           }
           await _settingsBox?.delete(_spotifyClientIdKey);
         }
@@ -266,7 +289,7 @@ class SettingsService {
         if (legacySecret != null && legacySecret.isNotEmpty) {
           if (_spotifyClientSecret == null || _spotifyClientSecret!.isEmpty) {
             _spotifyClientSecret = legacySecret.trim();
-            await _secureStorage.write(key: _spotifyClientSecretKey, value: _spotifyClientSecret!);
+            await _secureStorage.write(key: _accountKey(_spotifyClientSecretKey), value: _spotifyClientSecret!);
           }
           await _settingsBox?.delete(_spotifyClientSecretKey);
         }
@@ -792,22 +815,23 @@ class SettingsService {
   }
 
   /// Optional Spotify Developer Client ID for uncapped imports and ISRC metadata.
-  String? get spotifyClientId => _spotifyClientId;
+  String? get spotifyClientId => _accountProfile == UserProfileService.instance.getActiveProfile().id && !UserProfileService.instance.isSwitching ? _spotifyClientId : null;
 
   /// Persist Spotify Developer Client ID.
   Future<void> setSpotifyClientId(String? id) async {
+    if (UserProfileService.instance.isSwitching) throw StateError("Profile switch in progress");
     final trimmed = id?.trim();
     if (trimmed == null || trimmed.isEmpty) {
       _spotifyClientId = null;
       try {
-        await _secureStorage.delete(key: _spotifyClientIdKey);
+        await _secureStorage.delete(key: _accountKey(_spotifyClientIdKey));
       } catch (e, stack) {
         logError('SettingsService: Error deleting secure Spotify Client ID', e, stack);
       }
     } else {
       _spotifyClientId = trimmed;
       try {
-        await _secureStorage.write(key: _spotifyClientIdKey, value: trimmed);
+        await _secureStorage.write(key: _accountKey(_spotifyClientIdKey), value: trimmed);
       } catch (e, stack) {
         logError('SettingsService: Error saving secure Spotify Client ID', e, stack);
       }
@@ -816,22 +840,23 @@ class SettingsService {
   }
 
   /// Optional Spotify Developer Client Secret for uncapped imports and ISRC metadata.
-  String? get spotifyClientSecret => _spotifyClientSecret;
+  String? get spotifyClientSecret => _accountProfile == UserProfileService.instance.getActiveProfile().id && !UserProfileService.instance.isSwitching ? _spotifyClientSecret : null;
 
   /// Persist Spotify Developer Client Secret.
   Future<void> setSpotifyClientSecret(String? secret) async {
+    if (UserProfileService.instance.isSwitching) throw StateError("Profile switch in progress");
     final trimmed = secret?.trim();
     if (trimmed == null || trimmed.isEmpty) {
       _spotifyClientSecret = null;
       try {
-        await _secureStorage.delete(key: _spotifyClientSecretKey);
+        await _secureStorage.delete(key: _accountKey(_spotifyClientSecretKey));
       } catch (e, stack) {
         logError('SettingsService: Error deleting secure Spotify Client Secret', e, stack);
       }
     } else {
       _spotifyClientSecret = trimmed;
       try {
-        await _secureStorage.write(key: _spotifyClientSecretKey, value: trimmed);
+        await _secureStorage.write(key: _accountKey(_spotifyClientSecretKey), value: trimmed);
       } catch (e, stack) {
         logError('SettingsService: Error saving secure Spotify Client Secret', e, stack);
       }

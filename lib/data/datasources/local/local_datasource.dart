@@ -15,16 +15,16 @@ abstract class LocalDataSource {
   void setScopeProfile(String? profileId);
 
   // ============ LIKED SONGS ============
-  
+
   /// Get all liked songs
   Future<List<Song>> getLikedSongs();
-  
+
   /// Add a song to liked songs
   Future<void> likeSong(Song song);
-  
+
   /// Remove a song from liked songs
   Future<void> unlikeSong(String songId);
-  
+
   /// Check if a song is liked
   Future<bool> isSongLiked(String songId);
 
@@ -43,16 +43,16 @@ abstract class LocalDataSource {
   Future<bool> isArtistFavorite(String artistId);
 
   // ============ PLAYLISTS ============
-  
+
   /// Get all user playlists
   Future<List<Playlist>> getPlaylists();
-  
+
   /// Create a new playlist
   Future<Playlist> createPlaylist(String name, {String? description});
-  
+
   /// Delete a playlist
   Future<void> deletePlaylist(String playlistId);
-  
+
   /// Update playlist details
   Future<Playlist> updatePlaylist(
     String playlistId, {
@@ -61,16 +61,16 @@ abstract class LocalDataSource {
     String? customCoverUrl,
     bool? isPinned,
   });
-  
+
   /// Add song to playlist
   Future<void> addSongToPlaylist(String playlistId, Song song);
-  
+
   /// Update playlist songs (for reordering)
   Future<void> updatePlaylistSongs(String playlistId, List<Song> songs);
 
   /// Remove song from playlist
   Future<void> removeSongFromPlaylist(String playlistId, String songId);
-  
+
   /// Get playlist with songs
   Future<Playlist?> getPlaylist(String playlistId);
 
@@ -78,10 +78,10 @@ abstract class LocalDataSource {
   Future<Playlist> saveImportedPlaylist(Playlist playlist);
 
   // ============ LISTENING HISTORY ============
-  
+
   /// Get listening history
   Future<List<Song>> getListeningHistory({int limit = 50, DateTime? since});
-  
+
   /// Add song to listening history
   Future<void> addToHistory(Song song);
 
@@ -95,30 +95,30 @@ abstract class LocalDataSource {
   Future<void> clearHistory();
 
   // ============ DOWNLOADS ============
-  
+
   /// Get downloaded songs
   Future<List<Song>> getDownloadedSongs();
-  
+
   /// Save download info
   Future<void> saveDownload(Song song, String filePath);
-  
+
   /// Delete download
   Future<void> deleteDownload(String songId);
-  
+
   /// Check if song is downloaded
   Future<bool> isSongDownloaded(String songId);
-  
+
   /// Get download file path
   Future<String?> getDownloadPath(String songId);
 
   // ============ CACHED METADATA ============
-  
+
   /// Cache song metadata
   Future<void> cacheSong(Song song);
-  
+
   /// Get cached song
   Future<Song?> getCachedSong(String songId);
-  
+
   /// Clear all cached data
   Future<void> clearCache();
 
@@ -136,7 +136,10 @@ abstract class LocalDataSource {
   Future<List<Map<String, String>>> getSearchHistory({int limit = 20});
 
   /// Get searches similar to query
-  Future<List<Map<String, String>>> getSimilarSearches(String query, {int limit = 5});
+  Future<List<Map<String, String>>> getSimilarSearches(
+    String query, {
+    int limit = 5,
+  });
 
   /// Add a search query to history
   Future<void> addSearchHistory(String query);
@@ -162,12 +165,6 @@ class LocalDataSourceImpl implements LocalDataSource {
   static const String _schemaVersionKey = 'schema_version';
   static const int currentSchemaVersion = 2;
 
-  Box? _historyBox;
-  Box? _likedBox;
-  Box? _favoriteArtistsBox;
-  Box? _searchHistoryBox;
-  Box? _downloadsBox;
-  Box? _playlistsBox;
   Box? _cacheBox;
   Box? _settingsBox;
   Box? _metaBox;
@@ -178,10 +175,10 @@ class LocalDataSourceImpl implements LocalDataSource {
   LocalDataSourceImpl() {
     _ensureSchemaVersion();
     _scopedProfileId = UserProfileService.instance.getActiveProfile().id;
-    _profileSubscription =
-        UserProfileService.instance.activeProfileStream.listen((profile) {
-      setScopeProfile(profile.id);
-    });
+    _profileSubscription = UserProfileService.instance.activeProfileStream
+        .listen((profile) {
+          setScopeProfile(profile.id);
+        });
   }
 
   Future<void> dispose() async {
@@ -195,11 +192,6 @@ class LocalDataSourceImpl implements LocalDataSource {
   void setScopeProfile(String? profileId) {
     if (_scopedProfileId != profileId) {
       _scopedProfileId = profileId;
-      _historyBox = null;
-      _likedBox = null;
-      _searchHistoryBox = null;
-      _playlistsBox = null;
-      _favoriteArtistsBox = null;
     }
   }
 
@@ -228,7 +220,10 @@ class LocalDataSourceImpl implements LocalDataSource {
     return _metaBox!;
   }
 
-  Future<T> _withPlaylistLock<T>(String playlistId, Future<T> Function() action) {
+  Future<T> _withPlaylistLock<T>(
+    String playlistId,
+    Future<T> Function() action,
+  ) {
     final prev = _playlistLocks[playlistId] ?? Future.value();
     final next = prev.then((_) => action(), onError: (_) => action());
     _playlistLocks[playlistId] = next.then((_) {}, onError: (_) {});
@@ -236,33 +231,23 @@ class LocalDataSourceImpl implements LocalDataSource {
   }
 
   Future<Box> _getHistoryBox() async {
-    if (_historyBox != null && _historyBox!.isOpen) return _historyBox!;
-    _historyBox = await Hive.openBox(_scopeBoxName(_historyBoxName));
-    return _historyBox!;
+    return Hive.openBox(_scopeBoxName(_historyBoxName));
   }
 
   Future<Box> _getLikedBox() async {
-    if (_likedBox != null && _likedBox!.isOpen) return _likedBox!;
-    _likedBox = await Hive.openBox(_scopeBoxName(_likedBoxName));
-    return _likedBox!;
+    return Hive.openBox(_scopeBoxName(_likedBoxName));
   }
 
   Future<Box> _getSearchHistoryBox() async {
-    if (_searchHistoryBox != null && _searchHistoryBox!.isOpen) return _searchHistoryBox!;
-    _searchHistoryBox = await Hive.openBox(_scopeBoxName(_searchHistoryBoxName));
-    return _searchHistoryBox!;
+    return Hive.openBox(_scopeBoxName(_searchHistoryBoxName));
   }
 
   Future<Box> _getDownloadsBox() async {
-    if (_downloadsBox != null && _downloadsBox!.isOpen) return _downloadsBox!;
-    _downloadsBox = await Hive.openBox(_downloadsBoxName);
-    return _downloadsBox!;
+    return Hive.openBox(_scopeBoxName(_downloadsBoxName));
   }
 
   Future<Box> _getPlaylistsBox() async {
-    if (_playlistsBox != null && _playlistsBox!.isOpen) return _playlistsBox!;
-    _playlistsBox = await Hive.openBox(_scopeBoxName(_playlistsBoxName));
-    return _playlistsBox!;
+    return Hive.openBox(_scopeBoxName(_playlistsBoxName));
   }
 
   Future<Box> _getCacheBox() async {
@@ -272,9 +257,7 @@ class LocalDataSourceImpl implements LocalDataSource {
   }
 
   Future<Box> _getFavoriteArtistsBox() async {
-    if (_favoriteArtistsBox != null && _favoriteArtistsBox!.isOpen) return _favoriteArtistsBox!;
-    _favoriteArtistsBox = await Hive.openBox(_scopeBoxName(_favoriteArtistsBoxName));
-    return _favoriteArtistsBox!;
+    return Hive.openBox(_scopeBoxName(_favoriteArtistsBoxName));
   }
 
   /// Persist user data to the on-device backup file (debounced).
@@ -316,7 +299,9 @@ class LocalDataSourceImpl implements LocalDataSource {
         orElse: () => MusicSource.unknown,
       );
     } else if (data['source'] is int) {
-      source = MusicSource.values.elementAtOrNull(data['source'] as int) ?? MusicSource.unknown;
+      source =
+          MusicSource.values.elementAtOrNull(data['source'] as int) ??
+          MusicSource.unknown;
     }
 
     return Song(
@@ -344,9 +329,9 @@ class LocalDataSourceImpl implements LocalDataSource {
       streamUrl: data['streamUrl'] as String?,
       cachedQuality: data['cachedQuality'] is String
           ? AudioQuality.values.cast<AudioQuality?>().firstWhere(
-                (q) => q?.name == data['cachedQuality'],
-                orElse: () => null,
-              )
+              (q) => q?.name == data['cachedQuality'],
+              orElse: () => null,
+            )
           : null,
       streamProvenance: data['streamProvenance'] as String?,
       isrc: data['isrc'] as String?,
@@ -378,14 +363,20 @@ class LocalDataSourceImpl implements LocalDataSource {
 
   Playlist _mapToPlaylist(Map data) {
     final songsData = data['songs'] as List? ?? [];
-    final songs = songsData.map((s) => _mapToSong(Map<String, dynamic>.from(s))).toList();
+    final songs = songsData
+        .map((s) => _mapToSong(Map<String, dynamic>.from(s)))
+        .toList();
 
     return Playlist(
       id: data['id'] as String? ?? '',
       name: data['name'] as String? ?? '',
       description: data['description'] as String?,
       author: data['author'] as String?,
-      thumbnails: data['thumbnailsLow'] != null || data['thumbnailsMed'] != null || data['thumbnailsHigh'] != null || data['thumbnailsMax'] != null
+      thumbnails:
+          data['thumbnailsLow'] != null ||
+              data['thumbnailsMed'] != null ||
+              data['thumbnailsHigh'] != null ||
+              data['thumbnailsMax'] != null
           ? Thumbnails(
               low: data['thumbnailsLow'] as String?,
               medium: data['thumbnailsMed'] as String?,
@@ -400,7 +391,9 @@ class LocalDataSourceImpl implements LocalDataSource {
       createdAt: DateTime.tryParse(data['createdAt'] as String? ?? ''),
       updatedAt: DateTime.tryParse(data['updatedAt'] as String? ?? ''),
       trackCount: data['trackCount'] as int? ?? songs.length,
-      totalDuration: Duration(milliseconds: data['totalDurationMs'] as int? ?? 0),
+      totalDuration: Duration(
+        milliseconds: data['totalDurationMs'] as int? ?? 0,
+      ),
       isPinned: data['isPinned'] as bool? ?? false,
       customCoverUrl: data['customCoverUrl'] as String?,
       songs: songs,
@@ -470,7 +463,8 @@ class LocalDataSourceImpl implements LocalDataSource {
   Artist _mapToArtist(Map data) => Artist(
     id: data['id'] as String? ?? '',
     name: data['name'] as String? ?? '',
-    thumbnails: (data['thumbnailLow'] != null ||
+    thumbnails:
+        (data['thumbnailLow'] != null ||
             data['thumbnailMed'] != null ||
             data['thumbnailHigh'] != null ||
             data['thumbnailMax'] != null)
@@ -566,7 +560,10 @@ class LocalDataSourceImpl implements LocalDataSource {
         updatedAt: DateTime.now(),
         trackCount: songs.length,
         totalDuration: Duration(
-          milliseconds: songs.fold(0, (sum, s) => sum + s.duration.inMilliseconds),
+          milliseconds: songs.fold(
+            0,
+            (sum, s) => sum + s.duration.inMilliseconds,
+          ),
         ),
       );
       await box.put(completePlaylist.id, _playlistToMap(completePlaylist));
@@ -610,70 +607,79 @@ class LocalDataSourceImpl implements LocalDataSource {
   @override
   Future<void> addSongToPlaylist(String playlistId, Song song) =>
       _withPlaylistLock(playlistId, () async {
-    final box = await _getPlaylistsBox();
-    final data = box.get(playlistId);
-    if (data == null) {
-      throw Exception('Playlist not found: $playlistId');
-    }
-    final existing = _mapToPlaylist(Map<String, dynamic>.from(data));
-    final updatedSongs = [...?existing.songs, song];
-    final updated = existing.copyWith(
-      songs: updatedSongs,
-      trackCount: updatedSongs.length,
-      totalDuration: Duration(
-        milliseconds: updatedSongs.fold(0, (sum, s) => sum + s.duration.inMilliseconds),
-      ),
-      updatedAt: DateTime.now(),
-    );
-    await box.put(playlistId, _playlistToMap(updated));
-    _triggerBackup();
-  });
+        final box = await _getPlaylistsBox();
+        final data = box.get(playlistId);
+        if (data == null) {
+          throw Exception('Playlist not found: $playlistId');
+        }
+        final existing = _mapToPlaylist(Map<String, dynamic>.from(data));
+        final updatedSongs = [...?existing.songs, song];
+        final updated = existing.copyWith(
+          songs: updatedSongs,
+          trackCount: updatedSongs.length,
+          totalDuration: Duration(
+            milliseconds: updatedSongs.fold(
+              0,
+              (sum, s) => sum + s.duration.inMilliseconds,
+            ),
+          ),
+          updatedAt: DateTime.now(),
+        );
+        await box.put(playlistId, _playlistToMap(updated));
+        _triggerBackup();
+      });
 
   @override
   Future<void> removeSongFromPlaylist(String playlistId, String songId) =>
       _withPlaylistLock(playlistId, () async {
-    final box = await _getPlaylistsBox();
-    final data = box.get(playlistId);
-    if (data == null) {
-      throw Exception('Playlist not found: $playlistId');
-    }
-    final existing = _mapToPlaylist(Map<String, dynamic>.from(data));
-    final existingSongs = existing.songs ?? [];
-    final updatedSongs = existingSongs
-        .where((s) => s.id != songId && s.playableId != songId)
-        .toList();
-    final updated = existing.copyWith(
-      songs: updatedSongs,
-      trackCount: updatedSongs.length,
-      totalDuration: Duration(
-        milliseconds: updatedSongs.fold(0, (sum, s) => sum + s.duration.inMilliseconds),
-      ),
-      updatedAt: DateTime.now(),
-    );
-    await box.put(playlistId, _playlistToMap(updated));
-    _triggerBackup();
-  });
+        final box = await _getPlaylistsBox();
+        final data = box.get(playlistId);
+        if (data == null) {
+          throw Exception('Playlist not found: $playlistId');
+        }
+        final existing = _mapToPlaylist(Map<String, dynamic>.from(data));
+        final existingSongs = existing.songs ?? [];
+        final updatedSongs = existingSongs
+            .where((s) => s.id != songId && s.playableId != songId)
+            .toList();
+        final updated = existing.copyWith(
+          songs: updatedSongs,
+          trackCount: updatedSongs.length,
+          totalDuration: Duration(
+            milliseconds: updatedSongs.fold(
+              0,
+              (sum, s) => sum + s.duration.inMilliseconds,
+            ),
+          ),
+          updatedAt: DateTime.now(),
+        );
+        await box.put(playlistId, _playlistToMap(updated));
+        _triggerBackup();
+      });
 
   @override
   Future<void> updatePlaylistSongs(String playlistId, List<Song> songs) =>
       _withPlaylistLock(playlistId, () async {
-    final box = await _getPlaylistsBox();
-    final data = box.get(playlistId);
-    if (data == null) {
-      throw Exception('Playlist not found: $playlistId');
-    }
-    final existing = _mapToPlaylist(Map<String, dynamic>.from(data));
-    final updated = existing.copyWith(
-      songs: songs,
-      trackCount: songs.length,
-      totalDuration: Duration(
-        milliseconds: songs.fold(0, (sum, s) => sum + s.duration.inMilliseconds),
-      ),
-      updatedAt: DateTime.now(),
-    );
-    await box.put(playlistId, _playlistToMap(updated));
-    _triggerBackup();
-  });
+        final box = await _getPlaylistsBox();
+        final data = box.get(playlistId);
+        if (data == null) {
+          throw Exception('Playlist not found: $playlistId');
+        }
+        final existing = _mapToPlaylist(Map<String, dynamic>.from(data));
+        final updated = existing.copyWith(
+          songs: songs,
+          trackCount: songs.length,
+          totalDuration: Duration(
+            milliseconds: songs.fold(
+              0,
+              (sum, s) => sum + s.duration.inMilliseconds,
+            ),
+          ),
+          updatedAt: DateTime.now(),
+        );
+        await box.put(playlistId, _playlistToMap(updated));
+        _triggerBackup();
+      });
 
   @override
   Future<Playlist?> getPlaylist(String playlistId) async {
@@ -686,10 +692,14 @@ class LocalDataSourceImpl implements LocalDataSource {
   // ============ LISTENING HISTORY ============
 
   @override
-  Future<List<Song>> getListeningHistory({int limit = 50, DateTime? since}) async {
+  Future<List<Song>> getListeningHistory({
+    int limit = 50,
+    DateTime? since,
+  }) async {
     final box = await _getHistoryBox();
     // Keys are stored as 'timestamp_songId' so reverse‐sorted keys = newest first
-    final keys = box.keys.toList()..sort((a, b) => b.toString().compareTo(a.toString()));
+    final keys = box.keys.toList()
+      ..sort((a, b) => b.toString().compareTo(a.toString()));
     final songs = <Song>[];
     final seenIds = <String>{};
     for (final key in keys) {
@@ -701,7 +711,9 @@ class LocalDataSourceImpl implements LocalDataSource {
         if (seenIds.add(song.playableId)) {
           if (since != null) {
             final ts = int.tryParse(key.toString().split('_').first);
-            if (ts != null && DateTime.fromMillisecondsSinceEpoch(ts).isBefore(since)) continue;
+            if (ts != null &&
+                DateTime.fromMillisecondsSinceEpoch(ts).isBefore(since))
+              continue;
           }
           songs.add(song);
         }
@@ -745,8 +757,9 @@ class LocalDataSourceImpl implements LocalDataSource {
   }
 
   Future<void> _pruneHistoryBox(Box<dynamic> box) async {
-    final cutoff =
-        DateTime.now().subtract(maxHistoryRetention).millisecondsSinceEpoch;
+    final cutoff = DateTime.now()
+        .subtract(maxHistoryRetention)
+        .millisecondsSinceEpoch;
     final keys = box.keys.toList()
       ..sort((a, b) => a.toString().compareTo(b.toString()));
     final toDelete = <dynamic>[];
@@ -829,7 +842,9 @@ class LocalDataSourceImpl implements LocalDataSource {
       if (data is! Map) continue;
 
       final localPath = data['localPath']?.toString();
-      if (localPath == null || localPath.isEmpty || !File(localPath).existsSync()) {
+      if (localPath == null ||
+          localPath.isEmpty ||
+          !File(localPath).existsSync()) {
         continue;
       }
 
@@ -842,7 +857,8 @@ class LocalDataSourceImpl implements LocalDataSource {
       final artist = data['artist']?.toString() ?? 'Unknown Artist';
       final album = data['album']?.toString();
       final songId = (data['songId'] ?? key).toString();
-      int durationSeconds = int.tryParse(data['duration']?.toString() ?? '') ??
+      int durationSeconds =
+          int.tryParse(data['duration']?.toString() ?? '') ??
           int.tryParse(data['durationSec']?.toString() ?? '') ??
           0;
       if (durationSeconds == 0) {
@@ -885,10 +901,9 @@ class LocalDataSourceImpl implements LocalDataSource {
       'downloadedAt': DateTime.now().toIso8601String(),
     });
     // M20: Cache song metadata with local stream URL so offline search & offline cache can retrieve full song details without network.
-    await cacheSong(song.copyWith(
-      streamUrl: filePath,
-      source: MusicSource.local,
-    ));
+    await cacheSong(
+      song.copyWith(streamUrl: filePath, source: MusicSource.local),
+    );
     _triggerBackup();
   }
 
@@ -898,7 +913,9 @@ class LocalDataSourceImpl implements LocalDataSource {
     final data = box.get(songId);
     if (data is Map) {
       final path = data['localPath']?.toString();
-      if (path != null && path.isNotEmpty && await DownloadPathGuard.canDelete(path)) {
+      if (path != null &&
+          path.isNotEmpty &&
+          await DownloadPathGuard.canDelete(path)) {
         await File(path).delete();
       }
     }
@@ -1005,7 +1022,8 @@ class LocalDataSourceImpl implements LocalDataSource {
     final entries = <Map<String, String>>[];
 
     // Get all keys sorted by timestamp (newest first)
-    final keys = box.keys.toList()..sort((a, b) => b.toString().compareTo(a.toString()));
+    final keys = box.keys.toList()
+      ..sort((a, b) => b.toString().compareTo(a.toString()));
 
     for (final key in keys.take(limit)) {
       final data = box.get(key);
@@ -1022,13 +1040,17 @@ class LocalDataSourceImpl implements LocalDataSource {
   }
 
   @override
-  Future<List<Map<String, String>>> getSimilarSearches(String query, {int limit = 5}) async {
+  Future<List<Map<String, String>>> getSimilarSearches(
+    String query, {
+    int limit = 5,
+  }) async {
     final box = await _getSearchHistoryBox();
     final queryLower = query.toLowerCase().trim();
     final matches = <Map<String, String>>[];
 
     // Get all keys sorted by timestamp (newest first)
-    final keys = box.keys.toList()..sort((a, b) => b.toString().compareTo(a.toString()));
+    final keys = box.keys.toList()
+      ..sort((a, b) => b.toString().compareTo(a.toString()));
 
     for (final key in keys) {
       if (matches.length >= limit) break;
@@ -1036,7 +1058,8 @@ class LocalDataSourceImpl implements LocalDataSource {
       if (data is Map) {
         final storedQuery = data['query']?.toString().toLowerCase() ?? '';
         // Check if stored query starts with or contains the search query
-        if (storedQuery.startsWith(queryLower) || storedQuery.contains(queryLower)) {
+        if (storedQuery.startsWith(queryLower) ||
+            storedQuery.contains(queryLower)) {
           // Avoid duplicates
           if (!matches.any((m) => m['query']?.toLowerCase() == storedQuery)) {
             matches.add({
@@ -1062,25 +1085,21 @@ class LocalDataSourceImpl implements LocalDataSource {
     final key = '${timestamp}_${trimmedQuery.hashCode}';
 
     // Check if this exact query already exists (case-insensitive), remove old entry
-    final existingKey = box.keys.firstWhere(
-      (k) {
-        final data = box.get(k);
-        return data is Map && data['query']?.toString().toLowerCase() == trimmedQuery.toLowerCase();
-      },
-      orElse: () => null,
-    );
+    final existingKey = box.keys.firstWhere((k) {
+      final data = box.get(k);
+      return data is Map &&
+          data['query']?.toString().toLowerCase() == trimmedQuery.toLowerCase();
+    }, orElse: () => null);
     if (existingKey != null) {
       await box.delete(existingKey);
     }
 
-    await box.put(key, {
-      'query': trimmedQuery,
-      'timestamp': timestamp,
-    });
+    await box.put(key, {'query': trimmedQuery, 'timestamp': timestamp});
 
     // Cap history at 100 entries
     if (box.length > 100) {
-      final allKeys = box.keys.toList()..sort((a, b) => a.toString().compareTo(b.toString()));
+      final allKeys = box.keys.toList()
+        ..sort((a, b) => a.toString().compareTo(b.toString()));
       final toRemove = allKeys.sublist(0, box.length - 100);
       for (final k in toRemove) {
         await box.delete(k);
