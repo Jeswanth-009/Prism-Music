@@ -78,7 +78,8 @@ class _AlbumPageState extends State<AlbumPage> {
         setState(() {
           _album = _album.copyWith(
             title: _album.title.isNotEmpty ? _album.title : album.title,
-            artist: _album.artist.isNotEmpty && _album.artist != 'Unknown Artist'
+            artist:
+                _album.artist.isNotEmpty && _album.artist != 'Unknown Artist'
                 ? _album.artist
                 : album.artist,
             thumbnails: _album.thumbnails.best != null
@@ -116,25 +117,23 @@ class _AlbumPageState extends State<AlbumPage> {
   void _playAt(int index) {
     if (_songs.isEmpty) return;
     context.read<PlayerBloc>().add(
-          PlaySongEvent(
-            song: _songs[index],
-            queue: _songs,
-            queueIndex: index,
-          ),
-        );
+      PlaySongEvent(song: _songs[index], queue: _songs, queueIndex: index),
+    );
   }
 
   void _playShuffled() {
     if (_songs.isEmpty) return;
     final shuffled = [..._songs]..shuffle();
     context.read<PlayerBloc>().add(
-          PlaySongEvent(song: shuffled.first, queue: shuffled, queueIndex: 0),
-        );
+      PlaySongEvent(song: shuffled.first, queue: shuffled, queueIndex: 0),
+    );
   }
 
   String _formatTotalDuration(List<Song> songs) {
-    final totalSeconds =
-        songs.fold<int>(0, (sum, s) => sum + s.duration.inSeconds);
+    final totalSeconds = songs.fold<int>(
+      0,
+      (sum, s) => sum + s.duration.inSeconds,
+    );
     if (totalSeconds <= 0) return '';
     final minutes = totalSeconds ~/ 60;
     if (minutes < 60) return '$minutes min';
@@ -219,8 +218,10 @@ class _AlbumPageState extends State<AlbumPage> {
                             IconButton(
                               tooltip: 'Back',
                               onPressed: () => Navigator.of(context).maybePop(),
-                              icon: const Icon(Icons.arrow_back_rounded,
-                                  color: PrismColors.onScrim),
+                              icon: const Icon(
+                                Icons.arrow_back_rounded,
+                                color: PrismColors.onScrim,
+                              ),
                             ),
                             const Spacer(),
                             if (songs.isNotEmpty) ...[
@@ -228,14 +229,19 @@ class _AlbumPageState extends State<AlbumPage> {
                                 tooltip: 'Download All',
                                 onPressed: () {
                                   for (final s in songs) {
-                                    context
-                                        .read<LibraryBloc>()
-                                        .add(DownloadSongEvent(s));
+                                    context.read<LibraryBloc>().add(
+                                      DownloadSongEvent(s),
+                                    );
                                   }
-                                  showPrismToast(context, 'Downloading ${songs.length} tracks…');
+                                  showPrismToast(
+                                    context,
+                                    'Downloading ${songs.length} tracks…',
+                                  );
                                 },
-                                icon: const Icon(Icons.download_rounded,
-                                    color: PrismColors.onScrim),
+                                icon: const Icon(
+                                  Icons.download_rounded,
+                                  color: PrismColors.onScrim,
+                                ),
                               ),
                               IconButton(
                                 tooltip: 'Share',
@@ -244,13 +250,33 @@ class _AlbumPageState extends State<AlbumPage> {
                                     showMediaShareModal(context, songs.first);
                                   }
                                 },
-                                icon: const Icon(Icons.share_rounded,
-                                    color: PrismColors.onScrim),
+                                icon: const Icon(
+                                  Icons.share_rounded,
+                                  color: PrismColors.onScrim,
+                                ),
                               ),
                             ],
                           ],
                         ),
-                        const SizedBox(height: 120),
+                        if (artworkUrl.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: PrismSpacing.md,
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                PrismRadius.md,
+                              ),
+                              child: CachedNetworkImage(
+                                imageUrl: artworkUrl,
+                                width: 116,
+                                height: 116,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) =>
+                                    const SizedBox.shrink(),
+                              ),
+                            ),
+                          ),
 
                         // Title
                         Text(
@@ -259,6 +285,7 @@ class _AlbumPageState extends State<AlbumPage> {
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.headlineMedium?.copyWith(
                             color: PrismColors.onScrim,
+                            fontFamily: 'serif',
                             height: 1.15,
                           ),
                         ),
@@ -269,8 +296,9 @@ class _AlbumPageState extends State<AlbumPage> {
                           children: [
                             CircleAvatar(
                               radius: 12,
-                              backgroundColor: PrismColors.onScrim
-                                  .withValues(alpha: 0.24),
+                              backgroundColor: PrismColors.onScrim.withValues(
+                                alpha: 0.24,
+                              ),
                               child: Icon(
                                 Icons.person_rounded,
                                 size: PrismIconSize.sm - 1,
@@ -284,8 +312,9 @@ class _AlbumPageState extends State<AlbumPage> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: PrismColors.onScrim
-                                      .withValues(alpha: 0.9),
+                                  color: PrismColors.onScrim.withValues(
+                                    alpha: 0.9,
+                                  ),
                                 ),
                               ),
                             ),
@@ -309,15 +338,16 @@ class _AlbumPageState extends State<AlbumPage> {
                         // Library Capsule Pill Button
                         BlocBuilder<LibraryBloc, LibraryState>(
                           builder: (context, libraryState) {
-                            final inLibrary = songs.isNotEmpty &&
+                            final inLibrary =
+                                songs.isNotEmpty &&
                                 libraryState.isSongLiked(songs.first.id);
                             return BouncingTapWidget(
                               onTap: songs.isEmpty
                                   ? null
                                   : () {
-                                      context
-                                          .read<LibraryBloc>()
-                                          .add(ToggleLikeSongEvent(songs.first));
+                                      context.read<LibraryBloc>().add(
+                                        ToggleLikeSongEvent(songs.first),
+                                      );
                                       showPrismToast(
                                         context,
                                         inLibrary
@@ -329,15 +359,20 @@ class _AlbumPageState extends State<AlbumPage> {
                                 opacity: songs.isEmpty ? 0.5 : 1.0,
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 7),
+                                    horizontal: 14,
+                                    vertical: 7,
+                                  ),
                                   decoration: BoxDecoration(
-                                    color: PrismColors.onScrim
-                                        .withValues(alpha: 0.14),
-                                    borderRadius:
-                                        BorderRadius.circular(PrismRadius.pill),
+                                    color: PrismColors.onScrim.withValues(
+                                      alpha: 0.14,
+                                    ),
+                                    borderRadius: BorderRadius.circular(
+                                      PrismRadius.pill,
+                                    ),
                                     border: Border.all(
-                                      color: PrismColors.onScrim
-                                          .withValues(alpha: 0.2),
+                                      color: PrismColors.onScrim.withValues(
+                                        alpha: 0.2,
+                                      ),
                                     ),
                                   ),
                                   child: Row(
@@ -350,15 +385,17 @@ class _AlbumPageState extends State<AlbumPage> {
                                         size: PrismIconSize.sm,
                                         color: PrismColors.onScrim,
                                       ),
-                                      const SizedBox(width: PrismSpacing.xs + 2),
+                                      const SizedBox(
+                                        width: PrismSpacing.xs + 2,
+                                      ),
                                       Text(
                                         inLibrary
                                             ? 'Added to library'
                                             : 'Add to library',
                                         style: theme.textTheme.labelMedium
                                             ?.copyWith(
-                                          color: PrismColors.onScrim,
-                                        ),
+                                              color: PrismColors.onScrim,
+                                            ),
                                       ),
                                     ],
                                   ),
@@ -383,22 +420,27 @@ class _AlbumPageState extends State<AlbumPage> {
                                     decoration: BoxDecoration(
                                       color: PrismColors.onScrim,
                                       borderRadius: BorderRadius.circular(
-                                          PrismRadius.pill),
+                                        PrismRadius.pill,
+                                      ),
                                     ),
                                     child: Row(
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
                                       children: [
-                                        Icon(Icons.play_arrow_rounded,
-                                            color: PrismColors.ink,
-                                            size: PrismIconSize.lg),
+                                        Icon(
+                                          Icons.play_arrow_rounded,
+                                          color: PrismColors.ink,
+                                          size: PrismIconSize.lg,
+                                        ),
                                         const SizedBox(
-                                            width: PrismSpacing.xs + 2),
+                                          width: PrismSpacing.xs + 2,
+                                        ),
                                         Text(
                                           'Play',
                                           style: theme.textTheme.titleSmall
                                               ?.copyWith(
-                                                  color: PrismColors.ink),
+                                                color: PrismColors.ink,
+                                              ),
                                         ),
                                       ],
                                     ),
@@ -417,30 +459,36 @@ class _AlbumPageState extends State<AlbumPage> {
                                   child: Container(
                                     height: 48,
                                     decoration: BoxDecoration(
-                                      color: PrismColors.onScrim
-                                          .withValues(alpha: 0.15),
+                                      color: PrismColors.onScrim.withValues(
+                                        alpha: 0.15,
+                                      ),
                                       borderRadius: BorderRadius.circular(
-                                          PrismRadius.pill),
+                                        PrismRadius.pill,
+                                      ),
                                       border: Border.all(
-                                        color: PrismColors.onScrim
-                                            .withValues(alpha: 0.25),
+                                        color: PrismColors.onScrim.withValues(
+                                          alpha: 0.25,
+                                        ),
                                       ),
                                     ),
                                     child: Row(
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
                                       children: [
-                                        Icon(Icons.shuffle_rounded,
-                                            color: PrismColors.onScrim,
-                                            size: PrismIconSize.md),
+                                        Icon(
+                                          Icons.shuffle_rounded,
+                                          color: PrismColors.onScrim,
+                                          size: PrismIconSize.md,
+                                        ),
                                         const SizedBox(
-                                            width: PrismSpacing.xs + 2),
+                                          width: PrismSpacing.xs + 2,
+                                        ),
                                         Text(
                                           'Shuffle',
                                           style: theme.textTheme.titleSmall
                                               ?.copyWith(
-                                            color: PrismColors.onScrim,
-                                          ),
+                                                color: PrismColors.onScrim,
+                                              ),
                                         ),
                                       ],
                                     ),
@@ -462,7 +510,10 @@ class _AlbumPageState extends State<AlbumPage> {
           if (_loading)
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
                 child: PrismListSkeleton(count: 6),
               ),
             )
@@ -556,17 +607,21 @@ class _AlbumPageState extends State<AlbumPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               ClipRRect(
-                                borderRadius:
-                                    BorderRadius.circular(PrismRadius.md),
+                                borderRadius: BorderRadius.circular(
+                                  PrismRadius.md,
+                                ),
                                 child: AspectRatio(
                                   aspectRatio: 1.0,
                                   child: CachedNetworkImage(
-                                    imageUrl: item.thumbnails.medium ??
+                                    imageUrl:
+                                        item.thumbnails.medium ??
                                         item.thumbnails.high ??
                                         '',
                                     fit: BoxFit.cover,
                                     errorWidget: (_, __, ___) => Container(
-                                      color: theme.colorScheme.surfaceContainerHigh,
+                                      color: theme
+                                          .colorScheme
+                                          .surfaceContainerHigh,
                                       child: const Icon(Icons.album_rounded),
                                     ),
                                   ),

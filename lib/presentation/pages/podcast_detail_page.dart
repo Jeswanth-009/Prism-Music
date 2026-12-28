@@ -74,12 +74,18 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
 
   void _playEpisode(PodcastEpisode episode) {
     final song = PodcastService.instance.episodeToSong(episode);
-    final savedPosition = PodcastService.instance.getEpisodeProgress(episode.id);
-    final position = savedPosition > Duration.zero ? savedPosition : episode.playbackPosition;
-    final resumePosition = !episode.isCompleted &&
-        position > Duration.zero &&
-        (episode.duration == Duration.zero || position < episode.duration)
-        ? position : null;
+    final savedPosition = PodcastService.instance.getEpisodeProgress(
+      episode.id,
+    );
+    final position = savedPosition > Duration.zero
+        ? savedPosition
+        : episode.playbackPosition;
+    final resumePosition =
+        !episode.isCompleted &&
+            position > Duration.zero &&
+            (episode.duration == Duration.zero || position < episode.duration)
+        ? position
+        : null;
     context.read<PlayerBloc>().add(
       PlaySongEvent(
         song: song,
@@ -114,18 +120,20 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    PrismSpacing.gutter,
-                    PrismSpacing.sm,
-                    PrismSpacing.gutter,
-                    PrismSpacing.lg,
-                  ),
+                  padding: const EdgeInsets.only(bottom: PrismSpacing.md),
                   child: Container(
-                    padding: const EdgeInsets.all(PrismSpacing.lg),
+                    padding: const EdgeInsets.all(PrismSpacing.gutter),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainer,
-                      borderRadius: BorderRadius.circular(PrismRadius.xl),
-                      border: Border.all(color: context.prismSpec.hairline),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          theme.colorScheme.primaryContainer.withValues(
+                            alpha: .46,
+                          ),
+                          theme.colorScheme.surface,
+                        ],
+                      ),
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -172,7 +180,9 @@ class _PodcastDetailPageState extends State<PodcastDetailPage> {
                                 widget.podcast.title,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleLarge,
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  fontFamily: 'serif',
+                                ),
                               ),
                               const SizedBox(height: PrismSpacing.xs),
                               Text(

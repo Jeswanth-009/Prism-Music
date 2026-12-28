@@ -154,20 +154,9 @@ class _PodcastsPageState extends State<PodcastsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'LISTEN ON',
-                    style: PrismText.overline(
-                      context,
-                    )?.copyWith(color: theme.colorScheme.primary),
-                  ),
-                  const SizedBox(height: PrismSpacing.xs),
-                  Text(
-                    'Podcasts & Shows',
-                    style: theme.textTheme.headlineLarge,
-                  ),
-                  const SizedBox(height: PrismSpacing.lg),
                   TextField(
                     controller: _searchController,
+                    onChanged: (_) => setState(() {}),
                     onSubmitted: _search,
                     decoration: InputDecoration(
                       hintText: 'Search podcasts, hosts, shows...',
@@ -188,7 +177,7 @@ class _PodcastsPageState extends State<PodcastsPage> {
                       filled: true,
                       fillColor: theme.colorScheme.surfaceContainerHigh,
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(PrismRadius.pill),
+                        borderRadius: BorderRadius.circular(PrismRadius.md),
                         borderSide: BorderSide.none,
                       ),
                       contentPadding: const EdgeInsets.symmetric(

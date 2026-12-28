@@ -122,8 +122,8 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
     final langLabel = langs.isEmpty
         ? 'Languages'
         : langs.length == 1
-            ? langs.first
-            : '${langs.first} +${langs.length - 1}';
+        ? langs.first
+        : '${langs.first} +${langs.length - 1}';
 
     final body = SafeArea(
       bottom: false,
@@ -140,7 +140,7 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(
                 PrismSpacing.gutter,
-                PrismSpacing.xl,
+                PrismSpacing.xs,
                 PrismSpacing.gutter,
                 PrismSpacing.md,
               ),
@@ -152,9 +152,9 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                       children: [
                         Expanded(
                           child: Text(
-                            'OFFICIAL COUNTDOWNS',
-                            style: PrismText.overline(context)?.copyWith(
-                              color: theme.colorScheme.primary,
+                            'Streaming Charts',
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontFamily: 'serif',
                             ),
                           ),
                         ),
@@ -171,18 +171,6 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                       ],
                     ),
                     const SizedBox(height: PrismSpacing.xs),
-                    Text(
-                      'Streaming Charts',
-                      style: theme.textTheme.headlineLarge,
-                    ),
-                    const SizedBox(height: PrismSpacing.xs + 2),
-                    Text(
-                      'Live ranked charts across Apple Music, Spotify, YouTube & Billboard.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: PrismSpacing.md + 2),
                     Wrap(
                       spacing: PrismSpacing.sm,
                       runSpacing: PrismSpacing.xs + 2,
@@ -197,8 +185,9 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                             ),
                             decoration: BoxDecoration(
                               color: spec.accentSoft,
-                              borderRadius:
-                                  BorderRadius.circular(PrismRadius.pill),
+                              borderRadius: BorderRadius.circular(
+                                PrismRadius.pill,
+                              ),
                               border: Border.all(color: spec.hairline),
                             ),
                             child: Row(
@@ -233,8 +222,9 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                             ),
                             decoration: BoxDecoration(
                               color: theme.colorScheme.surfaceContainerHigh,
-                              borderRadius:
-                                  BorderRadius.circular(PrismRadius.pill),
+                              borderRadius: BorderRadius.circular(
+                                PrismRadius.pill,
+                              ),
                               border: Border.all(color: spec.hairline),
                             ),
                             child: Row(
@@ -291,7 +281,8 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                       accentColor: PrismColors.brandApple,
                       isSelected: _selectedPlatform == ChartSource.appleMusic,
                       onTap: () => setState(
-                          () => _selectedPlatform = ChartSource.appleMusic),
+                        () => _selectedPlatform = ChartSource.appleMusic,
+                      ),
                     ),
                     _buildFilterPill(
                       theme: theme,
@@ -299,7 +290,8 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                       accentColor: PrismColors.brandSpotify,
                       isSelected: _selectedPlatform == ChartSource.spotify,
                       onTap: () => setState(
-                          () => _selectedPlatform = ChartSource.spotify),
+                        () => _selectedPlatform = ChartSource.spotify,
+                      ),
                     ),
                     _buildFilterPill(
                       theme: theme,
@@ -307,7 +299,8 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                       accentColor: PrismColors.brandYouTube,
                       isSelected: _selectedPlatform == ChartSource.youtube,
                       onTap: () => setState(
-                          () => _selectedPlatform = ChartSource.youtube),
+                        () => _selectedPlatform = ChartSource.youtube,
+                      ),
                     ),
                     _buildFilterPill(
                       theme: theme,
@@ -315,7 +308,8 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                       accentColor: PrismColors.brandBillboard,
                       isSelected: _selectedPlatform == ChartSource.billboard,
                       onTap: () => setState(
-                          () => _selectedPlatform = ChartSource.billboard),
+                        () => _selectedPlatform = ChartSource.billboard,
+                      ),
                     ),
                     _buildFilterPill(
                       theme: theme,
@@ -335,7 +329,8 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                 hasScrollBody: false,
                 child: PrismErrorState(
                   title: 'Could not load charts',
-                  message: error ??
+                  message:
+                      error ??
                       'No charts found for this platform in ${_settings.selectedCountry.name}. Tap to reload.',
                   onRetry: _refreshAll,
                 ),
@@ -495,10 +490,7 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                       ),
                     ),
                     const SizedBox(height: PrismSpacing.md),
-                    Text(
-                      'Chart Languages',
-                      style: theme.textTheme.titleMedium,
-                    ),
+                    Text('Chart Languages', style: theme.textTheme.titleMedium),
                     const SizedBox(height: 4),
                     Text(
                       'Only charts matching your selected languages will be shown.',
@@ -539,10 +531,12 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                         const Spacer(),
                         FilledButton(
                           onPressed: () async {
-                            await _settings
-                                .setPreferredLanguages(selected.toList());
+                            await _settings.setPreferredLanguages(
+                              selected.toList(),
+                            );
                             unawaited(
-                                ChartService.instance.onPreferencesChanged());
+                              ChartService.instance.onPreferencesChanged(),
+                            );
                             if (ctx.mounted) Navigator.of(ctx).pop();
                             if (mounted) setState(() {});
                           },
@@ -567,17 +561,20 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
       isScrollControlled: true,
       backgroundColor: theme.colorScheme.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(PrismRadius.xl)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(PrismRadius.xl),
+        ),
       ),
       builder: (ctx) {
         String query = '';
         return StatefulBuilder(
           builder: (context, setModalState) {
             final filtered = supportedCountries
-                .where((c) =>
-                    c.name.toLowerCase().contains(query.toLowerCase()) ||
-                    c.code.toLowerCase().contains(query.toLowerCase()))
+                .where(
+                  (c) =>
+                      c.name.toLowerCase().contains(query.toLowerCase()) ||
+                      c.code.toLowerCase().contains(query.toLowerCase()),
+                )
                 .toList();
 
             return DraggableScrollableSheet(
@@ -612,14 +609,17 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                           TextField(
                             decoration: InputDecoration(
                               hintText: 'Search countries...',
-                              prefixIcon:
-                                  const Icon(Icons.search_rounded, size: 20),
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                size: 20,
+                              ),
                               isDense: true,
                               filled: true,
                               fillColor: theme.colorScheme.surfaceContainerHigh,
                               border: OutlineInputBorder(
-                                borderRadius:
-                                    BorderRadius.circular(PrismRadius.md),
+                                borderRadius: BorderRadius.circular(
+                                  PrismRadius.md,
+                                ),
                                 borderSide: BorderSide.none,
                               ),
                             ),
@@ -653,13 +653,16 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                               ),
                             ),
                             trailing: isSelected
-                                ? Icon(Icons.check_rounded,
-                                    color: theme.colorScheme.primary)
+                                ? Icon(
+                                    Icons.check_rounded,
+                                    color: theme.colorScheme.primary,
+                                  )
                                 : null,
                             onTap: () async {
                               await _settings.setCountryCode(c.code);
                               unawaited(
-                                  ChartService.instance.onPreferencesChanged());
+                                ChartService.instance.onPreferencesChanged(),
+                              );
                               if (ctx.mounted) Navigator.of(ctx).pop();
                               if (mounted) setState(() {});
                             },
@@ -749,32 +752,36 @@ class _LiveSyncPill extends StatelessWidget {
     return ValueListenableBuilder<ChartSyncStatus>(
       valueListenable: ChartService.instance.syncStatus,
       builder: (context, status, _) {
-        final (IconData icon, Color color, String label) = switch (status.state) {
+        final (
+          IconData icon,
+          Color color,
+          String label,
+        ) = switch (status.state) {
           ChartSyncState.syncing => (
-              Icons.sync_rounded,
-              theme.colorScheme.primary,
-              'Syncing Live…',
-            ),
+            Icons.sync_rounded,
+            theme.colorScheme.primary,
+            'Syncing Live…',
+          ),
           ChartSyncState.live => (
-              Icons.sensors_rounded,
-              spec.success,
-              'Live Feeds',
-            ),
+            Icons.sensors_rounded,
+            spec.success,
+            'Live Feeds',
+          ),
           ChartSyncState.degraded => (
-              Icons.warning_amber_rounded,
-              spec.warning,
-              'Partial Live',
-            ),
+            Icons.warning_amber_rounded,
+            spec.warning,
+            'Partial Live',
+          ),
           ChartSyncState.cached => (
-              Icons.offline_pin_rounded,
-              theme.colorScheme.onSurfaceVariant,
-              'Cached',
-            ),
+            Icons.offline_pin_rounded,
+            theme.colorScheme.onSurfaceVariant,
+            'Cached',
+          ),
           ChartSyncState.idle => (
-              Icons.sensors_rounded,
-              spec.success,
-              'Live Feeds',
-            ),
+            Icons.sensors_rounded,
+            spec.success,
+            'Live Feeds',
+          ),
         };
 
         return Container(
@@ -911,8 +918,9 @@ class _FeaturedChartCardState extends State<_FeaturedChartCard> {
                             ),
                             decoration: BoxDecoration(
                               color: PrismColors.scrim,
-                              borderRadius:
-                                  BorderRadius.circular(PrismRadius.pill),
+                              borderRadius: BorderRadius.circular(
+                                PrismRadius.pill,
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -927,11 +935,12 @@ class _FeaturedChartCardState extends State<_FeaturedChartCard> {
                                 ),
                                 const SizedBox(width: 5),
                                 Text(
-                                  chartSourceLabel(widget.chart.source)
-                                      .toUpperCase(),
-                                  style: PrismText.overline(context)?.copyWith(
-                                    color: PrismColors.onScrim,
-                                  ),
+                                  chartSourceLabel(
+                                    widget.chart.source,
+                                  ).toUpperCase(),
+                                  style: PrismText.overline(
+                                    context,
+                                  )?.copyWith(color: PrismColors.onScrim),
                                 ),
                               ],
                             ),
@@ -945,15 +954,16 @@ class _FeaturedChartCardState extends State<_FeaturedChartCard> {
                               ),
                               decoration: BoxDecoration(
                                 color: PrismColors.scrim,
-                                borderRadius:
-                                    BorderRadius.circular(PrismRadius.pill),
+                                borderRadius: BorderRadius.circular(
+                                  PrismRadius.pill,
+                                ),
                               ),
                               child: Text(
                                 '${cached.songs.length} tracks',
                                 style: PrismText.tabular(
-                                  PrismText.overline(context)?.copyWith(
-                                    color: PrismColors.onScrim,
-                                  ),
+                                  PrismText.overline(
+                                    context,
+                                  )?.copyWith(color: PrismColors.onScrim),
                                 ),
                               ),
                             ),
@@ -1113,9 +1123,9 @@ class _ChartRowState extends State<_ChartRow> {
                       child: Text(
                         '${cached.songs.length}',
                         style: PrismText.tabular(
-                          PrismText.overline(context)?.copyWith(
-                            color: widget.accent,
-                          ),
+                          PrismText.overline(
+                            context,
+                          )?.copyWith(color: widget.accent),
                         ),
                       ),
                     ),
@@ -1156,11 +1166,9 @@ class _RegionBadge extends StatelessWidget {
       ),
       child: Text(
         code.toUpperCase(),
-        style: PrismText.overline(context)?.copyWith(
-          color: hue,
-          fontSize: 9,
-          height: 1,
-        ),
+        style: PrismText.overline(
+          context,
+        )?.copyWith(color: hue, fontSize: 9, height: 1),
       ),
     );
   }

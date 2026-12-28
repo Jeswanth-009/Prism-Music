@@ -60,7 +60,8 @@ class _ArtistPageState extends State<ArtistPage> {
   bool _isChannelId(String? value) {
     if (value == null || value.isEmpty) return true;
     // YouTube channel IDs start with UC and are 24 characters
-    if (value.startsWith('UC') && value.length >= 20 && !value.contains(' ')) return true;
+    if (value.startsWith('UC') && value.length >= 20 && !value.contains(' '))
+      return true;
     return false;
   }
 
@@ -81,17 +82,15 @@ class _ArtistPageState extends State<ArtistPage> {
       resolvedName = base!.name;
     }
 
-    final resolved = primary ??
+    final resolved =
+        primary ??
         Artist(
           id: widget.artistId ?? widget.artistName,
           name: resolvedName,
           thumbnails: fallbackThumbnail,
         );
 
-    return resolved.copyWith(
-      name: resolvedName,
-      thumbnails: thumbnail,
-    );
+    return resolved.copyWith(name: resolvedName, thumbnails: thumbnail);
   }
 
   Future<void> _load() async {
@@ -107,40 +106,43 @@ class _ArtistPageState extends State<ArtistPage> {
       Artist? artist;
 
       if (widget.artistId != null) {
-        final details =
-            await _musicRepository.getArtistDetails(widget.artistId!);
+        final details = await _musicRepository.getArtistDetails(
+          widget.artistId!,
+        );
         details.fold((failure) => _error = failure.message, (data) {
           artist = _mergeArtist(
-              base: artist,
-              details: data.artist,
-              fallbackThumbnail: fallbackThumb);
+            base: artist,
+            details: data.artist,
+            fallbackThumbnail: fallbackThumb,
+          );
           _topSongs = data.topSongs;
           _albums = data.albums;
         });
       }
 
       if (artist == null) {
-        final searchResult = await _musicRepository
-            .searchArtists(widget.artistName, limit: 1);
-        searchResult.fold((failure) => _error = failure.message,
-            (artists) {
+        final searchResult = await _musicRepository.searchArtists(
+          widget.artistName,
+          limit: 1,
+        );
+        searchResult.fold((failure) => _error = failure.message, (artists) {
           if (artists.isNotEmpty) {
             artist = _mergeArtist(
-                base: artists.first,
-                details: null,
-                fallbackThumbnail: fallbackThumb);
+              base: artists.first,
+              details: null,
+              fallbackThumbnail: fallbackThumb,
+            );
           }
         });
 
         if (artist != null) {
-          final details =
-              await _musicRepository.getArtistDetails(artist!.id);
-          details.fold((failure) => _error = failure.message,
-              (data) {
+          final details = await _musicRepository.getArtistDetails(artist!.id);
+          details.fold((failure) => _error = failure.message, (data) {
             artist = _mergeArtist(
-                base: artist,
-                details: data.artist,
-                fallbackThumbnail: fallbackThumb);
+              base: artist,
+              details: data.artist,
+              fallbackThumbnail: fallbackThumb,
+            );
             _topSongs = data.topSongs;
             _albums = data.albums;
           });
@@ -148,27 +150,35 @@ class _ArtistPageState extends State<ArtistPage> {
       }
 
       if (_topSongs.isEmpty) {
-        final songsResult = await _musicRepository
-            .searchSongs('${widget.artistName} top songs', limit: 15);
+        final songsResult = await _musicRepository.searchSongs(
+          '${widget.artistName} top songs',
+          limit: 15,
+        );
         songsResult.fold(
-            (failure) =>
-                logError('Top songs search failed', failure.message),
-            (songs) => _topSongs = songs);
+          (failure) => logError('Top songs search failed', failure.message),
+          (songs) => _topSongs = songs,
+        );
       }
 
       if (_albums.isEmpty) {
-        final albumsResult = await _musicRepository
-            .searchAlbums(widget.artistName, limit: 6);
+        final albumsResult = await _musicRepository.searchAlbums(
+          widget.artistName,
+          limit: 6,
+        );
         albumsResult.fold(
-            (failure) =>
-                logError('Albums search failed', failure.message),
-            (albums) => _albums = albums);
+          (failure) => logError('Albums search failed', failure.message),
+          (albums) => _albums = albums,
+        );
       }
 
       if (!mounted) return;
       final mergedArtist = _mergeArtist(
-          base: artist, details: null, fallbackThumbnail: fallbackThumb);
-      final hasData = _topSongs.isNotEmpty || _albums.isNotEmpty || artist != null;
+        base: artist,
+        details: null,
+        fallbackThumbnail: fallbackThumb,
+      );
+      final hasData =
+          _topSongs.isNotEmpty || _albums.isNotEmpty || artist != null;
       setState(() {
         _artist = mergedArtist;
         if (hasData) _error = null;
@@ -186,8 +196,9 @@ class _ArtistPageState extends State<ArtistPage> {
 
   void _playSong(Song song, List<Song> queue) {
     final bloc = context.read<PlayerBloc>();
-    bloc.add(PlaySongEvent(
-        song: song, queue: queue, queueIndex: queue.indexOf(song)));
+    bloc.add(
+      PlaySongEvent(song: song, queue: queue, queueIndex: queue.indexOf(song)),
+    );
   }
 
   @override
@@ -209,37 +220,33 @@ class _ArtistPageState extends State<ArtistPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? PrismErrorState(message: _error, onRetry: _load)
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: CustomScrollView(
-                    slivers: [
-                      _buildHeroHeader(theme),
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: 20),
-                          child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              const SizedBox(height: 12),
-                              _buildActionRow(theme),
-                              const SizedBox(height: 16),
-                              _buildStatsRow(theme),
-                              const SizedBox(height: 18),
-                              if (_albums.isNotEmpty)
-                                _buildAlbums(theme),
-                              if (_topSongs.isNotEmpty)
-                                _buildTopSongs(theme),
-                              const SizedBox(height: 24),
-                            ],
-                          ),
-                        ),
+          ? PrismErrorState(message: _error, onRetry: _load)
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: CustomScrollView(
+                slivers: [
+                  _buildHeroHeader(theme),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 12),
+                          _buildActionRow(theme),
+                          const SizedBox(height: 16),
+                          _buildStatsRow(theme),
+                          const SizedBox(height: 18),
+                          if (_albums.isNotEmpty) _buildAlbums(theme),
+                          if (_topSongs.isNotEmpty) _buildTopSongs(theme),
+                          const SizedBox(height: 24),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
+              ),
+            ),
     );
   }
 
@@ -248,7 +255,7 @@ class _ArtistPageState extends State<ArtistPage> {
     final image = artist.thumbnailUrl ?? widget.thumbnailUrl;
 
     return SliverAppBar(
-      expandedHeight: 320,
+      expandedHeight: 254,
       pinned: true,
       stretch: true,
       backgroundColor: theme.colorScheme.surface,
@@ -273,7 +280,8 @@ class _ArtistPageState extends State<ArtistPage> {
             ),
             icon: const Icon(Icons.share_rounded),
             onPressed: () {
-              final url = 'https://music.youtube.com/search?q=${Uri.encodeComponent(artist.name)}';
+              final url =
+                  'https://music.youtube.com/search?q=${Uri.encodeComponent(artist.name)}';
               Share.share('Check out ${artist.name} on YouTube Music\n$url');
             },
           ),
@@ -302,7 +310,7 @@ class _ArtistPageState extends State<ArtistPage> {
             Align(
               alignment: Alignment.bottomLeft,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 56),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -312,36 +320,37 @@ class _ArtistPageState extends State<ArtistPage> {
                         url: image ?? '',
                         width: 90,
                         height: 90,
-                        borderRadius: 16,
+                        borderRadius: PrismRadius.pill,
                         type: ArtworkType.artist,
                       ),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
                             artist.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.headlineSmall?.copyWith(
+                              fontFamily: 'serif',
                               color: PrismColors.onScrim,
                             ),
                           ),
                           if (artist.description != null &&
                               artist.description!.isNotEmpty)
                             Padding(
-                              padding:
-                                  const EdgeInsets.only(top: 4),
+                              padding: const EdgeInsets.only(top: 4),
                               child: Text(
                                 artist.description!,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium
-                                    ?.copyWith(
-                                  color: PrismColors.onScrim
-                                      .withValues(alpha: 0.70),
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: PrismColors.onScrim.withValues(
+                                    alpha: 0.70,
+                                  ),
                                 ),
                               ),
                             ),
@@ -350,7 +359,9 @@ class _ArtistPageState extends State<ArtistPage> {
                     ),
                     BlocBuilder<LibraryBloc, LibraryState>(
                       builder: (context, libraryState) {
-                        final isFavorite = libraryState.isArtistFavorite(artist.id);
+                        final isFavorite = libraryState.isArtistFavorite(
+                          artist.id,
+                        );
                         return IconButton(
                           icon: Icon(
                             isFavorite
@@ -365,9 +376,9 @@ class _ArtistPageState extends State<ArtistPage> {
                               ? 'Remove from favorites'
                               : 'Add to favorites',
                           onPressed: () {
-                            context
-                                .read<LibraryBloc>()
-                                .add(ToggleFavoriteArtistEvent(artist));
+                            context.read<LibraryBloc>().add(
+                              ToggleFavoriteArtistEvent(artist),
+                            );
                             showPrismToast(
                               context,
                               isFavorite
@@ -411,17 +422,22 @@ class _ArtistPageState extends State<ArtistPage> {
         const SizedBox(width: 8),
         BlocBuilder<LibraryBloc, LibraryState>(
           builder: (context, libraryState) {
-            final isFavorite = _artist != null && libraryState.isArtistFavorite(_artist!.id);
+            final isFavorite =
+                _artist != null && libraryState.isArtistFavorite(_artist!.id);
             return IconButton.filledTonal(
               tooltip: isFavorite ? 'Favorited' : 'Favorite Artist',
               icon: Icon(
-                isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                isFavorite
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
                 color: isFavorite ? theme.colorScheme.primary : null,
               ),
               onPressed: _artist == null
                   ? null
                   : () {
-                      context.read<LibraryBloc>().add(ToggleFavoriteArtistEvent(_artist!));
+                      context.read<LibraryBloc>().add(
+                        ToggleFavoriteArtistEvent(_artist!),
+                      );
                       showPrismToast(
                         context,
                         isFavorite
@@ -442,8 +458,9 @@ class _ArtistPageState extends State<ArtistPage> {
       children: [
         Text(
           'Top Songs',
-          style: theme.textTheme.titleLarge
-              ?.copyWith(fontWeight: FontWeight.w700),
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
         ),
         const SizedBox(height: 10),
         BlocBuilder<PlayerBloc, PlayerState>(
@@ -477,9 +494,12 @@ class _ArtistPageState extends State<ArtistPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('Albums',
-                style: theme.textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w700)),
+            Text(
+              'Albums',
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 10),
@@ -493,9 +513,7 @@ class _ArtistPageState extends State<ArtistPage> {
               final album = _albums[index];
               return GestureDetector(
                 onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => AlbumPage(album: album),
-                  ),
+                  MaterialPageRoute(builder: (_) => AlbumPage(album: album)),
                 ),
                 child: SizedBox(
                   width: 148,
@@ -517,8 +535,9 @@ class _ArtistPageState extends State<ArtistPage> {
                         album.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                       Text(
                         album.artist,
@@ -581,20 +600,29 @@ class _StatBubble extends StatelessWidget {
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: theme.colorScheme.surfaceContainerHighest
-                  .withValues(alpha: 0.4),
+              color: theme.colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.4,
+              ),
             ),
-            child: Icon(icon,
-                size: 26,
-                color: theme.colorScheme.onSurfaceVariant),
+            child: Icon(
+              icon,
+              size: 26,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(height: 8),
-          Text(value,
-              style: theme.textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w700)),
-          Text(label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant)),
+          Text(
+            value,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
         ],
       ),
     );

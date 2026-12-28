@@ -40,9 +40,11 @@ class _GenreBrowsePageState extends State<GenreBrowsePage> {
     if (_searchQuery.trim().isEmpty) return baseList;
     final query = _searchQuery.trim().toLowerCase();
     return baseList
-        .where((g) =>
-            g.name.toLowerCase().contains(query) ||
-            g.description.toLowerCase().contains(query))
+        .where(
+          (g) =>
+              g.name.toLowerCase().contains(query) ||
+              g.description.toLowerCase().contains(query),
+        )
         .toList();
   }
 
@@ -53,123 +55,120 @@ class _GenreBrowsePageState extends State<GenreBrowsePage> {
     final filtered = _getFilteredGenres();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Genres & Moods',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        elevation: 0,
-      ),
+      appBar: AppBar(title: const Text('Genres & Moods'), elevation: 0),
       bottomNavigationBar: const PrismPersistentMiniPlayer(),
       body: CustomScrollView(
-            physics: const BouncingScrollPhysics(),
-            slivers: [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Search box
-                      TextField(
-                        controller: _searchController,
-                        onChanged: (val) {
-                          setState(() {
-                            _searchQuery = val;
-                          });
-                        },
-                        decoration: InputDecoration(
-                          hintText: 'Search genres, moods, vibes...',
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          suffixIcon: _searchQuery.isNotEmpty
-                              ? IconButton(
-                                  tooltip: 'Clear search',
-                                  icon: const Icon(Icons.clear_rounded),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() {
-                                      _searchQuery = '';
-                                    });
-                                  },
-                                )
-                              : null,
-                          filled: true,
-                          fillColor: theme.colorScheme.surfaceContainerHighest
-                              .withValues(alpha: 0.4),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide: BorderSide.none,
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      // Filter chips
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        child: Row(
-                          children: [
-                            _buildFilterChip(0, 'All Categories'),
-                            const SizedBox(width: 8),
-                            _buildFilterChip(1, 'Music Genres'),
-                            const SizedBox(width: 8),
-                            _buildFilterChip(2, 'Moods & Activities'),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (filtered.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: PrismErrorState(
-                    title: _searchQuery.isNotEmpty ? 'No genres found' : 'Could not load genres',
-                    message: _searchQuery.isNotEmpty
-                        ? 'No genres match "$_searchQuery".'
-                        : 'No genres or moods available.',
-                    onRetry: () {
-                      _searchController.clear();
+        physics: const BouncingScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Search box
+                  TextField(
+                    controller: _searchController,
+                    onChanged: (val) {
                       setState(() {
-                        _searchQuery = '';
-                        _selectedFilterIndex = 0;
+                        _searchQuery = val;
                       });
                     },
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                  sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: isTablet ? 3 : 2,
-                      childAspectRatio: 1.15,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final genre = filtered[index];
-                        return _GenreCard(
-                          genre: genre,
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) => GenreDetailPage(genre: genre),
-                              ),
-                            );
-                          },
-                        );
-                      },
-                      childCount: filtered.length,
+                    decoration: InputDecoration(
+                      hintText: 'Search genres, moods, vibes...',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Clear search',
+                              icon: const Icon(Icons.clear_rounded),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {
+                                  _searchQuery = '';
+                                });
+                              },
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: theme.colorScheme.surfaceContainerHighest
+                          .withValues(alpha: 0.4),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(PrismRadius.md),
+                        borderSide: BorderSide.none,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
                     ),
                   ),
-                ),
-            ],
+                  const SizedBox(height: 14),
+                  // Filter chips
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    child: Row(
+                      children: [
+                        _buildFilterChip(0, 'All Categories'),
+                        const SizedBox(width: 8),
+                        _buildFilterChip(1, 'Music Genres'),
+                        const SizedBox(width: 8),
+                        _buildFilterChip(2, 'Moods & Activities'),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
+          if (filtered.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: PrismErrorState(
+                title: _searchQuery.isNotEmpty
+                    ? 'No genres found'
+                    : 'Could not load genres',
+                message: _searchQuery.isNotEmpty
+                    ? 'No genres match "$_searchQuery".'
+                    : 'No genres or moods available.',
+                onRetry: () {
+                  _searchController.clear();
+                  setState(() {
+                    _searchQuery = '';
+                    _selectedFilterIndex = 0;
+                  });
+                },
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              sliver: SliverGrid(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: isTablet ? 3 : 2,
+                  mainAxisExtent:
+                      44 + MediaQuery.textScalerOf(context).scale(94),
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                ),
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final genre = filtered[index];
+                  return _GenreCard(
+                    genre: genre,
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => GenreDetailPage(genre: genre),
+                        ),
+                      );
+                    },
+                  );
+                }, childCount: filtered.length),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -237,6 +236,8 @@ class _GenreCard extends StatelessWidget {
                   children: [
                     Text(
                       genre.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium,
                     ),
                     const SizedBox(height: PrismSpacing.xs),
@@ -260,10 +261,9 @@ class _GenreCard extends StatelessWidget {
                       ),
                       child: Text(
                         genre.isMood ? 'MOOD' : 'GENRE',
-                        style: PrismText.overline(context)?.copyWith(
-                          color: hue,
-                          fontSize: 9,
-                        ),
+                        style: PrismText.overline(
+                          context,
+                        )?.copyWith(color: theme.colorScheme.onSurface),
                       ),
                     ),
                   ],

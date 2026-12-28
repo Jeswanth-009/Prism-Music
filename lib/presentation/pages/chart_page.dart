@@ -133,20 +133,20 @@ class _ChartPageState extends State<ChartPage> {
   void _play(int songIndex) {
     if (songIndex < 0 || songIndex >= _songs.length) return;
     context.read<PlayerBloc>().add(
-          PlaySongEvent(
-            song: _songs[songIndex],
-            queue: _songs,
-            queueIndex: songIndex,
-          ),
-        );
+      PlaySongEvent(
+        song: _songs[songIndex],
+        queue: _songs,
+        queueIndex: songIndex,
+      ),
+    );
   }
 
   void _playShuffled() {
     if (_songs.isEmpty) return;
     final shuffled = [..._songs]..shuffle();
     context.read<PlayerBloc>().add(
-          PlaySongEvent(song: shuffled.first, queue: shuffled, queueIndex: 0),
-        );
+      PlaySongEvent(song: shuffled.first, queue: shuffled, queueIndex: 0),
+    );
   }
 
   String _formatFreshness() {
@@ -214,418 +214,388 @@ class _ChartPageState extends State<ChartPage> {
               child: PrismListSkeleton(count: 8),
             )
           : _error != null
-              ? PrismErrorState(
-                  message: _error,
-                  onRetry: () => _load(forceRefresh: true),
-                )
-              : _songs.isEmpty
-                  ? const PrismEmptyState(
-                      icon: Icons.bar_chart_rounded,
-                      message: 'No chart songs are available right now.',
-                    )
-                  : RefreshIndicator(
-                      onRefresh: () => _load(forceRefresh: true),
-                      color: platformAccent,
-                      child: CustomScrollView(
-                        physics: const AlwaysScrollableScrollPhysics(
-                          parent: BouncingScrollPhysics(),
-                        ),
-                        slivers: [
-                          // ── Atmospheric Hero Header ─────────────────────
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                PrismSpacing.gutter,
-                                PrismSpacing.xs,
-                                PrismSpacing.gutter,
-                                PrismSpacing.md,
+          ? PrismErrorState(
+              message: _error,
+              onRetry: () => _load(forceRefresh: true),
+            )
+          : _songs.isEmpty
+          ? const PrismEmptyState(
+              icon: Icons.bar_chart_rounded,
+              message: 'No chart songs are available right now.',
+            )
+          : RefreshIndicator(
+              onRefresh: () => _load(forceRefresh: true),
+              color: platformAccent,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                slivers: [
+                  // ── Atmospheric Hero Header ─────────────────────
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        0,
+                        0,
+                        0,
+                        PrismSpacing.md,
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.zero,
+                        child: Stack(
+                          children: [
+                            if (_songs.first.thumbnailUrl.isNotEmpty)
+                              Positioned.fill(
+                                child: ImageFiltered(
+                                  imageFilter: ImageFilter.blur(
+                                    sigmaX: 12,
+                                    sigmaY: 12,
+                                  ),
+                                  child: Opacity(
+                                    opacity: 0.24,
+                                    child: PrismArtwork(
+                                      url: _songs.first.thumbnailUrl,
+                                      type: ArtworkType.album,
+                                    ),
+                                  ),
+                                ),
                               ),
-                              child: ClipRRect(
-                                borderRadius:
-                                    BorderRadius.circular(PrismRadius.xl),
-                                child: Stack(
-                                  children: [
-                                    if (_songs.first.thumbnailUrl.isNotEmpty)
-                                      Positioned.fill(
-                                        child: ImageFiltered(
-                                          imageFilter: ImageFilter.blur(
-                                            sigmaX: 28,
-                                            sigmaY: 28,
-                                          ),
-                                          child: Opacity(
-                                            opacity: 0.24,
-                                            child: PrismArtwork(
-                                              url: _songs.first.thumbnailUrl,
-                                              type: ArtworkType.album,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    Container(
-                                      padding: const EdgeInsets.all(18),
-                                      decoration: BoxDecoration(
-                                        color: theme
-                                            .colorScheme.surfaceContainer
-                                            .withValues(alpha: 0.82),
+                            Container(
+                              padding: const EdgeInsets.all(18),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.surfaceContainer
+                                    .withValues(alpha: 0.82),
+                                borderRadius: BorderRadius.circular(
+                                  PrismRadius.xl,
+                                ),
+                                border: Border.all(
+                                  color: platformAccent.withValues(alpha: 0.3),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      ClipRRect(
                                         borderRadius: BorderRadius.circular(
-                                          PrismRadius.xl,
+                                          PrismRadius.md,
                                         ),
-                                        border: Border.all(
-                                          color: platformAccent.withValues(
-                                            alpha: 0.3,
-                                          ),
-                                        ),
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              ClipRRect(
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                  PrismRadius.md,
-                                                ),
-                                                child: SizedBox(
+                                        child: SizedBox(
+                                          width: 96,
+                                          height: 96,
+                                          child:
+                                              _songs
+                                                  .first
+                                                  .thumbnailUrl
+                                                  .isNotEmpty
+                                              ? PrismArtwork(
+                                                  url:
+                                                      _songs.first.thumbnailUrl,
                                                   width: 96,
                                                   height: 96,
-                                                  child: _songs
-                                                          .first
-                                                          .thumbnailUrl
-                                                          .isNotEmpty
-                                                      ? PrismArtwork(
-                                                          url: _songs.first
-                                                              .thumbnailUrl,
-                                                          width: 96,
-                                                          height: 96,
-                                                          type:
-                                                              ArtworkType.album,
-                                                        )
-                                                      : PrismChartChip(
-                                                          type: widget
-                                                              .chart.iconType,
-                                                          size: 96,
-                                                        ),
+                                                  type: ArtworkType.album,
+                                                )
+                                              : PrismChartChip(
+                                                  type: widget.chart.iconType,
+                                                  size: 96,
                                                 ),
-                                              ),
-                                              const SizedBox(width: 14),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Row(
-                                                      children: [
-                                                        Container(
-                                                          padding:
-                                                              const EdgeInsets
-                                                                  .symmetric(
-                                                            horizontal: 8,
-                                                            vertical: 3,
-                                                          ),
-                                                          decoration:
-                                                              BoxDecoration(
-                                                            color:
-                                                                platformAccent
-                                                                    .withValues(
-                                                              alpha: 0.16,
-                                                            ),
-                                                            borderRadius:
-                                                                BorderRadius
-                                                                    .circular(
-                                                              PrismRadius.pill,
-                                                            ),
-                                                          ),
-                                                          child: Text(
-                                                            chartSourceLabel(
-                                                              widget
-                                                                  .chart.source,
-                                                            ),
-                                                            style: PrismText
-                                                                .overline(
-                                                              context,
-                                                            )?.copyWith(
-                                                              color:
-                                                                  platformAccent,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        const SizedBox(
-                                                            width: 8),
-                                                        Text(
-                                                          '${_songs.length} songs',
-                                                          style: PrismText
-                                                              .tabular(
-                                                            theme.textTheme
-                                                                .labelSmall
-                                                                ?.copyWith(
-                                                              color: theme
-                                                                  .colorScheme
-                                                                  .onSurfaceVariant,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    const SizedBox(height: 6),
-                                                    Text(
-                                                      widget.chart.name,
-                                                      style: theme
-                                                          .textTheme.titleLarge,
-                                                    ),
-                                                    const SizedBox(height: 4),
-                                                    Text(
-                                                      widget.chart.description,
-                                                      maxLines: 2,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: theme
-                                                          .textTheme.bodySmall
-                                                          ?.copyWith(
-                                                        color: theme.colorScheme
-                                                            .onSurfaceVariant,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 12),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 7,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: platformAccent.withValues(
-                                                alpha: 0.08,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                PrismRadius.sm,
-                                              ),
-                                              border: Border.all(
-                                                color: platformAccent
-                                                    .withValues(alpha: 0.2),
-                                              ),
-                                            ),
-                                            child: Row(
+                                        ),
+                                      ),
+                                      const SizedBox(width: 14),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
                                               children: [
-                                                Icon(
-                                                  _isStale
-                                                      ? Icons
-                                                          .offline_pin_rounded
-                                                      : Icons.verified_rounded,
-                                                  size: 15,
-                                                  color: _isStale
-                                                      ? spec.warning
-                                                      : platformAccent,
-                                                ),
-                                                const SizedBox(width: 8),
-                                                Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    children: [
-                                                      Text(
-                                                        _formatFreshness()
-                                                                .isNotEmpty
-                                                            ? _formatFreshness()
-                                                            : 'Live Official Chart',
-                                                        style: PrismText
-                                                            .overline(
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 3,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: platformAccent
+                                                        .withValues(
+                                                          alpha: 0.16,
+                                                        ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          PrismRadius.pill,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    chartSourceLabel(
+                                                      widget.chart.source,
+                                                    ),
+                                                    style:
+                                                        PrismText.overline(
                                                           context,
                                                         )?.copyWith(
-                                                          color: _isStale
-                                                              ? spec.warning
-                                                              : platformAccent,
+                                                          color: platformAccent,
                                                         ),
-                                                      ),
-                                                      const SizedBox(height: 2),
-                                                      Text(
-                                                        _sourceLabel ??
-                                                            widget.chart
-                                                                .provenance ??
-                                                            'Verified live chart feed',
-                                                        style: theme.textTheme
-                                                            .labelSmall
-                                                            ?.copyWith(
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Text(
+                                                  '${_songs.length} songs',
+                                                  style: PrismText.tabular(
+                                                    theme.textTheme.labelSmall
+                                                        ?.copyWith(
                                                           color: theme
                                                               .colorScheme
-                                                              .onSurface,
-                                                          height: 1.25,
+                                                              .onSurfaceVariant,
                                                         ),
-                                                      ),
-                                                    ],
                                                   ),
                                                 ),
                                               ],
                                             ),
-                                          ),
-                                          const SizedBox(height: 14),
-                                          Row(
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              widget.chart.name,
+                                              style: theme.textTheme.titleLarge,
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              widget.chart.description,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color: theme
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 7,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: platformAccent.withValues(
+                                        alpha: 0.08,
+                                      ),
+                                      borderRadius: BorderRadius.circular(
+                                        PrismRadius.sm,
+                                      ),
+                                      border: Border.all(
+                                        color: platformAccent.withValues(
+                                          alpha: 0.2,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          _isStale
+                                              ? Icons.offline_pin_rounded
+                                              : Icons.verified_rounded,
+                                          size: 15,
+                                          color: _isStale
+                                              ? spec.warning
+                                              : platformAccent,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
-                                              Expanded(
-                                                child: FilledButton.icon(
-                                                  style:
-                                                      FilledButton.styleFrom(
-                                                    backgroundColor:
-                                                        platformAccent,
-                                                    foregroundColor:
-                                                        PrismColors.onColor(
-                                                      platformAccent,
+                                              Text(
+                                                _formatFreshness().isNotEmpty
+                                                    ? _formatFreshness()
+                                                    : 'Live Official Chart',
+                                                style:
+                                                    PrismText.overline(
+                                                      context,
+                                                    )?.copyWith(
+                                                      color: _isStale
+                                                          ? spec.warning
+                                                          : platformAccent,
                                                     ),
-                                                  ),
-                                                  onPressed: () => _play(0),
-                                                  icon: const Icon(
-                                                    Icons.play_arrow_rounded,
-                                                  ),
-                                                  label: const Text('Play all'),
-                                                ),
                                               ),
-                                              const SizedBox(width: 10),
-                                              IconButton.filledTonal(
-                                                tooltip: 'Shuffle Play',
-                                                onPressed: _playShuffled,
-                                                icon: const Icon(
-                                                  Icons.shuffle_rounded,
-                                                ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                _sourceLabel ??
+                                                    widget.chart.provenance ??
+                                                    'Verified live chart feed',
+                                                style: theme
+                                                    .textTheme
+                                                    .labelSmall
+                                                    ?.copyWith(
+                                                      color: theme
+                                                          .colorScheme
+                                                          .onSurface,
+                                                      height: 1.25,
+                                                    ),
                                               ),
                                             ],
                                           ),
-                                          if (_searchVisible) ...[
-                                            const SizedBox(height: 12),
-                                            TextField(
-                                              controller: _searchController,
-                                              autofocus: true,
-                                              decoration: InputDecoration(
-                                                hintText:
-                                                    'Filter songs or artists...',
-                                                prefixIcon: const Icon(
-                                                  Icons.search_rounded,
-                                                  size: 20,
-                                                ),
-                                                isDense: true,
-                                                filled: true,
-                                                fillColor: theme.colorScheme
-                                                    .surfaceContainerHigh,
-                                                border: OutlineInputBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                    PrismRadius.md,
-                                                  ),
-                                                  borderSide: BorderSide.none,
-                                                ),
-                                              ),
-                                              onChanged: (v) => setState(
-                                                  () => _searchQuery = v),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-
-                          // ── Top-3 Podium ────────────────────────────────
-                          if (_hasPodium)
-                            SliverToBoxAdapter(
-                              child: SizedBox(
-                                height: 224,
-                                child: ListView.separated(
-                                  scrollDirection: Axis.horizontal,
-                                  physics: const BouncingScrollPhysics(),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: PrismSpacing.gutter,
-                                  ),
-                                  itemCount: 3,
-                                  separatorBuilder: (_, __) => const SizedBox(
-                                      width: PrismSpacing.railGap),
-                                  itemBuilder: (context, index) {
-                                    final song = _songs[index];
-                                    return BlocBuilder<PlayerBloc, PlayerState>(
-                                      buildWhen: (prev, curr) =>
-                                          (prev.currentSong?.id == song.id) !=
-                                          (curr.currentSong?.id == song.id),
-                                      builder: (context, playerState) {
-                                        return _PodiumCard(
-                                          song: song,
-                                          rank: index + 1,
-                                          accent: platformAccent,
-                                          isPlaying:
-                                              playerState.currentSong?.id ==
-                                                  song.id,
-                                          onTap: () => _play(index),
-                                        );
-                                      },
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-
-                          // ── Ranked List (#4..#100 or Filtered) ──────────
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(8, 4, 8, 24),
-                            sliver: SliverList.builder(
-                              itemCount: entries.length,
-                              itemBuilder: (context, index) {
-                                final entry = entries[index];
-                                final song = entry.song;
-                                final rank = entry.rank;
-                                final songIndex = rank - 1;
-
-                                return BlocBuilder<PlayerBloc, PlayerState>(
-                                  buildWhen: (prev, curr) =>
-                                      (prev.currentSong?.id == song.id) !=
-                                          (curr.currentSong?.id == song.id) ||
-                                      (prev.isPlaying != curr.isPlaying &&
-                                          curr.currentSong?.id == song.id),
-                                  builder: (context, playerState) {
-                                    return Row(
-                                      children: [
-                                        _buildRankBadge(
-                                          theme,
-                                          rank,
-                                          platformAccent,
-                                          song,
-                                        ),
-                                        Expanded(
-                                          child: PrismSongTile(
-                                            song: song,
-                                            numbered: false,
-                                            showOverflowAction: true,
-                                            isPlaying:
-                                                playerState.currentSong?.id ==
-                                                    song.id,
-                                            isPlayingPaused:
-                                                !playerState.isPlaying,
-                                            onTap: () => _play(songIndex),
-                                          ),
                                         ),
                                       ],
-                                    );
-                                  },
-                                );
-                              },
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: FilledButton.icon(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: platformAccent,
+                                            foregroundColor:
+                                                PrismColors.onColor(
+                                                  platformAccent,
+                                                ),
+                                          ),
+                                          onPressed: () => _play(0),
+                                          icon: const Icon(
+                                            Icons.play_arrow_rounded,
+                                          ),
+                                          label: const Text('Play all'),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      IconButton.filledTonal(
+                                        tooltip: 'Shuffle Play',
+                                        onPressed: _playShuffled,
+                                        icon: const Icon(Icons.shuffle_rounded),
+                                      ),
+                                    ],
+                                  ),
+                                  if (_searchVisible) ...[
+                                    const SizedBox(height: 12),
+                                    TextField(
+                                      controller: _searchController,
+                                      autofocus: true,
+                                      decoration: InputDecoration(
+                                        hintText: 'Filter songs or artists...',
+                                        prefixIcon: const Icon(
+                                          Icons.search_rounded,
+                                          size: 20,
+                                        ),
+                                        isDense: true,
+                                        filled: true,
+                                        fillColor: theme
+                                            .colorScheme
+                                            .surfaceContainerHigh,
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            PrismRadius.md,
+                                          ),
+                                          borderSide: BorderSide.none,
+                                        ),
+                                      ),
+                                      onChanged: (v) =>
+                                          setState(() => _searchQuery = v),
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
+                  ),
+
+                  // ── Top-3 Podium ────────────────────────────────
+                  if (_hasPodium)
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: 224,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: PrismSpacing.gutter,
+                          ),
+                          itemCount: 3,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: PrismSpacing.railGap),
+                          itemBuilder: (context, index) {
+                            final song = _songs[index];
+                            return BlocBuilder<PlayerBloc, PlayerState>(
+                              buildWhen: (prev, curr) =>
+                                  (prev.currentSong?.id == song.id) !=
+                                  (curr.currentSong?.id == song.id),
+                              builder: (context, playerState) {
+                                return _PodiumCard(
+                                  song: song,
+                                  rank: index + 1,
+                                  accent: platformAccent,
+                                  isPlaying:
+                                      playerState.currentSong?.id == song.id,
+                                  onTap: () => _play(index),
+                                );
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+
+                  // ── Ranked List (#4..#100 or Filtered) ──────────
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 24),
+                    sliver: SliverList.builder(
+                      itemCount: entries.length,
+                      itemBuilder: (context, index) {
+                        final entry = entries[index];
+                        final song = entry.song;
+                        final rank = entry.rank;
+                        final songIndex = rank - 1;
+
+                        return BlocBuilder<PlayerBloc, PlayerState>(
+                          buildWhen: (prev, curr) =>
+                              (prev.currentSong?.id == song.id) !=
+                                  (curr.currentSong?.id == song.id) ||
+                              (prev.isPlaying != curr.isPlaying &&
+                                  curr.currentSong?.id == song.id),
+                          builder: (context, playerState) {
+                            return Row(
+                              children: [
+                                _buildRankBadge(
+                                  theme,
+                                  rank,
+                                  platformAccent,
+                                  song,
+                                ),
+                                Expanded(
+                                  child: PrismSongTile(
+                                    song: song,
+                                    numbered: false,
+                                    showOverflowAction: true,
+                                    isPlaying:
+                                        playerState.currentSong?.id == song.id,
+                                    isPlayingPaused: !playerState.isPlaying,
+                                    onTap: () => _play(songIndex),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 
-  Widget _buildRankBadge(
-      ThemeData theme, int rank, Color accent, Song song) {
+  Widget _buildRankBadge(ThemeData theme, int rank, Color accent, Song song) {
     Color badgeColor;
     Color textColor;
 
@@ -651,10 +621,9 @@ class _ChartPageState extends State<ChartPage> {
       deltaWidget = Text(
         '▲${delta != null && delta.isNotEmpty ? ' $delta' : ''}',
         style: PrismText.tabular(
-          PrismText.overline(context)?.copyWith(
-            fontSize: 9,
-            color: spec.success,
-          ),
+          PrismText.overline(
+            context,
+          )?.copyWith(fontSize: 9, color: spec.success),
         ),
       );
     } else if (reason.contains('▼')) {
@@ -662,10 +631,9 @@ class _ChartPageState extends State<ChartPage> {
       deltaWidget = Text(
         '▼${delta != null && delta.isNotEmpty ? ' $delta' : ''}',
         style: PrismText.tabular(
-          PrismText.overline(context)?.copyWith(
-            fontSize: 9,
-            color: theme.colorScheme.error,
-          ),
+          PrismText.overline(
+            context,
+          )?.copyWith(fontSize: 9, color: theme.colorScheme.error),
         ),
       );
     } else if (reason.contains('● NEW')) {
@@ -677,19 +645,17 @@ class _ChartPageState extends State<ChartPage> {
         ),
         child: Text(
           'NEW',
-          style: PrismText.overline(context)?.copyWith(
-            fontSize: 8,
-            color: PrismColors.dataViolet,
-          ),
+          style: PrismText.overline(
+            context,
+          )?.copyWith(fontSize: 8, color: PrismColors.dataViolet),
         ),
       );
     } else if (reason.contains('→')) {
       deltaWidget = Text(
         '→',
-        style: PrismText.overline(context)?.copyWith(
-          fontSize: 10,
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
+        style: PrismText.overline(
+          context,
+        )?.copyWith(fontSize: 10, color: theme.colorScheme.onSurfaceVariant),
       );
     }
 
@@ -719,10 +685,9 @@ class _ChartPageState extends State<ChartPage> {
                     child: Text(
                       '$rank',
                       style: PrismText.tabular(
-                        PrismText.overline(context)?.copyWith(
-                          fontSize: 11,
-                          color: textColor,
-                        ),
+                        PrismText.overline(
+                          context,
+                        )?.copyWith(fontSize: 11, color: textColor),
                       ),
                     ),
                   ),
@@ -731,15 +696,10 @@ class _ChartPageState extends State<ChartPage> {
                   '$rank',
                   textAlign: TextAlign.center,
                   style: PrismText.tabular(
-                    theme.textTheme.labelMedium?.copyWith(
-                      color: textColor,
-                    ),
+                    theme.textTheme.labelMedium?.copyWith(color: textColor),
                   ),
                 ),
-          if (deltaWidget != null) ...[
-            const SizedBox(height: 2),
-            deltaWidget,
-          ],
+          if (deltaWidget != null) ...[const SizedBox(height: 2), deltaWidget],
         ],
       ),
     );
@@ -763,10 +723,10 @@ class _PodiumCard extends StatelessWidget {
   final VoidCallback onTap;
 
   Color get _medalColor => switch (rank) {
-        1 => PrismColors.medalGold,
-        2 => PrismColors.medalSilver,
-        _ => PrismColors.medalBronze,
-      };
+    1 => PrismColors.medalGold,
+    2 => PrismColors.medalSilver,
+    _ => PrismColors.medalBronze,
+  };
 
   @override
   Widget build(BuildContext context) {
