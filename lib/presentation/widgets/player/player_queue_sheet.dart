@@ -2,6 +2,8 @@ import 'package:flutter/material.dart' hide RepeatMode;
 import '../../../core/services/dj_sequencer_service.dart';
 import '../../../domain/entities/song.dart';
 import 'party_mode_sheet.dart';
+import 'player_action_bar.dart';
+import 'player_controls_section.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../blocs/player/player_bloc.dart';
@@ -17,6 +19,14 @@ class PlayerQueueSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<PlayerBloc, PlayerState>(
+      buildWhen: (a, b) =>
+          a.queue != b.queue ||
+          a.currentSong != b.currentSong ||
+          a.queueIndex != b.queueIndex ||
+          a.autoPlay != b.autoPlay ||
+          a.repeatMode != b.repeatMode ||
+          a.isShuffleEnabled != b.isShuffleEnabled ||
+          a.status != b.status,
       builder: (context, state) {
         if (state.queue.isEmpty) {
           return const SizedBox(
@@ -29,17 +39,17 @@ class PlayerQueueSheet extends StatelessWidget {
         }
 
         return SizedBox(
-          height: MediaQuery.of(context).size.height * 0.62,
+          height: MediaQuery.sizeOf(context).height * .82,
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 16, 8),
+                padding: const EdgeInsets.fromLTRB(20, 10, 12, 4),
                 child: Column(
                   children: [
                     Row(
                       children: [
                         Text(
-                          'Up next',
+                          'Queue',
                           style: Theme.of(context).textTheme.titleLarge
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
@@ -74,7 +84,7 @@ class PlayerQueueSheet extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            '${state.queue.length} tracks',
+                            'Up next · ${(state.queue.length - state.queueIndex - 1).clamp(0, state.queue.length)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodySmall,
@@ -149,9 +159,27 @@ class PlayerQueueSheet extends StatelessWidget {
                   ],
                 ),
               ),
+              if (MediaQuery.sizeOf(context).height > 480)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    PlayerActionBar.repeatButton(context, state),
+                    PlayerActionBar.shuffleButton(context, state),
+                    const Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: SizedBox(
+                          width: 250,
+                          child: PlayerControlsSection(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               Expanded(
                 child: ReorderableListView.builder(
                   itemCount: state.queue.length,
+                  buildDefaultDragHandles: false,
                   padding: const EdgeInsets.only(bottom: 24),
                   proxyDecorator: (child, index, animation) => AnimatedBuilder(
                     animation: animation,
@@ -173,9 +201,16 @@ class PlayerQueueSheet extends StatelessWidget {
                     final isPlaying = index == state.queueIndex;
 
                     return ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(PrismRadius.md),
+                      ),
+                      tileColor: isPlaying
+                          ? Theme.of(context).colorScheme.primaryContainer
+                                .withValues(alpha: .54)
+                          : null,
                       key: ValueKey('${song.playableId}_$index'),
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
+                        horizontal: 12,
                         vertical: 2,
                       ),
                       leading: SizedBox.square(

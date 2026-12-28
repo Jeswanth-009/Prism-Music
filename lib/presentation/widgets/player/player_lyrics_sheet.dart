@@ -172,7 +172,9 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
         if (mounted) {
           setState(() {
             _lyrics = newLyrics;
-            _error = newLyrics == null ? 'Lyrics not found for this song' : null;
+            _error = newLyrics == null
+                ? 'Lyrics not found for this song'
+                : null;
           });
         }
       },
@@ -275,12 +277,13 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
               },
               child: BlocListener<PlayerBloc, PlayerState>(
                 listenWhen: (prev, next) =>
-                    prev.position.inMilliseconds != next.position.inMilliseconds,
+                    prev.position.inMilliseconds !=
+                    next.position.inMilliseconds,
                 listener: (context, state) => _syncToPosition(state.position),
                 child: ScrollablePositionedList.builder(
                   itemScrollController: _scrollController,
                   itemCount: lines.length,
-                  padding: const EdgeInsets.fromLTRB(12, 36, 12, 16),
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 36),
                   itemBuilder: (context, index) {
                     final line = lines[index];
                     final isActive = index == _activeLine;
@@ -291,21 +294,22 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Material(
                         color: isActive
-                            ? theme.colorScheme.primary.withValues(alpha: 0.12)
+                            ? theme.colorScheme.primary.withValues(alpha: 0.16)
                             : Colors.transparent,
                         borderRadius: BorderRadius.circular(PrismRadius.md),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(PrismRadius.md),
                           onTap: () {
-                            final seekPositionMs = (line.startTimeMs + _userOffsetMs).clamp(
-                              0,
-                              widget.song.duration.inMilliseconds > 0
-                                  ? widget.song.duration.inMilliseconds
-                                  : 0x7fffffff,
-                            );
-                            context.read<PlayerBloc>().add(
-                                  SeekEvent(Duration(milliseconds: seekPositionMs)),
+                            final seekPositionMs =
+                                (line.startTimeMs + _userOffsetMs).clamp(
+                                  0,
+                                  widget.song.duration.inMilliseconds > 0
+                                      ? widget.song.duration.inMilliseconds
+                                      : 0x7fffffff,
                                 );
+                            context.read<PlayerBloc>().add(
+                              SeekEvent(Duration(milliseconds: seekPositionMs)),
+                            );
                             setState(() => _followCurrentLine = true);
                           },
                           child: Padding(
@@ -316,6 +320,35 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                AnimatedOpacity(
+                                  duration: PrismMotion.baseOf(context),
+                                  opacity: isActive ? 1.0 : 0.76,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: theme.colorScheme.primary
+                                          .withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(
+                                        PrismRadius.xs,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      timeLabel,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: theme.colorScheme.primary,
+                                            fontWeight: FontWeight.w700,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
                                 Expanded(
                                   child: line.isWordSynced && line.words != null
                                       ? _KaraokeLineText(
@@ -327,52 +360,33 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
                                         )
                                       : AnimatedDefaultTextStyle(
                                           duration: PrismMotion.baseOf(context),
-                                          style: (theme.textTheme.headlineSmall ??
-                                                  const TextStyle())
-                                              .copyWith(
-                                            fontWeight: isActive
-                                                ? FontWeight.w800
-                                                : FontWeight.w600,
-                                            letterSpacing: -0.4,
-                                            height: 1.25,
-                                            color: isActive
-                                                ? theme.colorScheme.primary
-                                                : theme.colorScheme.onSurface.withValues(
-                                                    alpha: isPast ? 0.54 : 0.78,
+                                          style:
+                                              (theme.textTheme.titleLarge ??
+                                                      const TextStyle())
+                                                  .copyWith(
+                                                    fontWeight: isActive
+                                                        ? FontWeight.w800
+                                                        : FontWeight.w600,
+                                                    letterSpacing: -0.4,
+                                                    height: 1.25,
+                                                    color: isActive
+                                                        ? theme
+                                                              .colorScheme
+                                                              .primary
+                                                        : theme
+                                                              .colorScheme
+                                                              .onSurface
+                                                              .withValues(
+                                                                alpha: isPast
+                                                                    ? 0.54
+                                                                    : 0.78,
+                                                              ),
                                                   ),
-                                          ),
                                           child: Text(
-                                            KidsModeService.instance.sanitizeText(
-                                              line.text.trim(),
-                                            ),
+                                            KidsModeService.instance
+                                                .sanitizeText(line.text.trim()),
                                           ),
                                         ),
-                                ),
-                                const SizedBox(width: 8),
-                                AnimatedOpacity(
-                                  duration: PrismMotion.baseOf(context),
-                                  opacity: isActive ? 1.0 : 0.0,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: theme.colorScheme.primary
-                                          .withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(PrismRadius.xs),
-                                    ),
-                                    child: Text(
-                                      timeLabel,
-                                      style: theme.textTheme.labelSmall?.copyWith(
-                                        color: theme.colorScheme.primary,
-                                        fontWeight: FontWeight.w700,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
                                 ),
                               ],
                             ),
@@ -391,7 +405,10 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
               child: FilledButton.tonalIcon(
                 style: FilledButton.styleFrom(
                   visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 4,
+                  ),
                 ),
                 onPressed: () {
                   setState(() => _followCurrentLine = true);
@@ -428,7 +445,8 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
             onRefresh: () => _load(forceRefresh: true),
             onEdit: _openLyricsEditor,
             onSourceSelect: _openLyricsSourceSheet,
-            isUserEdited: _lyrics?.source == 'User Edited' ||
+            isUserEdited:
+                _lyrics?.source == 'User Edited' ||
                 _lyrics?.providerId == 'prism_custom',
           ),
         ],
@@ -463,7 +481,8 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
           onRefresh: () => _load(forceRefresh: true),
           onEdit: _openLyricsEditor,
           onSourceSelect: _openLyricsSourceSheet,
-          isUserEdited: _lyrics?.source == 'User Edited' ||
+          isUserEdited:
+              _lyrics?.source == 'User Edited' ||
               _lyrics?.providerId == 'prism_custom',
         ),
       ],
@@ -490,16 +509,16 @@ class _KaraokeLineText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final words = line.words!;
-    final baseStyle = (theme.textTheme.headlineSmall ?? const TextStyle()).copyWith(
-      letterSpacing: -0.4,
-      height: 1.25,
-    );
+    final baseStyle = (theme.textTheme.titleLarge ?? const TextStyle())
+        .copyWith(letterSpacing: -0.4, height: 1.25);
 
     return RichText(
       text: TextSpan(
         children: words.map((word) {
-          final isWordDone = isPast || (isActive && currentPositionMs >= word.endTimeMs);
-          final isWordActive = isActive &&
+          final isWordDone =
+              isPast || (isActive && currentPositionMs >= word.endTimeMs);
+          final isWordActive =
+              isActive &&
               currentPositionMs >= word.startTimeMs &&
               currentPositionMs < word.endTimeMs;
 
@@ -527,7 +546,9 @@ class _KaraokeLineText extends StatelessWidget {
           }
 
           final safeText = KidsModeService.instance.sanitizeText(word.text);
-          final textWithSpace = safeText.endsWith(' ') ? safeText : '$safeText ';
+          final textWithSpace = safeText.endsWith(' ')
+              ? safeText
+              : '$safeText ';
 
           return TextSpan(
             text: textWithSpace,
@@ -560,7 +581,8 @@ class _LyricsMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isOutage = message.toLowerCase().contains('unavailable') ||
+    final isOutage =
+        message.toLowerCase().contains('unavailable') ||
         message.toLowerCase().contains('network') ||
         message.toLowerCase().contains('timeout');
 
@@ -586,10 +608,7 @@ class _LyricsMessage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            FilledButton.tonal(
-              onPressed: onAction,
-              child: Text(actionLabel),
-            ),
+            FilledButton.tonal(onPressed: onAction, child: Text(actionLabel)),
           ],
         ),
       ),
@@ -640,7 +659,10 @@ class _LyricsFooter extends StatelessWidget {
             final offsetSign = currentOffset > 0 ? '+' : '';
             return SafeArea(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 20,
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -738,16 +760,22 @@ class _LyricsFooter extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      isKaraoke ? Icons.mic_external_on_rounded : Icons.layers_outlined,
+                      isKaraoke
+                          ? Icons.mic_external_on_rounded
+                          : Icons.layers_outlined,
                       size: 15,
-                      color: isKaraoke ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+                      color: isKaraoke
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.onSurfaceVariant,
                     ),
                     const SizedBox(width: 5),
                     Flexible(
                       child: Text(
-                        providerName != null
+                        MediaQuery.sizeOf(context).width < 500
+                            ? (providerName ?? 'Source')
+                            : providerName != null
                             ? 'Lyrics provided by $providerName'
-                            : 'Lyrics provided by LRCLIB',
+                            : 'Choose source',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: isKaraoke
                               ? theme.colorScheme.primary
@@ -828,7 +856,9 @@ class _LyricsFooter extends StatelessWidget {
             icon: Icon(
               Icons.edit_note_rounded,
               size: 20,
-              color: isUserEdited ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+              color: isUserEdited
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.onSurfaceVariant,
             ),
           ),
           IconButton(

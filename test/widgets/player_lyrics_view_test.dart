@@ -52,7 +52,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(find.text('First line one'), findsOneWidget);
-    expect(find.text('Lyrics provided by LRCLIB'), findsOneWidget);
+    expect(find.text('LRCLIB'), findsOneWidget);
   });
 
   testWidgets('not-found state offers a Retry that re-requests',
