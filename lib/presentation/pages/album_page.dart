@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -7,14 +6,16 @@ import '../../domain/entities/album.dart';
 import '../../domain/entities/song.dart';
 import '../../domain/repositories/music_repository.dart';
 import '../blocs/library/library.dart';
-import '../blocs/player/player.dart' hide DownloadSongEvent;
+
 import '../theme/prism_theme.dart';
-import '../widgets/common/bouncing_tap_widget.dart';
-import '../widgets/dialogs/media_share_modal.dart';
+import 'package:share_plus/share_plus.dart';
+import '../../domain/entities/playlist.dart';
+import 'artist_page.dart';
+import '../widgets/prism/collection_stage.dart';
 import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_sheet.dart';
 import '../widgets/prism/prism_skeleton.dart';
-import '../widgets/prism/prism_song_tile.dart';
+import '../widgets/prism/prism_artwork.dart';
 import '../widgets/prism/prism_states.dart';
 
 /// Album & Single detail page with hero artwork backdrop, dual transport pills,
@@ -37,12 +38,32 @@ class _AlbumPageState extends State<AlbumPage> {
   @override
   void initState() {
     super.initState();
-    _album = widget.album;
+    _album = _linkTracks(widget.album);
     if (_needsLoad) {
       _load();
     } else {
       _loadMoreByArtist();
     }
+  }
+
+  Album _linkTracks(Album release) {
+    final id = release.id.isEmpty ? release.youtubePlaylistId : release.id;
+    return release.copyWith(
+      songs: release.songs
+          ?.map(
+            (song) => song.copyWith(
+              album: release.title.isEmpty ? song.album : release.title,
+              albumId: id == null || id.isEmpty ? song.albumId : id,
+              artist: song.artist.isEmpty || song.artist == 'Unknown Artist'
+                  ? release.artist
+                  : song.artist,
+              thumbnails: song.thumbnailUrl.isEmpty
+                  ? release.thumbnails
+                  : song.thumbnails,
+            ),
+          )
+          .toList(),
+    );
   }
 
   bool get _needsLoad =>
@@ -54,48 +75,67 @@ class _AlbumPageState extends State<AlbumPage> {
     final albumIdToFetch = _album.id.isNotEmpty
         ? _album.id
         : (_album.youtubePlaylistId ?? '');
-    if (albumIdToFetch.isEmpty || !_needsLoad) return;
+    if (!_needsLoad) return;
+    if (albumIdToFetch.isEmpty) {
+      _error = 'This release has no catalog identifier.';
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
     });
 
     final repo = getIt<MusicRepository>();
-    var result = await repo.getAlbumDetails(albumIdToFetch);
-    if (result.isLeft() &&
-        _album.youtubePlaylistId != null &&
-        _album.youtubePlaylistId!.isNotEmpty &&
-        _album.youtubePlaylistId != albumIdToFetch) {
-      result = await repo.getAlbumDetails(_album.youtubePlaylistId!);
-    }
-    if (!mounted) return;
-    result.fold(
-      (failure) => setState(() {
-        _error = failure.message;
-        _loading = false;
-      }),
-      (album) {
+    try {
+      var result = await repo.getAlbumDetails(albumIdToFetch);
+      if (result.isLeft() &&
+          _album.youtubePlaylistId != null &&
+          _album.youtubePlaylistId!.isNotEmpty &&
+          _album.youtubePlaylistId != albumIdToFetch) {
+        result = await repo.getAlbumDetails(_album.youtubePlaylistId!);
+      }
+      if (!mounted) return;
+      result.fold(
+        (failure) => setState(() {
+          _error = failure.message;
+          _loading = false;
+        }),
+        (album) {
+          setState(() {
+            _album = _linkTracks(
+              _album.copyWith(
+                title: _album.title.isNotEmpty ? _album.title : album.title,
+                artist:
+                    _album.artist.isNotEmpty &&
+                        _album.artist != 'Unknown Artist'
+                    ? _album.artist
+                    : album.artist,
+                thumbnails: _album.thumbnails.best?.isNotEmpty == true
+                    ? _album.thumbnails
+                    : album.thumbnails,
+                songs: album.songs,
+                description: album.description,
+                artists: album.artists.isEmpty ? _album.artists : album.artists,
+                type: album.type,
+                trackCount: album.trackCount ?? _album.trackCount,
+                youtubePlaylistId:
+                    album.youtubePlaylistId ?? _album.youtubePlaylistId,
+                year: _album.year ?? album.year,
+              ),
+            );
+            _loading = false;
+          });
+          _loadMoreByArtist();
+        },
+      );
+    } catch (_) {
+      if (mounted) {
         setState(() {
-          _album = _album.copyWith(
-            title: _album.title.isNotEmpty ? _album.title : album.title,
-            artist:
-                _album.artist.isNotEmpty && _album.artist != 'Unknown Artist'
-                ? _album.artist
-                : album.artist,
-            thumbnails: _album.thumbnails.best != null
-                ? _album.thumbnails
-                : album.thumbnails,
-            songs: album.songs,
-            trackCount: album.trackCount ?? _album.trackCount,
-            youtubePlaylistId:
-                album.youtubePlaylistId ?? _album.youtubePlaylistId,
-            year: _album.year ?? album.year,
-          );
+          _error = 'Could not load album tracks.';
           _loading = false;
         });
-        _loadMoreByArtist();
-      },
-    );
+      }
+    }
   }
 
   Future<void> _loadMoreByArtist() async {
@@ -106,7 +146,13 @@ class _AlbumPageState extends State<AlbumPage> {
       if (!mounted) return;
       res.fold((_) {}, (albums) {
         setState(() {
-          _moreAlbums = albums.where((a) => a.id != _album.id).take(5).toList();
+          _moreAlbums = albums
+              .where(
+                (a) =>
+                    a.id != _album.id && matchesArtist(_album.artist, a.artist),
+              )
+              .take(5)
+              .toList();
         });
       });
     } catch (_) {}
@@ -114,547 +160,260 @@ class _AlbumPageState extends State<AlbumPage> {
 
   List<Song> get _songs => _album.songs ?? const [];
 
-  void _playAt(int index) {
-    if (_songs.isEmpty) return;
-    context.read<PlayerBloc>().add(
-      PlaySongEvent(song: _songs[index], queue: _songs, queueIndex: index),
-    );
-  }
-
-  void _playShuffled() {
-    if (_songs.isEmpty) return;
-    final shuffled = [..._songs]..shuffle();
-    context.read<PlayerBloc>().add(
-      PlaySongEvent(song: shuffled.first, queue: shuffled, queueIndex: 0),
-    );
-  }
-
-  String _formatTotalDuration(List<Song> songs) {
-    final totalSeconds = songs.fold<int>(
-      0,
-      (sum, s) => sum + s.duration.inSeconds,
-    );
-    if (totalSeconds <= 0) return '';
-    final minutes = totalSeconds ~/ 60;
-    if (minutes < 60) return '$minutes min';
-    final hours = minutes ~/ 60;
-    final remMin = minutes % 60;
-    return '$hours hr $remMin min';
-  }
-
-  String get _artworkUrl =>
-      _album.thumbnails.high ??
-      _album.thumbnails.medium ??
-      _album.thumbnails.best ??
-      (_songs.isNotEmpty ? _songs.first.thumbnailUrl : '');
-
-  String get _formatType {
-    if (_songs.length <= 1) return 'Single';
-    if (_songs.length <= 5) return 'EP';
-    return 'Album';
+  String get _key =>
+      'album_${_album.id.isEmpty ? _album.youtubePlaylistId : _album.id}';
+  void _share() {
+    final id = _album.youtubePlaylistId;
+    final uri = id != null && id.isNotEmpty && !id.startsWith('MPRE')
+        ? Uri.https('music.youtube.com', '/playlist', {'list': id})
+        : _album.id.startsWith('MPRE')
+        ? Uri.https('music.youtube.com', '/browse/${_album.id}')
+        : Uri.https('music.youtube.com', '/search', {
+            'q': '${_album.title} ${_album.artist}',
+          });
+    Share.share('${_album.title} — ${_album.artist}\n$uri');
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final songs = _songs;
-    final artworkUrl = _artworkUrl;
-
+    final theme = Theme.of(context);
+    final saved = context.select<LibraryBloc, bool>(
+      (b) => b.state.playlists.any((p) => p.id == _key),
+    );
+    final artist = _album.artist;
+    final type = switch (_album.type) {
+      AlbumType.ep => 'EP',
+      AlbumType.single => 'Single',
+      AlbumType.compilation => 'Compilation',
+      _ => 'Album',
+    };
     return Scaffold(
-      backgroundColor: theme.colorScheme.surface,
       bottomNavigationBar: const PrismPersistentMiniPlayer(),
       body: CustomScrollView(
-        physics: const BouncingScrollPhysics(),
         slivers: [
-          // ── Hero Backdrop Header ──────────────────────────────────
-          SliverToBoxAdapter(
-            child: Stack(
-              children: [
-                // Backdrop Artwork with unconditional dark scrim for white foreground contrast
-                Positioned.fill(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (artworkUrl.isNotEmpty)
-                        CachedNetworkImage(
-                          imageUrl: artworkUrl,
-                          fit: BoxFit.cover,
-                          alignment: Alignment.topCenter,
-                          errorWidget: (_, __, ___) => const SizedBox(),
-                        ),
-                      // Dark scrim and gradient fading downwards
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              PrismColors.scrim.withValues(
-                                alpha: artworkUrl.isNotEmpty ? 0.5 : 0.78,
-                              ),
-                              PrismColors.scrimHeavy,
-                              PrismColors.scrimHeavy,
-                              theme.colorScheme.surface,
-                            ],
-                            stops: const [0.0, 0.45, 0.92, 1.0],
-                          ),
-                        ),
-                      ),
-                    ],
+          SliverLayoutBuilder(
+            builder: (context, constraints) => SliverAppBar(
+              pinned: true,
+              backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+              title: constraints.scrollOffset > 210
+                  ? Text(
+                      _album.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    )
+                  : null,
+              actions: [
+                if (songs.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Download All',
+                    icon: const Icon(Icons.download_rounded),
+                    onPressed: () {
+                      final library = context.read<LibraryBloc>();
+                      final pending = songs
+                          .where(
+                            (s) =>
+                                !library.state.isSongDownloaded(s.playableId),
+                          )
+                          .toList();
+                      for (final s in pending) {
+                        library.add(DownloadSongEvent(s));
+                      }
+                      showPrismToast(
+                        context,
+                        pending.isEmpty
+                            ? 'Already downloaded'
+                            : 'Queued ${pending.length} tracks',
+                      );
+                    },
                   ),
-                ),
-
-                // Content Overlay
-                SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Top Nav Bar Icons
-                        Row(
-                          children: [
-                            IconButton(
-                              tooltip: 'Back',
-                              onPressed: () => Navigator.of(context).maybePop(),
-                              icon: const Icon(
-                                Icons.arrow_back_rounded,
-                                color: PrismColors.onScrim,
-                              ),
-                            ),
-                            const Spacer(),
-                            if (songs.isNotEmpty) ...[
-                              IconButton(
-                                tooltip: 'Download All',
-                                onPressed: () {
-                                  for (final s in songs) {
-                                    context.read<LibraryBloc>().add(
-                                      DownloadSongEvent(s),
-                                    );
-                                  }
-                                  showPrismToast(
-                                    context,
-                                    'Downloading ${songs.length} tracks…',
-                                  );
-                                },
-                                icon: const Icon(
-                                  Icons.download_rounded,
-                                  color: PrismColors.onScrim,
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Share',
-                                onPressed: () {
-                                  if (songs.isNotEmpty) {
-                                    showMediaShareModal(context, songs.first);
-                                  }
-                                },
-                                icon: const Icon(
-                                  Icons.share_rounded,
-                                  color: PrismColors.onScrim,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        if (artworkUrl.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: PrismSpacing.md,
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(
-                                PrismRadius.md,
-                              ),
-                              child: CachedNetworkImage(
-                                imageUrl: artworkUrl,
-                                width: 116,
-                                height: 116,
-                                fit: BoxFit.cover,
-                                errorWidget: (_, __, ___) =>
-                                    const SizedBox.shrink(),
-                              ),
-                            ),
-                          ),
-
-                        // Title
-                        Text(
-                          _album.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.headlineMedium?.copyWith(
-                            color: PrismColors.onScrim,
-                            fontFamily: 'serif',
-                            height: 1.15,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-
-                        // Artist row with avatar
-                        Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 12,
-                              backgroundColor: PrismColors.onScrim.withValues(
-                                alpha: 0.24,
-                              ),
-                              child: Icon(
-                                Icons.person_rounded,
-                                size: PrismIconSize.sm - 1,
-                                color: PrismColors.onScrim,
-                              ),
-                            ),
-                            const SizedBox(width: PrismSpacing.sm),
-                            Expanded(
-                              child: Text(
-                                _album.artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: PrismColors.onScrim.withValues(
-                                    alpha: 0.9,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-
-                        // Format & Year
-                        Text(
-                          _album.year != null
-                              ? '$_formatType • ${_album.year}'
-                              : _formatType,
-                          style: PrismText.tabular(
-                            theme.textTheme.bodySmall?.copyWith(
-                              color: PrismColors.onScrim.withValues(alpha: 0.7),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-
-                        // Library Capsule Pill Button
-                        BlocBuilder<LibraryBloc, LibraryState>(
-                          builder: (context, libraryState) {
-                            final inLibrary =
-                                songs.isNotEmpty &&
-                                libraryState.isSongLiked(songs.first.id);
-                            return BouncingTapWidget(
-                              onTap: songs.isEmpty
-                                  ? null
-                                  : () {
-                                      context.read<LibraryBloc>().add(
-                                        ToggleLikeSongEvent(songs.first),
-                                      );
-                                      showPrismToast(
-                                        context,
-                                        inLibrary
-                                            ? 'Removed from library'
-                                            : 'Saved to library',
-                                      );
-                                    },
-                              child: Opacity(
-                                opacity: songs.isEmpty ? 0.5 : 1.0,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: PrismColors.onScrim.withValues(
-                                      alpha: 0.14,
-                                    ),
-                                    borderRadius: BorderRadius.circular(
-                                      PrismRadius.pill,
-                                    ),
-                                    border: Border.all(
-                                      color: PrismColors.onScrim.withValues(
-                                        alpha: 0.2,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        inLibrary
-                                            ? Icons.bookmark_added_rounded
-                                            : Icons.bookmark_add_rounded,
-                                        size: PrismIconSize.sm,
-                                        color: PrismColors.onScrim,
-                                      ),
-                                      const SizedBox(
-                                        width: PrismSpacing.xs + 2,
-                                      ),
-                                      Text(
-                                        inLibrary
-                                            ? 'Added to library'
-                                            : 'Add to library',
-                                        style: theme.textTheme.labelMedium
-                                            ?.copyWith(
-                                              color: PrismColors.onScrim,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 18),
-
-                        // Dual Transport Wide Capsule Buttons (Play & Shuffle)
-                        Row(
-                          children: [
-                            // Play Capsule (High-contrast on dark scrim)
-                            Expanded(
-                              child: BouncingTapWidget(
-                                onTap: songs.isEmpty ? null : () => _playAt(0),
-                                child: Opacity(
-                                  opacity: songs.isEmpty ? 0.5 : 1.0,
-                                  child: Container(
-                                    height: 48,
-                                    decoration: BoxDecoration(
-                                      color: PrismColors.onScrim,
-                                      borderRadius: BorderRadius.circular(
-                                        PrismRadius.pill,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          Icons.play_arrow_rounded,
-                                          color: PrismColors.ink,
-                                          size: PrismIconSize.lg,
-                                        ),
-                                        const SizedBox(
-                                          width: PrismSpacing.xs + 2,
-                                        ),
-                                        Text(
-                                          'Play',
-                                          style: theme.textTheme.titleSmall
-                                              ?.copyWith(
-                                                color: PrismColors.ink,
-                                              ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: PrismSpacing.md),
-
-                            // Shuffle Capsule (Dark Translucent)
-                            Expanded(
-                              child: BouncingTapWidget(
-                                onTap: songs.isEmpty ? null : _playShuffled,
-                                child: Opacity(
-                                  opacity: songs.isEmpty ? 0.5 : 1.0,
-                                  child: Container(
-                                    height: 48,
-                                    decoration: BoxDecoration(
-                                      color: PrismColors.onScrim.withValues(
-                                        alpha: 0.15,
-                                      ),
-                                      borderRadius: BorderRadius.circular(
-                                        PrismRadius.pill,
-                                      ),
-                                      border: Border.all(
-                                        color: PrismColors.onScrim.withValues(
-                                          alpha: 0.25,
-                                        ),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          Icons.shuffle_rounded,
-                                          color: PrismColors.onScrim,
-                                          size: PrismIconSize.md,
-                                        ),
-                                        const SizedBox(
-                                          width: PrismSpacing.xs + 2,
-                                        ),
-                                        Text(
-                                          'Shuffle',
-                                          style: theme.textTheme.titleSmall
-                                              ?.copyWith(
-                                                color: PrismColors.onScrim,
-                                              ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
+                IconButton(
+                  tooltip: 'Share album',
+                  icon: const Icon(Icons.share_rounded),
+                  onPressed: _share,
                 ),
               ],
             ),
           ),
-
-          // ── Tracklist States ──────────────────────────────────────
+          SliverToBoxAdapter(
+            child: CollectionStage(
+              title: _album.title,
+              label: [
+                type,
+                if (_album.year != null) '${_album.year}',
+              ].join('  ·  '),
+              album: true,
+              artwork: _album.thumbnailUrl,
+              songs: songs,
+              subtitle: artist,
+              onSubtitle: artist.isEmpty || artist == 'Unknown Artist'
+                  ? null
+                  : () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ArtistPage(
+                          artistName: artist,
+                          artistId: _album.artists
+                              .where((a) => a.name == artist)
+                              .firstOrNull
+                              ?.youtubeChannelId,
+                        ),
+                      ),
+                    ),
+              actions: [
+                if (songs.isNotEmpty)
+                  IconButton(
+                    tooltip: saved
+                        ? 'Saved in library'
+                        : 'Save album to library',
+                    icon: Icon(
+                      saved
+                          ? Icons.bookmark_added_rounded
+                          : Icons.bookmark_add_rounded,
+                    ),
+                    onPressed: saved
+                        ? null
+                        : () {
+                            context.read<LibraryBloc>().add(
+                              SavePlaylistEvent(
+                                Playlist(
+                                  id: _key,
+                                  name: _album.title,
+                                  author: artist,
+                                  description: _album.description,
+                                  thumbnails: _album.thumbnails,
+                                  trackCount: songs.length,
+                                  songs: songs,
+                                  isUserCreated: true,
+                                  createdAt: DateTime.now(),
+                                ),
+                              ),
+                            );
+                          },
+                  ),
+              ],
+            ),
+          ),
           if (_loading)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                child: PrismListSkeleton(count: 6),
-              ),
-            )
+            const SliverToBoxAdapter(child: PrismListSkeleton(count: 6))
           else if (_error != null)
-            SliverFillRemaining(
-              hasScrollBody: false,
+            SliverToBoxAdapter(
               child: PrismErrorState(message: _error, onRetry: _load),
             )
           else if (songs.isEmpty)
-            const SliverFillRemaining(
-              hasScrollBody: false,
+            SliverToBoxAdapter(
               child: PrismEmptyState(
                 icon: Icons.album_rounded,
                 message: 'No tracks in this album',
+                actionLabel: 'Retry',
+                onAction: _load,
               ),
-            )
-          else ...[
+            ),
+          if (songs.isNotEmpty) ...[
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               sliver: SliverList.builder(
                 itemCount: songs.length,
-                itemBuilder: (context, index) {
-                  final song = songs[index];
-                  return BlocBuilder<PlayerBloc, PlayerState>(
-                    buildWhen: (prev, curr) =>
-                        (prev.currentSong?.id == song.id) !=
-                            (curr.currentSong?.id == song.id) ||
-                        (prev.isPlaying != curr.isPlaying &&
-                            curr.currentSong?.id == song.id),
-                    builder: (context, playerState) => PrismSongTile(
-                      song: song,
-                      index: index,
-                      numbered: true,
-                      showOverflowAction: true,
-                      isPlaying: playerState.currentSong?.id == song.id,
-                      isPlayingPaused: !playerState.isPlaying,
-                      onTap: () => _playAt(index),
-                    ),
-                  );
-                },
+                itemBuilder: (_, i) => CollectionTrack(songs: songs, index: i),
               ),
             ),
-
-            // Track summary at bottom
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
-                child: Text(
-                  '${_album.year != null ? '${_album.year} • ' : ''}${songs.length} song${songs.length > 1 ? 's' : ''}'
-                  '${_formatTotalDuration(songs).isNotEmpty ? ', ${_formatTotalDuration(songs)}' : ''}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
-                  ),
+            if ((_album.description ?? '').isNotEmpty)
+              SliverToBoxAdapter(
+                child: ExpansionTile(
+                  title: const Text('About this release'),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(_album.description!),
+                    ),
+                  ],
                 ),
               ),
-            ),
-
-            // "More by [Artist]" Section
-            if (_moreAlbums.isNotEmpty) ...[
+            if (_moreAlbums.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                  child: Text(
-                    'More by ${_album.artist}',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'More by $artist',
+                        style: theme.textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 12),
+                      ReleaseRail(albums: _moreAlbums),
+                    ],
                   ),
                 ),
               ),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 160,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _moreAlbums.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 12),
-                    itemBuilder: (context, idx) {
-                      final item = _moreAlbums[idx];
-                      return BouncingTapWidget(
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => AlbumPage(album: item),
-                          ),
-                        ),
-                        child: SizedBox(
-                          width: 110,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(
-                                  PrismRadius.md,
-                                ),
-                                child: AspectRatio(
-                                  aspectRatio: 1.0,
-                                  child: CachedNetworkImage(
-                                    imageUrl:
-                                        item.thumbnails.medium ??
-                                        item.thumbnails.high ??
-                                        '',
-                                    fit: BoxFit.cover,
-                                    errorWidget: (_, __, ___) => Container(
-                                      color: theme
-                                          .colorScheme
-                                          .surfaceContainerHigh,
-                                      child: const Icon(Icons.album_rounded),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                item.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              if (item.year != null)
-                                Text(
-                                  '${item.year}',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ],
-            const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
           ],
+          const SliverToBoxAdapter(child: SizedBox(height: 30)),
         ],
+      ),
+    );
+  }
+}
+
+bool matchesArtist(String name, String credit) {
+  String norm(String x) =>
+      x.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  final n = norm(name);
+  return n.isNotEmpty &&
+      (norm(credit) == n ||
+          credit
+              .split(RegExp(r', | & | feat\. | with ', caseSensitive: false))
+              .any((a) => norm(a) == n));
+}
+
+class ReleaseRail extends StatelessWidget {
+  const ReleaseRail({super.key, required this.albums});
+  final List<Album> albums;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return SizedBox(
+      height: 160 + MediaQuery.textScalerOf(context).scale(78),
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: albums.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        itemBuilder: (_, i) {
+          final a = albums[i];
+          return SizedBox(
+            width: 148,
+            child: InkWell(
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => AlbumPage(album: a)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PrismArtwork(
+                    url: a.thumbnailUrl,
+                    width: 148,
+                    height: 148,
+                    type: ArtworkType.album,
+                    borderRadius: PrismRadius.md,
+                  ),
+                  const SizedBox(height: 9),
+                  Text(
+                    a.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.titleSmall,
+                  ),
+                  Text(
+                    [if (a.year != null) '${a.year}', a.artist].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

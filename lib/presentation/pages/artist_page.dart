@@ -1,4 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import '../widgets/prism/collection_stage.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:share_plus/share_plus.dart';
@@ -11,15 +11,14 @@ import '../../domain/entities/song.dart';
 import '../../domain/repositories/music_repository.dart';
 import '../blocs/library/library_bloc.dart';
 import '../blocs/library/library_event.dart';
-import '../blocs/library/library_state.dart';
+
 import '../blocs/player/player_bloc.dart';
 import '../blocs/player/player_event.dart';
-import '../blocs/player/player_state.dart';
-import '../theme/prism_theme.dart';
+
 import '../widgets/player/mini_player.dart';
-import '../widgets/prism/prism_artwork.dart';
+
 import '../widgets/prism/prism_sheet.dart';
-import '../widgets/prism/prism_song_tile.dart';
+
 import '../widgets/prism/prism_states.dart';
 import 'album_page.dart';
 
@@ -60,8 +59,9 @@ class _ArtistPageState extends State<ArtistPage> {
   bool _isChannelId(String? value) {
     if (value == null || value.isEmpty) return true;
     // YouTube channel IDs start with UC and are 24 characters
-    if (value.startsWith('UC') && value.length >= 20 && !value.contains(' '))
+    if (value.startsWith('UC') && value.length >= 20 && !value.contains(' ')) {
       return true;
+    }
     return false;
   }
 
@@ -93,537 +93,338 @@ class _ArtistPageState extends State<ArtistPage> {
     return resolved.copyWith(name: resolvedName, thumbnails: thumbnail);
   }
 
+  bool _expanded = false;
+  bool _searchMatches = false;
+  String _filter = 'All';
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = null;
+      _filter = 'All';
+      _expanded = false;
+      _searchMatches = false;
     });
-
+    final name = widget.artistName.trim();
+    final thumb = widget.thumbnailUrl == null
+        ? null
+        : Thumbnails.fromUrl(widget.thumbnailUrl!);
+    Artist? artist;
+    var songs = <Song>[];
+    var albums = <Album>[];
     try {
-      final fallbackThumb = widget.thumbnailUrl != null
-          ? Thumbnails.fromUrl(widget.thumbnailUrl!)
-          : null;
-      Artist? artist;
-
-      if (widget.artistId != null) {
-        final details = await _musicRepository.getArtistDetails(
-          widget.artistId!,
+      final id = widget.artistId;
+      if (id != null && id.isNotEmpty) {
+        artist = Artist(id: id, name: name, thumbnails: thumb);
+      } else {
+        final artists = await _musicRepository
+            .searchArtists(name, limit: 8)
+            .timeout(const Duration(seconds: 5));
+        artist = artists.fold(
+          (_) => null,
+          (list) => list
+              .where((a) => a.name.trim().toLowerCase() == name.toLowerCase())
+              .firstOrNull,
         );
-        details.fold((failure) => _error = failure.message, (data) {
+      }
+      if (artist != null) {
+        final details = await _musicRepository
+            .getArtistDetails(artist.id)
+            .timeout(const Duration(seconds: 7));
+        details.fold((_) {}, (d) {
+          if (!_isChannelId(d.artist.name) &&
+              !matchesArtist(name, d.artist.name) &&
+              !_isChannelId(name)) {
+            return;
+          }
           artist = _mergeArtist(
             base: artist,
-            details: data.artist,
-            fallbackThumbnail: fallbackThumb,
+            details: d.artist,
+            fallbackThumbnail: thumb,
           );
-          _topSongs = data.topSongs;
-          _albums = data.albums;
+          songs = d.topSongs.where((s) => s.playableId.isNotEmpty).toList();
+          albums = d.albums;
         });
       }
-
-      if (artist == null) {
-        final searchResult = await _musicRepository.searchArtists(
-          widget.artistName,
-          limit: 1,
-        );
-        searchResult.fold((failure) => _error = failure.message, (artists) {
-          if (artists.isNotEmpty) {
-            artist = _mergeArtist(
-              base: artists.first,
-              details: null,
-              fallbackThumbnail: fallbackThumb,
-            );
-          }
-        });
-
-        if (artist != null) {
-          final details = await _musicRepository.getArtistDetails(artist!.id);
-          details.fold((failure) => _error = failure.message, (data) {
-            artist = _mergeArtist(
-              base: artist,
-              details: data.artist,
-              fallbackThumbnail: fallbackThumb,
-            );
-            _topSongs = data.topSongs;
-            _albums = data.albums;
-          });
-        }
-      }
-
-      if (_topSongs.isEmpty) {
-        final songsResult = await _musicRepository.searchSongs(
-          '${widget.artistName} top songs',
-          limit: 15,
-        );
-        songsResult.fold(
-          (failure) => logError('Top songs search failed', failure.message),
-          (songs) => _topSongs = songs,
-        );
-      }
-
-      if (_albums.isEmpty) {
-        final albumsResult = await _musicRepository.searchAlbums(
-          widget.artistName,
-          limit: 6,
-        );
-        albumsResult.fold(
-          (failure) => logError('Albums search failed', failure.message),
-          (albums) => _albums = albums,
-        );
-      }
-
-      if (!mounted) return;
-      final mergedArtist = _mergeArtist(
-        base: artist,
-        details: null,
-        fallbackThumbnail: fallbackThumb,
-      );
-      final hasData =
-          _topSongs.isNotEmpty || _albums.isNotEmpty || artist != null;
-      setState(() {
-        _artist = mergedArtist;
-        if (hasData) _error = null;
-        _loading = false;
-      });
-    } catch (e, stack) {
-      logError('Artist load failed', e, stack);
-      if (!mounted) return;
-      setState(() {
-        _error = 'Failed to load artist';
-        _loading = false;
-      });
+    } catch (e) {
+      logError('Artist details unavailable', e);
     }
-  }
-
-  void _playSong(Song song, List<Song> queue) {
-    final bloc = context.read<PlayerBloc>();
-    bloc.add(
-      PlaySongEvent(song: song, queue: queue, queueIndex: queue.indexOf(song)),
-    );
+    if (!mounted) return;
+    final resolved = _mergeArtist(base: artist, fallbackThumbnail: thumb);
+    final target = resolved.name;
+    await Future.wait([
+      if (songs.isEmpty)
+        () async {
+          try {
+            final result = await _musicRepository
+                .searchSongs(target, limit: 20, filter: 'songs')
+                .timeout(const Duration(seconds: 8));
+            songs = result.fold(
+              (_) => [],
+              (list) => list
+                  .where(
+                    (s) =>
+                        matchesArtist(target, s.artist) ||
+                        s.artists.any((n) => matchesArtist(target, n)),
+                  )
+                  .toList(),
+            );
+            _searchMatches = true;
+          } catch (e) {
+            logError('Artist tracks unavailable', e);
+          }
+        }(),
+      if (albums.isEmpty)
+        () async {
+          try {
+            final result = await _musicRepository
+                .searchAlbums(target, limit: 18)
+                .timeout(const Duration(seconds: 6));
+            albums = result.fold(
+              (_) => [],
+              (list) =>
+                  list.where((a) => matchesArtist(target, a.artist)).toList(),
+            );
+          } catch (e) {
+            logError('Artist albums unavailable', e);
+          }
+        }(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _artist = resolved;
+      _topSongs = songs;
+      _albums = albums
+          .map((a) => a.artist.isEmpty ? a.copyWith(artist: target) : a)
+          .toList();
+      if (songs.isEmpty && albums.isEmpty && artist == null) {
+        _error = 'No verified music found for $name. Try again.';
+      }
+      _loading = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final t = Theme.of(context).textTheme;
+    final artist = _artist;
+    final name = artist?.name ?? widget.artistName;
+    final library = context.watch<LibraryBloc>().state;
+    final liked = library.likedSongs
+        .where((s) => matchesArtist(name, s.artist))
+        .toList();
+    final favorite = artist != null && library.isArtistFavorite(artist.id);
+    final collaborators = _topSongs
+        .expand((s) => s.artists)
+        .where(
+          (a) =>
+              a.trim().isNotEmpty &&
+              !matchesArtist(name, a) &&
+              a != 'Unknown Artist',
+        )
+        .toSet()
+        .take(8);
+    final groups = <String, List<Album>>{
+      'All': _albums,
+      'Albums': _albums.where((a) => a.type == AlbumType.album).toList(),
+      'Singles & EPs': _albums
+          .where((a) => a.type == AlbumType.single || a.type == AlbumType.ep)
+          .toList(),
+    };
     return Scaffold(
-      backgroundColor: theme.colorScheme.surface,
       bottomNavigationBar: const PrismPersistentMiniPlayer(),
-      appBar: (_loading || _error != null)
-          ? AppBar(
-              title: Text(widget.artistName),
-              leading: IconButton(
-                tooltip: 'Back',
-                icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: () => Navigator.of(context).maybePop(),
-              ),
-            )
-          : null,
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? PrismErrorState(message: _error, onRetry: _load)
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: CustomScrollView(
-                slivers: [
-                  _buildHeroHeader(theme),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: 12),
-                          _buildActionRow(theme),
-                          const SizedBox(height: 16),
-                          _buildStatsRow(theme),
-                          const SizedBox(height: 18),
-                          if (_albums.isNotEmpty) _buildAlbums(theme),
-                          if (_topSongs.isNotEmpty) _buildTopSongs(theme),
-                          const SizedBox(height: 24),
-                        ],
-                      ),
-                    ),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverLayoutBuilder(
+              builder: (context, constraints) => SliverAppBar(
+                pinned: true,
+                backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+                title: constraints.scrollOffset > 210
+                    ? Text(name, maxLines: 1, overflow: TextOverflow.ellipsis)
+                    : null,
+                actions: [
+                  IconButton(
+                    tooltip: 'Share artist',
+                    icon: const Icon(Icons.share_rounded),
+                    onPressed: () {
+                      final id = artist?.youtubeChannelId ?? artist?.id ?? '';
+                      final url = _isChannelId(id) && id.isNotEmpty
+                          ? Uri.https('music.youtube.com', '/channel/$id')
+                          : Uri.https('music.youtube.com', '/search', {
+                              'q': name,
+                            });
+                      Share.share('$name\n$url');
+                    },
                   ),
                 ],
               ),
             ),
-    );
-  }
-
-  SliverAppBar _buildHeroHeader(ThemeData theme) {
-    final artist = _artist!;
-    final image = artist.thumbnailUrl ?? widget.thumbnailUrl;
-
-    return SliverAppBar(
-      expandedHeight: 254,
-      pinned: true,
-      stretch: true,
-      backgroundColor: theme.colorScheme.surface,
-      automaticallyImplyLeading: true,
-      leading: IconButton(
-        tooltip: 'Back',
-        style: IconButton.styleFrom(
-          backgroundColor: PrismColors.scrim.withValues(alpha: 0.45),
-          foregroundColor: PrismColors.onScrim,
-        ),
-        icon: const Icon(Icons.arrow_back_rounded),
-        onPressed: () => Navigator.of(context).maybePop(),
-      ),
-      actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: PrismSpacing.xs),
-          child: IconButton(
-            tooltip: 'Share artist',
-            style: IconButton.styleFrom(
-              backgroundColor: PrismColors.scrim.withValues(alpha: 0.45),
-              foregroundColor: PrismColors.onScrim,
-            ),
-            icon: const Icon(Icons.share_rounded),
-            onPressed: () {
-              final url =
-                  'https://music.youtube.com/search?q=${Uri.encodeComponent(artist.name)}';
-              Share.share('Check out ${artist.name} on YouTube Music\n$url');
-            },
-          ),
-        ),
-      ],
-      flexibleSpace: FlexibleSpaceBar(
-        background: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (image != null)
-              CachedNetworkImage(imageUrl: image, fit: BoxFit.cover)
-            else
-              Container(color: theme.colorScheme.surfaceContainerHighest),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    PrismColors.scrim.withValues(alpha: 0.5),
-                    PrismColors.scrimHeavy,
+            if (_error != null)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: PrismErrorState(message: _error, onRetry: _load),
+              )
+            else ...[
+              SliverToBoxAdapter(
+                child: CollectionStage(
+                  title: name,
+                  label: 'Artist',
+                  songs: _topSongs,
+                  portrait: true,
+                  heroTag: widget.heroTag,
+                  artwork: artist?.thumbnailUrl ?? widget.thumbnailUrl,
+                  meta: _loading
+                      ? 'Loading discography…'
+                      : [
+                          if (_topSongs.isNotEmpty)
+                            '${_topSongs.length} tracks',
+                          if (_albums.isNotEmpty) '${_albums.length} releases',
+                          if (liked.isNotEmpty) '${liked.length} liked',
+                        ].join('  ·  '),
+                  playLabel: 'Play',
+                  actions: [
+                    if (_topSongs.isNotEmpty)
+                      IconButton(
+                        icon: const Icon(Icons.radio_rounded),
+                        tooltip: 'Start radio from top track',
+                        onPressed: () => context.read<PlayerBloc>().add(
+                          StartSongRadioEvent(_topSongs.first),
+                        ),
+                      ),
+                    if (artist != null)
+                      IconButton(
+                        icon: Icon(
+                          favorite
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                        ),
+                        tooltip: favorite
+                            ? 'Remove from favorites'
+                            : 'Add to favorites',
+                        onPressed: () {
+                          context.read<LibraryBloc>().add(
+                            ToggleFavoriteArtistEvent(artist),
+                          );
+                          showPrismToast(
+                            context,
+                            favorite
+                                ? 'Removed $name from favorites'
+                                : 'Added $name to favorites',
+                          );
+                        },
+                      ),
                   ],
                 ),
               ),
-            ),
-            Align(
-              alignment: Alignment.bottomLeft,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Hero(
-                      tag: widget.heroTag ?? 'artist_${artist.id}',
-                      child: PrismArtwork(
-                        url: image ?? '',
-                        width: 90,
-                        height: 90,
-                        borderRadius: PrismRadius.pill,
-                        type: ArtworkType.artist,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
+              if (_loading)
+                const SliverToBoxAdapter(
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else ...[
+                if (_topSongs.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 12, 6),
+                      child: Row(
                         children: [
-                          Text(
-                            artist.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.headlineSmall?.copyWith(
-                              fontFamily: 'serif',
-                              color: PrismColors.onScrim,
+                          Expanded(
+                            child: Text(
+                              _searchMatches ? 'Songs by $name' : 'Top Songs',
+                              style: t.titleLarge,
                             ),
                           ),
-                          if (artist.description != null &&
-                              artist.description!.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                artist.description!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: PrismColors.onScrim.withValues(
-                                    alpha: 0.70,
-                                  ),
-                                ),
-                              ),
+                          if (_topSongs.length > 5)
+                            TextButton(
+                              onPressed: () =>
+                                  setState(() => _expanded = !_expanded),
+                              child: Text(_expanded ? 'Show less' : 'See all'),
                             ),
                         ],
                       ),
                     ),
-                    BlocBuilder<LibraryBloc, LibraryState>(
-                      builder: (context, libraryState) {
-                        final isFavorite = libraryState.isArtistFavorite(
-                          artist.id,
-                        );
-                        return IconButton(
-                          icon: Icon(
-                            isFavorite
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_outline_rounded,
-                            color: isFavorite
-                                ? theme.colorScheme.primary
-                                : PrismColors.onScrim,
-                            size: PrismIconSize.lg,
-                          ),
-                          tooltip: isFavorite
-                              ? 'Remove from favorites'
-                              : 'Add to favorites',
-                          onPressed: () {
-                            context.read<LibraryBloc>().add(
-                              ToggleFavoriteArtistEvent(artist),
-                            );
-                            showPrismToast(
-                              context,
-                              isFavorite
-                                  ? 'Removed ${artist.name} from favorites'
-                                  : 'Added ${artist.name} to favorites',
-                            );
-                          },
-                        );
-                      },
+                  ),
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    sliver: SliverList.builder(
+                      itemCount: _expanded
+                          ? _topSongs.length
+                          : _topSongs.take(5).length,
+                      itemBuilder: (_, i) =>
+                          CollectionTrack(songs: _topSongs, index: i),
                     ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildActionRow(ThemeData theme) {
-    if (_topSongs.isEmpty) return const SizedBox.shrink();
-    return Row(
-      children: [
-        Expanded(
-          child: FilledButton.icon(
-            onPressed: () => _playSong(_topSongs.first, _topSongs),
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('Play Top Tracks'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        IconButton.filledTonal(
-          tooltip: 'Shuffle Artist',
-          icon: const Icon(Icons.shuffle_rounded),
-          onPressed: () {
-            final shuffled = [..._topSongs]..shuffle();
-            _playSong(shuffled.first, shuffled);
-          },
-        ),
-        const SizedBox(width: 8),
-        BlocBuilder<LibraryBloc, LibraryState>(
-          builder: (context, libraryState) {
-            final isFavorite =
-                _artist != null && libraryState.isArtistFavorite(_artist!.id);
-            return IconButton.filledTonal(
-              tooltip: isFavorite ? 'Favorited' : 'Favorite Artist',
-              icon: Icon(
-                isFavorite
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                color: isFavorite ? theme.colorScheme.primary : null,
-              ),
-              onPressed: _artist == null
-                  ? null
-                  : () {
-                      context.read<LibraryBloc>().add(
-                        ToggleFavoriteArtistEvent(_artist!),
-                      );
-                      showPrismToast(
-                        context,
-                        isFavorite
-                            ? 'Removed ${_artist!.name} from favorites'
-                            : 'Added ${_artist!.name} to favorites',
-                      );
-                    },
-            );
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildTopSongs(ThemeData theme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Top Songs',
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 10),
-        BlocBuilder<PlayerBloc, PlayerState>(
-          buildWhen: (prev, curr) =>
-              prev.currentSong?.id != curr.currentSong?.id ||
-              prev.isPlaying != curr.isPlaying,
-          builder: (context, playerState) => Column(
-            children: _topSongs.asMap().entries.map((entry) {
-              final song = entry.value;
-              final index = entry.key;
-              return PrismSongTile(
-                song: song,
-                index: index,
-                numbered: true,
-                showOverflowAction: true,
-                isPlaying: playerState.currentSong?.id == song.id,
-                isPlayingPaused: !playerState.isPlaying,
-                onTap: () => _playSong(song, _topSongs),
-              );
-            }).toList(),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAlbums(ThemeData theme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Albums',
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 210,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: _albums.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 14),
-            itemBuilder: (context, index) {
-              final album = _albums[index];
-              return GestureDetector(
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => AlbumPage(album: album)),
-                ),
-                child: SizedBox(
-                  width: 148,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: AspectRatio(
-                          aspectRatio: 1,
-                          child: CachedNetworkImage(
-                            imageUrl: album.thumbnailUrl,
-                            fit: BoxFit.cover,
+                  ),
+                ] else
+                  SliverToBoxAdapter(
+                    child: TextButton(
+                      onPressed: _load,
+                      child: const Text('Retry loading tracks'),
+                    ),
+                  ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (_albums.isNotEmpty) ...[
+                          Text('Discography', style: t.headlineSmall),
+                          if (groups.values.every((a) => a.isNotEmpty))
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                for (final label in groups.keys)
+                                  ChoiceChip(
+                                    label: Text(label),
+                                    selected: _filter == label,
+                                    onSelected: (_) =>
+                                        setState(() => _filter = label),
+                                  ),
+                              ],
+                            ),
+                          const SizedBox(height: 12),
+                          ReleaseRail(albums: groups[_filter]!),
+                        ],
+                        if (liked.isNotEmpty)
+                          ExpansionTile(
+                            title: const Text('In your library'),
+                            children: [
+                              for (var i = 0; i < liked.length; i++)
+                                CollectionTrack(songs: liked, index: i),
+                            ],
                           ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        album.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        album.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
+                        if (collaborators.isNotEmpty) ...[
+                          Text('Collaborators', style: t.titleLarge),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              for (final a in collaborators)
+                                ActionChip(
+                                  label: Text(a),
+                                  onPressed: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => ArtistPage(artistName: a),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                        if (artist?.description?.isNotEmpty == true) ...[
+                          Text('About $name', style: t.titleLarge),
+                          const SizedBox(height: 10),
+                          SelectableText(artist!.description!),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
-              );
-            },
-          ),
+              ],
+            ],
+          ],
         ),
-        const SizedBox(height: 8),
-      ],
-    );
-  }
-
-  Widget _buildStatsRow(ThemeData theme) {
-    final albumsCount = _albums.length;
-    final tracksCount = _topSongs.length;
-
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: [
-        _StatBubble(
-          label: 'Albums',
-          value: albumsCount.toString(),
-          icon: Icons.album_rounded,
-        ),
-        _StatBubble(
-          label: 'Top Tracks',
-          value: tracksCount.toString(),
-          icon: Icons.music_note_rounded,
-        ),
-      ],
-    );
-  }
-}
-
-class _StatBubble extends StatelessWidget {
-  final String label;
-  final String value;
-  final IconData icon;
-
-  const _StatBubble({
-    required this.label,
-    required this.value,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Expanded(
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: theme.colorScheme.surfaceContainerHighest.withValues(
-                alpha: 0.4,
-              ),
-            ),
-            child: Icon(
-              icon,
-              size: 26,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
       ),
     );
   }

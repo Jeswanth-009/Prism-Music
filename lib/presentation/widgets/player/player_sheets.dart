@@ -52,6 +52,7 @@ void showPlayerOptionsMenu(BuildContext context, Song song) {
               ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
           ),
+          RecordingLinks(song:song),
           PrismSheetAction(
             icon: Icons.playlist_add_rounded,
             label: 'Add to queue',

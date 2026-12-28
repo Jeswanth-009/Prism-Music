@@ -5,6 +5,10 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/di/injection.dart';
 import '../../../core/utils/media_share_helper.dart';
 import '../../../domain/entities/song.dart';
+import '../../../domain/entities/album.dart';
+import '../../../domain/repositories/music_repository.dart';
+import '../../pages/artist_page.dart';
+import '../../pages/album_page.dart';
 import '../../../domain/repositories/library_repository.dart';
 import '../../blocs/library/library.dart';
 import '../../blocs/player/player.dart' hide DownloadSongEvent;
@@ -157,6 +161,7 @@ class _SongActionsSheet extends StatelessWidget {
               const SizedBox(height: 10),
               const Divider(height: 1, indent: 16, endIndent: 16),
               const SizedBox(height: 4),
+              RecordingLinks(song: song),
               PrismSheetAction(
                 icon: Icons.radio_rounded,
                 label: 'Start song radio',
@@ -413,4 +418,129 @@ abstract final class ShareSong {
   static void share(String title, String artist, String url) {
     Share.share('$title - $artist\n$url');
   }
+}
+
+/// Use the current sheet's navigator before closing it. Never pass a foreign
+/// catalog identifier to YouTube Music's album endpoint.
+class RecordingLinks extends StatelessWidget {
+  const RecordingLinks({super.key, required this.song});
+  final Song song;
+  @override
+  Widget build(BuildContext context) {
+    final album = song.album?.trim() ?? '';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final credit
+            in (song.artists.isNotEmpty ? song.artists : [song.artist])
+                .toSet()
+                .where((s) => s.trim().isNotEmpty && s != 'Unknown Artist'))
+          PrismSheetAction(
+            icon: Icons.person_rounded,
+            label: 'View artist',
+            subtitle: credit,
+            onTap: () {
+              final nav = Navigator.of(context);
+              nav.pop();
+              nav.push(
+                MaterialPageRoute(
+                  builder: (_) => ArtistPage(artistName: credit),
+                ),
+              );
+            },
+          ),
+        if (album.isNotEmpty && album != 'Unknown Album')
+          PrismSheetAction(
+            icon: Icons.album_rounded,
+            label: 'View album',
+            subtitle: album,
+            onTap: () async {
+              final nav = Navigator.of(context);
+              final target = await resolveRecordingAlbum(
+                getIt<MusicRepository>(),
+                song,
+              );
+              if (!context.mounted ||
+                  ModalRoute.of(context)?.isCurrent != true) {
+                return;
+              }
+              final release = target;
+              if (release == null) {
+                showPrismToast(context, 'This album could not be verified.');
+                return;
+              }
+              nav.pop();
+              await nav.push(
+                MaterialPageRoute(builder: (_) => AlbumPage(album: release)),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
+/// Album artists and performing artists often differ on soundtracks.
+Future<Album?> resolveRecordingAlbum(MusicRepository repo, Song song) async {
+  final title = song.album?.trim() ?? '';
+  if (title.isEmpty) return null;
+  final id = song.albumId ?? '';
+  if (id.startsWith('MPRE') || id.startsWith('OLAK') || id.startsWith('VLPL')) {
+    return Album(
+      id: id,
+      title: title,
+      artist: song.artist,
+      thumbnails: song.thumbnails,
+    );
+  }
+  Future<Album?> details(String key) async {
+    try {
+      final result = await repo
+          .getAlbumDetails(key)
+          .timeout(const Duration(seconds: 5));
+      return result.fold((_) => null, (album) => album);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String normalized(String value) =>
+      value.trim().toLowerCase().split(RegExp(r'\s*\(from\s')).first;
+  if (id.startsWith('jiosaavn:') ||
+      (song.source == MusicSource.jiosaavn && RegExp(r'^\d+$').hasMatch(id))) {
+    final native = await details(
+      id.startsWith('jiosaavn:') ? id : 'jiosaavn:$id',
+    );
+    if (native != null && normalized(native.title) == normalized(title)) {
+      return native;
+    }
+  }
+  try {
+    final result = await repo
+        .searchAlbums(title, limit: 12)
+        .timeout(const Duration(seconds: 6));
+    final candidates = result.fold<List<Album>>(
+      (_) => [],
+      (items) =>
+          items.where((a) => normalized(a.title) == normalized(title)).toList(),
+    );
+    for (final a in candidates) {
+      if (matchesArtist(song.artist, a.artist) ||
+          (song.thumbnailUrl.isNotEmpty && a.thumbnailUrl == song.thumbnailUrl)) {
+        return a;
+      }
+    }
+    for (final a in candidates.take(2)) {
+      final full = (a.songs?.isNotEmpty ?? false) ? a : await details(a.id);
+      if (full?.songs?.any(
+            (track) =>
+                track.playableId == song.playableId ||
+                normalized(track.title) == normalized(song.title),
+          ) ??
+          false) {
+        return a.copyWith(songs: full!.songs, trackCount: full.songs!.length);
+      }
+    }
+  } catch (_) {}
+  return null;
 }
