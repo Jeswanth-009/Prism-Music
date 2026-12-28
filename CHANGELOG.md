@@ -8,6 +8,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.27] - 2026-12-28
+
+### Added
+
+- Connect featured mixes, quick picks and regional charts to live listening data
+- Align artist, album, chart, genre and podcast pages
+- Reorganize collections, playlists, history and listening stats
+- Open on all results and reorganize discovery and category navigation
+- Refresh now playing, lyrics and queue controls and allow pause during buffering
+- Support fixed accents and artwork-driven colors across shared surfaces
+
+### Fixed
+
+- Recover stalled streams at the last position and retain native duration
+- Treat missing Apple RSS runtimes as unknown
+- Allow GitHub release requests in the landing page policy
+
+### Changed
+
+- Refresh theme goldens and guard compact phone layouts
+- Unify artwork, song rows, collection headers and navigation insets
+- Register media kit runtimes and Windows media controls
+
 ## [1.1.26] - 2026-12-26
 
 ### Fixed
@@ -2261,3 +2284,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.24]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.24
 [1.1.25]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.25
 [1.1.26]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.26
+[1.1.27]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.27
