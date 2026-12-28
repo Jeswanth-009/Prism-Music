@@ -1092,7 +1092,7 @@ class ChartService {
           id: 'apple_$id',
           title: title,
           artist: artist,
-          duration: const Duration(minutes: 3, seconds: 30),
+          duration: Duration.zero, // Apple RSS omits full track durations.
           thumbnails: rawThumb != null
               ? _appleThumbVariants(rawThumb)
               : Thumbnails.empty(),
@@ -1146,7 +1146,7 @@ class ChartService {
           id: 'apple_$appleId',
           title: title,
           artist: artist,
-          duration: const Duration(minutes: 3, seconds: 30),
+          duration: Duration.zero, // Apple RSS omits full track durations.
           thumbnails: rawThumb != null
               ? _appleThumbVariants(rawThumb)
               : Thumbnails.empty(),
@@ -1778,7 +1778,10 @@ class _CachedChart {
       artists: (m['artists'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
       duration: Duration(
-        milliseconds: (m['durationMs'] as num?)?.toInt() ?? 0,
+        // Older Apple RSS entries stored a synthetic 3:30 runtime.
+        milliseconds: source == MusicSource.appleMusic && m['durationMs'] == 210000
+            ? 0
+            : (m['durationMs'] as num?)?.toInt() ?? 0,
       ),
       thumbnails: Thumbnails(
         low: m['thumbLow']?.toString(),

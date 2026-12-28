@@ -105,6 +105,7 @@ void main() {
       expect(result.songs, hasLength(1));
       expect(result.songs.first.title, 'All I Want for Christmas Is You');
       expect(result.songs.first.artist, 'Mariah Carey');
+      expect(result.songs.first.duration, Duration.zero);
       expect(result.songs.first.thumbnails.high, contains('600x600bb.'));
       expect(result.chartDate, 'Tue, 1 Dec 2026 13:28:47 +0000');
     });
