@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/utils/palette_generator.dart';
 import 'theme_event.dart';
@@ -85,7 +86,7 @@ class ThemeState extends Equatable {
           ? const Color(0xFFFFFFFF)
           : const Color(0xFF111318);
     }
-    if (primaryColor == defaultPrimaryColor) {
+    if (primaryColor == PrismColors.accentDark) {
       return brightness == Brightness.dark
           ? PrismColors.accentDark
           : PrismColors.accentLight;
@@ -100,10 +101,10 @@ class ThemeState extends Equatable {
   /// "72%" blue — so the tone is picked by luminance. Every hue lands at the
   /// same visual weight, and pale accents no longer take white glyphs they
   /// cannot contrast with ([PrismColors.onColor] handles the glyph side).
-  static Color _tonedAccent(Color seed, Brightness brightness) {
+  Color _tonedAccent(Color seed, Brightness brightness) {
     final isDark = brightness == Brightness.dark;
-    final surface =
-        (isDark ? PrismColors.ink : PrismColors.paper).computeLuminance();
+    final surface = (isDark ? PrismColors.ink : PrismColors.paper)
+        .computeLuminance();
     final contrast = isDark ? _kAccentContrastDark : _kAccentContrastLight;
     final target = isDark
         ? contrast * (surface + 0.05) - 0.05
@@ -117,7 +118,10 @@ class ThemeState extends Equatable {
     final hsl = base
         .withHue(hue)
         .withSaturation(
-          base.saturation.clamp(isDark ? 0.45 : 0.50, isDark ? 0.75 : 0.80),
+          base.saturation.clamp(
+            isDark ? .40 : .44,
+            isDynamicColorEnabled ? .60 : .80,
+          ),
         );
 
     // Luminance rises monotonically with lightness. Find where it crosses
@@ -140,8 +144,9 @@ class ThemeState extends Equatable {
 
   ColorScheme _buildColorScheme(Brightness brightness) {
     final bool isDark = brightness == Brightness.dark;
-    final preset =
-        lookPresetId != null ? PrismLookPreset.fromId(lookPresetId!) : null;
+    final preset = lookPresetId != null
+        ? PrismLookPreset.fromId(lookPresetId!)
+        : null;
     final isPureBlack = isDark && (preset?.pureBlackBackground ?? false);
     final accent = _accentFor(brightness, preset);
     final surface = isPureBlack
@@ -201,17 +206,13 @@ class ThemeState extends Equatable {
       surfaceContainerHighest: isDark
           ? PrismColors.inkHighest
           : PrismColors.paperHighest,
-      outline: isDark
-          ? const Color(0xFF3A415A)
-          : const Color(0xFFB0ACA2),
+      outline: isDark ? const Color(0xFF3A415A) : const Color(0xFFB0ACA2),
       outlineVariant: isDark
           ? const Color(0xFF262C3F)
           : const Color(0xFFE3E0D8),
       surfaceTint: Colors.transparent,
       shadow: Colors.black,
-      inverseSurface: isDark
-          ? PrismColors.paperRaised
-          : PrismColors.inkHighest,
+      inverseSurface: isDark ? PrismColors.paperRaised : PrismColors.inkHighest,
       onInverseSurface: isDark
           ? const Color(0xFF171922)
           : const Color(0xFFF3F4F9),
@@ -221,14 +222,16 @@ class ThemeState extends Equatable {
   ThemeData _buildTheme(Brightness brightness) {
     final scheme = _buildColorScheme(brightness);
     final isDark = brightness == Brightness.dark;
-    final preset =
-        lookPresetId != null ? PrismLookPreset.fromId(lookPresetId!) : null;
+    final preset = lookPresetId != null
+        ? PrismLookPreset.fromId(lookPresetId!)
+        : null;
     final cornerScale = preset?.cornerScale ?? 1.0;
 
-    final baseTextTheme = (brightness == Brightness.dark
-            ? ThemeData(brightness: Brightness.dark).textTheme
-            : ThemeData(brightness: Brightness.light).textTheme)
-        .apply(fontFamily: 'Inter');
+    final baseTextTheme =
+        (brightness == Brightness.dark
+                ? ThemeData(brightness: Brightness.dark).textTheme
+                : ThemeData(brightness: Brightness.light).textTheme)
+            .apply(fontFamily: 'Inter');
 
     final textTheme = baseTextTheme
         .copyWith(
@@ -334,9 +337,7 @@ class ThemeState extends Equatable {
       onAccent: PrismColors.onColor(scheme.primary),
       success: isDark ? PrismColors.successDark : PrismColors.successLight,
       warning: isDark ? PrismColors.warningDark : PrismColors.warningLight,
-      skeletonBase: isDark
-          ? PrismColors.inkHigh
-          : PrismColors.paperHigh,
+      skeletonBase: isDark ? PrismColors.inkHigh : PrismColors.paperHigh,
       skeletonHighlight: isDark
           ? PrismColors.inkHighest
           : PrismColors.paperHighest,
@@ -366,13 +367,18 @@ class ThemeState extends Equatable {
         },
       ),
       appBarTheme: AppBarTheme(
+        systemOverlayStyle:
+            (brightness == Brightness.dark
+                    ? SystemUiOverlayStyle.light
+                    : SystemUiOverlayStyle.dark)
+                .copyWith(statusBarColor: Colors.transparent),
         backgroundColor: Colors.transparent,
         foregroundColor: scheme.onSurface,
         elevation: 0,
         centerTitle: false,
         scrolledUnderElevation: 0,
-        titleTextStyle: textTheme.titleLarge,
-        toolbarHeight: 64,
+        titleTextStyle: textTheme.titleMedium?.copyWith(fontFamily: 'serif'),
+        toolbarHeight: 54,
       ),
       cardTheme: CardThemeData(
         elevation: 0,
@@ -386,10 +392,11 @@ class ThemeState extends Equatable {
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
-        backgroundColor: scheme.surfaceContainer,
+        backgroundColor: scheme.surfaceContainerLow,
         elevation: 0,
         showDragHandle: true,
-        dragHandleColor: scheme.outline,
+        dragHandleColor: scheme.outlineVariant,
+        dragHandleSize: const Size(32, 4),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: scheme.surfaceContainerHigh,
@@ -397,7 +404,7 @@ class ThemeState extends Equatable {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(PrismRadius.xl),
         ),
-        titleTextStyle: textTheme.headlineSmall,
+        titleTextStyle: textTheme.headlineSmall?.copyWith(fontFamily: 'serif'),
         contentTextStyle: textTheme.bodyMedium,
       ),
       chipTheme: ChipThemeData(
@@ -449,7 +456,9 @@ class ThemeState extends Equatable {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          textStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+          textStyle: textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
@@ -463,9 +472,7 @@ class ThemeState extends Equatable {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       dividerTheme: DividerThemeData(
         color: scheme.outlineVariant.withValues(alpha: .5),
@@ -473,9 +480,7 @@ class ThemeState extends Equatable {
         thickness: 1,
       ),
       dividerColor: scheme.outlineVariant.withValues(alpha: .5),
-      progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: scheme.primary,
-      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerHigh,
         shape: RoundedRectangleBorder(
@@ -505,19 +510,20 @@ class ThemeState extends Equatable {
       defaultPrimaryColor: defaultPrimaryColor ?? this.defaultPrimaryColor,
       layoutMode: layoutMode ?? this.layoutMode,
       isExtractingColor: isExtractingColor ?? this.isExtractingColor,
-      lookPresetId:
-          clearLookPreset ? null : (lookPresetId ?? this.lookPresetId),
+      lookPresetId: clearLookPreset
+          ? null
+          : (lookPresetId ?? this.lookPresetId),
     );
   }
 
   @override
   List<Object?> get props => [
-        themeMode,
-        isDynamicColorEnabled,
-        primaryColor,
-        defaultPrimaryColor,
-        layoutMode,
-        isExtractingColor,
-        lookPresetId,
-      ];
+    themeMode,
+    isDynamicColorEnabled,
+    primaryColor,
+    defaultPrimaryColor,
+    layoutMode,
+    isExtractingColor,
+    lookPresetId,
+  ];
 }

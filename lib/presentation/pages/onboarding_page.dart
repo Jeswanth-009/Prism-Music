@@ -58,9 +58,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
       await SettingsService.instance.setOnboardingComplete();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => HomePage(initialIndex: initialIndex),
-        ),
+        MaterialPageRoute(builder: (_) => HomePage(initialIndex: initialIndex)),
       );
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -109,44 +107,54 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   final slide = _slides[index];
                   return Center(
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 36,
+                        vertical: 12,
+                      ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Container(
-                            width: 132,
-                            height: 132,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: context.prismSpec.hairline,
+                          AspectRatio(
+                            aspectRatio: 1.75,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                PrismRadius.lg,
                               ),
-                              gradient: RadialGradient(
-                                colors: [
-                                  theme.colorScheme.primary
-                                      .withValues(alpha: 0.16),
-                                  theme.colorScheme.primary
-                                      .withValues(alpha: 0.02),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Image.asset(
+                                    'assets/discovery/twilight_lake.webp',
+                                    fit: BoxFit.cover,
+                                    alignment: Alignment(
+                                      -1 + index * 2 / (_slides.length - 1),
+                                      0,
+                                    ),
+                                  ),
+                                  ColoredBox(color: PrismColors.scrim),
+                                  Center(
+                                    child: Icon(
+                                      slide.icon,
+                                      size: PrismIconSize.xxl,
+                                      color: PrismColors.onScrim,
+                                    ),
+                                  ),
                                 ],
                               ),
-                            ),
-                            child: Icon(
-                              slide.icon,
-                              size: PrismIconSize.xxl,
-                              color: theme.colorScheme.primary,
                             ),
                           ),
                           const SizedBox(height: PrismSpacing.xxl + 8),
                           Text(
                             slide.title,
                             textAlign: TextAlign.center,
-                            style: theme.textTheme.headlineMedium,
+                            style: theme.textTheme.headlineMedium?.copyWith(
+                              fontFamily: 'serif',
+                            ),
                           ),
                           const SizedBox(height: PrismSpacing.md + 2),
                           ConstrainedBox(
-                            constraints:
-                                const BoxConstraints(maxWidth: 320),
+                            constraints: const BoxConstraints(maxWidth: 320),
                             child: Text(
                               slide.body,
                               textAlign: TextAlign.center,
@@ -176,8 +184,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     decoration: BoxDecoration(
                       color: i == _page
                           ? theme.colorScheme.primary
-                          : theme.colorScheme.onSurfaceVariant
-                              .withValues(alpha: .3),
+                          : theme.colorScheme.onSurfaceVariant.withValues(
+                              alpha: .3,
+                            ),
                       borderRadius: BorderRadius.circular(4),
                     ),
                   ),

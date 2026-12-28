@@ -26,10 +26,7 @@ class UpdateDynamicColorEvent extends ThemeEvent {
   final String? imageUrl;
   final Color? primaryColor;
 
-  const UpdateDynamicColorEvent({
-    this.imageUrl,
-    this.primaryColor,
-  });
+  const UpdateDynamicColorEvent({this.imageUrl, this.primaryColor});
 
   @override
   List<Object?> get props => [imageUrl, primaryColor];
@@ -37,7 +34,21 @@ class UpdateDynamicColorEvent extends ThemeEvent {
 
 /// Toggle dynamic color feature
 class ToggleDynamicColorEvent extends ThemeEvent {
-  const ToggleDynamicColorEvent();
+  const ToggleDynamicColorEvent({this.imageUrl});
+
+  final String? imageUrl;
+
+  @override
+  List<Object?> get props => [imageUrl];
+}
+
+/// Set a fixed accent and disable artwork adaptation.
+class SetFixedAccentEvent extends ThemeEvent {
+  final Color? color;
+  const SetFixedAccentEvent(this.color);
+
+  @override
+  List<Object?> get props => [color];
 }
 
 /// Set layout mode
@@ -66,8 +77,4 @@ class ResetThemeEvent extends ThemeEvent {
 }
 
 /// Layout mode options
-enum LayoutMode {
-  list,
-  grid,
-  minimalist,
-}
+enum LayoutMode { list, grid, minimalist }

@@ -1,7 +1,7 @@
 import 'user_profile_service.dart';
 import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/material.dart' show ThemeMode, Color;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../utils/logger.dart';
@@ -91,16 +91,16 @@ extension PlayerUiStyleX on PlayerUiStyle {
   ];
 
   String get label => switch (this) {
-        PlayerUiStyle.classic => 'Modern',
-        PlayerUiStyle.modern => 'Modern',
-        PlayerUiStyle.vinyl => 'Vinyl Turntable',
-        PlayerUiStyle.glass => 'Frosted Glass',
-        PlayerUiStyle.fullBleed => 'Full Bleed',
-        PlayerUiStyle.studio => 'Studio Reference',
-        PlayerUiStyle.karaoke => 'Karaoke Sing',
-        PlayerUiStyle.canvas => 'Full Bleed',
-        PlayerUiStyle.cassette => 'Vinyl Turntable',
-      };
+    PlayerUiStyle.classic => 'Modern',
+    PlayerUiStyle.modern => 'Modern',
+    PlayerUiStyle.vinyl => 'Vinyl Turntable',
+    PlayerUiStyle.glass => 'Frosted Glass',
+    PlayerUiStyle.fullBleed => 'Full Bleed',
+    PlayerUiStyle.studio => 'Studio Reference',
+    PlayerUiStyle.karaoke => 'Karaoke Sing',
+    PlayerUiStyle.canvas => 'Full Bleed',
+    PlayerUiStyle.cassette => 'Vinyl Turntable',
+  };
 
   static PlayerUiStyle fromValue(String? value) {
     return switch (value) {
@@ -108,9 +108,9 @@ extension PlayerUiStyleX on PlayerUiStyle {
       'canvas' => PlayerUiStyle.fullBleed,
       'cassette' => PlayerUiStyle.vinyl,
       _ => PlayerUiStyle.values.firstWhere(
-          (style) => style.name == value,
-          orElse: () => PlayerUiStyle.modern,
-        ),
+        (style) => style.name == value,
+        orElse: () => PlayerUiStyle.modern,
+      ),
     };
   }
 }
@@ -120,11 +120,11 @@ enum VisualizerStyle { bars, wave, pulse, off }
 
 extension VisualizerStyleX on VisualizerStyle {
   String get label => switch (this) {
-        VisualizerStyle.bars => 'Spectrum Bars',
-        VisualizerStyle.wave => 'Waveform',
-        VisualizerStyle.pulse => 'Radial Pulse',
-        VisualizerStyle.off => 'Off',
-      };
+    VisualizerStyle.bars => 'Spectrum Bars',
+    VisualizerStyle.wave => 'Waveform',
+    VisualizerStyle.pulse => 'Radial Pulse',
+    VisualizerStyle.off => 'Off',
+  };
 
   static VisualizerStyle fromValue(String? value) {
     return VisualizerStyle.values.firstWhere(
@@ -137,19 +137,34 @@ extension VisualizerStyleX on VisualizerStyle {
 /// Identifiers for customizable sections on the Home feed
 enum HomeSectionId {
   hero('Quick Play & Greeting', 'Quick play hero banner at top'),
+  trending('Trending Now', 'Top trending tracks for your region'),
   moodChips('Quick Mood Filter', 'Instant in-feed genre and energy filter bar'),
-  dailyMixes('Made For You', 'Algorithmic Daily Mix 1..6 clustered on your device'),
-  livingPhase('Living Time Soundscape', 'Contextual soundscape and taglines tailored to time of day'),
+  dailyMixes(
+    'Made For You',
+    'Algorithmic Daily Mix 1..6 clustered on your device',
+  ),
+  livingPhase(
+    'Living Time Soundscape',
+    'Contextual soundscape and taglines tailored to time of day',
+  ),
   pinnedPlaylists('Pinned Playlists', 'Favorite playlists pinned to Home'),
   jumpBackIn('Jump Back In', 'Continue from recently played tracks'),
   recommended('Recommended For You', 'Personalized algorithm picks'),
   newAlbums('From Your Artists', 'Fresh album releases from artists you play'),
-  trending('Trending Now', 'Top trending tracks for your region'),
   charts('Top Charts', 'Billboard and regional charts'),
-  likedThisMonth('Liked This Month', 'Songs added to your likes in the last 30 days'),
-  unplayedDownloads('Unplayed Downloads', 'Downloaded offline songs you have not played yet'),
+  likedThisMonth(
+    'Liked This Month',
+    'Songs added to your likes in the last 30 days',
+  ),
+  unplayedDownloads(
+    'Unplayed Downloads',
+    'Downloaded offline songs you have not played yet',
+  ),
   curatedMoods('Made For Your Mood', 'Hand-picked mood and genre mixes'),
-  historyPrompt('Listening History', 'Bottom shortcut to recent listening history');
+  historyPrompt(
+    'Listening History',
+    'Bottom shortcut to recent listening history',
+  );
 
   final String label;
   final String description;
@@ -193,29 +208,35 @@ class SettingsService {
   static const String _downloadStorageQuotaMBKey = 'download_storage_quota_mb';
   static const String _sleepTimerBedtimeModeKey = 'sleep_timer_bedtime_mode';
   static const String _cellularDataSaverKey = 'cellular_data_saver';
-  static const String _offlineArtworkPersistenceKey = 'offline_artwork_persistence';
-  static const String _offlineLyricsPersistenceKey = 'offline_lyrics_persistence';
+  static const String _offlineArtworkPersistenceKey =
+      'offline_artwork_persistence';
+  static const String _offlineLyricsPersistenceKey =
+      'offline_lyrics_persistence';
   static const String _reducedMotionModeKey = 'reduced_motion_mode';
   static const String _telemetryConsentKey = 'telemetry_consent';
   static const String _crashReportingEnabledKey = 'crash_reporting_enabled';
   static const String _sentryDsnKey = 'sentry_dsn';
   static const String _forceOfflineModeKey = 'force_offline_mode';
-  static const String _audioNormalizationEnabledKey = 'audio_normalization_enabled';
-  static const String _audioNormalizationTargetKey = 'audio_normalization_target';
-  static const String _audioNormalizationPreampDbKey = 'audio_normalization_preamp_db';
+  static const String _audioNormalizationEnabledKey =
+      'audio_normalization_enabled';
+  static const String _audioNormalizationTargetKey =
+      'audio_normalization_target';
+  static const String _audioNormalizationPreampDbKey =
+      'audio_normalization_preamp_db';
   static const String _wearOsCompanionKey = 'wear_os_companion_enabled';
   static const String _visualizerStyleKey = 'visualizer_style';
   static const String _lastUpdateCheckKey = 'last_update_check_epoch';
   static const String _excludedAudioFoldersKey = 'excluded_audio_folders';
   static const String _includedAudioFoldersKey = 'included_audio_folders';
   static SettingsService? _instance;
-  
+
   Box? _settingsBox;
   bool _initialized = false;
 
   FlutterSecureStorage _secureStorage;
   String _accountProfile = 'default';
-  String _accountKey(String key) => _accountProfile == 'default' ? key : '${key}_$_accountProfile';
+  String _accountKey(String key) =>
+      _accountProfile == 'default' ? key : '${key}_$_accountProfile';
 
   Future<void> deleteAccountProfile(String id) async {
     if (id == 'default') return;
@@ -228,8 +249,12 @@ class SettingsService {
     _spotifyClientSecret = null;
     _accountProfile = id;
     try {
-      _spotifyClientId = await _secureStorage.read(key: _accountKey(_spotifyClientIdKey));
-      _spotifyClientSecret = await _secureStorage.read(key: _accountKey(_spotifyClientSecretKey));
+      _spotifyClientId = await _secureStorage.read(
+        key: _accountKey(_spotifyClientIdKey),
+      );
+      _spotifyClientSecret = await _secureStorage.read(
+        key: _accountKey(_spotifyClientSecretKey),
+      );
     } catch (_) {
       _spotifyClientId = null;
       _spotifyClientSecret = null;
@@ -242,7 +267,7 @@ class SettingsService {
 
   // Private constructor for singleton
   SettingsService._({FlutterSecureStorage? secureStorage})
-      : _secureStorage = secureStorage ?? const FlutterSecureStorage();
+    : _secureStorage = secureStorage ?? const FlutterSecureStorage();
 
   /// Get singleton instance
   static SettingsService get instance {
@@ -263,7 +288,7 @@ class SettingsService {
   /// Initialize the settings service
   Future<void> initialize() async {
     if (_initialized) return;
-    
+
     try {
       if (Hive.isBoxOpen(_boxName)) {
         _settingsBox = Hive.box(_boxName);
@@ -272,16 +297,25 @@ class SettingsService {
       }
       // Load Spotify credentials from secure storage & perform transparent migration from Hive if present
       try {
-        _spotifyClientId = await _secureStorage.read(key: _accountKey(_spotifyClientIdKey));
-        _spotifyClientSecret = await _secureStorage.read(key: _accountKey(_spotifyClientSecretKey));
+        _spotifyClientId = await _secureStorage.read(
+          key: _accountKey(_spotifyClientIdKey),
+        );
+        _spotifyClientSecret = await _secureStorage.read(
+          key: _accountKey(_spotifyClientSecretKey),
+        );
 
         final legacyId = _settingsBox?.get(_spotifyClientIdKey)?.toString();
-        final legacySecret = _settingsBox?.get(_spotifyClientSecretKey)?.toString();
+        final legacySecret = _settingsBox
+            ?.get(_spotifyClientSecretKey)
+            ?.toString();
 
         if (legacyId != null && legacyId.isNotEmpty) {
           if (_spotifyClientId == null || _spotifyClientId!.isEmpty) {
             _spotifyClientId = legacyId.trim();
-            await _secureStorage.write(key: _accountKey(_spotifyClientIdKey), value: _spotifyClientId!);
+            await _secureStorage.write(
+              key: _accountKey(_spotifyClientIdKey),
+              value: _spotifyClientId!,
+            );
           }
           await _settingsBox?.delete(_spotifyClientIdKey);
         }
@@ -289,7 +323,10 @@ class SettingsService {
         if (legacySecret != null && legacySecret.isNotEmpty) {
           if (_spotifyClientSecret == null || _spotifyClientSecret!.isEmpty) {
             _spotifyClientSecret = legacySecret.trim();
-            await _secureStorage.write(key: _accountKey(_spotifyClientSecretKey), value: _spotifyClientSecret!);
+            await _secureStorage.write(
+              key: _accountKey(_spotifyClientSecretKey),
+              value: _spotifyClientSecret!,
+            );
           }
           await _settingsBox?.delete(_spotifyClientSecretKey);
         }
@@ -305,7 +342,11 @@ class SettingsService {
         }
       } catch (e, stack) {
         if (e is! MissingPluginException) {
-          logError('SettingsService: Error reading/migrating secure Spotify credentials', e, stack);
+          logError(
+            'SettingsService: Error reading/migrating secure Spotify credentials',
+            e,
+            stack,
+          );
         }
       }
 
@@ -345,7 +386,8 @@ class SettingsService {
   /// Get audio quality setting
   String get audioQuality {
     try {
-      return _settingsBox?.get('audio_quality', defaultValue: 'medium') ?? 'medium';
+      return _settingsBox?.get('audio_quality', defaultValue: 'medium') ??
+          'medium';
     } catch (e) {
       return 'medium';
     }
@@ -481,7 +523,8 @@ class SettingsService {
   /// Get active equalizer preset name (default: Normal)
   String get equalizerPreset {
     try {
-      return _settingsBox?.get(_eqPresetKey, defaultValue: 'Normal') ?? 'Normal';
+      return _settingsBox?.get(_eqPresetKey, defaultValue: 'Normal') ??
+          'Normal';
     } catch (_) {
       return 'Normal';
     }
@@ -513,7 +556,10 @@ class SettingsService {
   /// Get active equalizer bass boost level (0.0 to 1.0)
   double get equalizerBassBoostLevel {
     try {
-      return (_settingsBox?.get(_eqBassBoostLevelKey, defaultValue: 0.5) as num?)?.toDouble() ?? 0.5;
+      return (_settingsBox?.get(_eqBassBoostLevelKey, defaultValue: 0.5)
+                  as num?)
+              ?.toDouble() ??
+          0.5;
     } catch (_) {
       return 0.5;
     }
@@ -527,7 +573,9 @@ class SettingsService {
   /// Get active equalizer treble level (0.0 to 1.0)
   double get equalizerTrebleLevel {
     try {
-      return (_settingsBox?.get(_eqTrebleLevelKey, defaultValue: 0.5) as num?)?.toDouble() ?? 0.5;
+      return (_settingsBox?.get(_eqTrebleLevelKey, defaultValue: 0.5) as num?)
+              ?.toDouble() ??
+          0.5;
     } catch (_) {
       return 0.5;
     }
@@ -557,7 +605,9 @@ class SettingsService {
     try {
       final raw = _settingsBox?.get(_customEqPresetsKey);
       if (raw is Map) {
-        return raw.map((k, v) => MapEntry(k.toString(), Map<String, dynamic>.from(v as Map)));
+        return raw.map(
+          (k, v) => MapEntry(k.toString(), Map<String, dynamic>.from(v as Map)),
+        );
       }
       return {};
     } catch (_) {
@@ -566,12 +616,17 @@ class SettingsService {
   }
 
   /// Persist all custom user equalizer presets
-  Future<void> setCustomEqualizerPresets(Map<String, Map<String, dynamic>> presets) async {
+  Future<void> setCustomEqualizerPresets(
+    Map<String, Map<String, dynamic>> presets,
+  ) async {
     await _settingsBox?.put(_customEqPresetsKey, presets);
   }
 
   /// Persist a custom user equalizer preset
-  Future<void> saveCustomEqualizerPreset(String name, Map<String, dynamic> data) async {
+  Future<void> saveCustomEqualizerPreset(
+    String name,
+    Map<String, dynamic> data,
+  ) async {
     final current = Map<String, dynamic>.from(customEqualizerPresets);
     current[name] = data;
     await _settingsBox?.put(_customEqPresetsKey, current);
@@ -583,10 +638,15 @@ class SettingsService {
     current.remove(name);
     await _settingsBox?.put(_customEqPresetsKey, current);
   }
+
   /// Whether loudness normalization / ReplayGain is enabled (default: true)
   bool get audioNormalizationEnabled {
     try {
-      return _settingsBox?.get(_audioNormalizationEnabledKey, defaultValue: true) ?? true;
+      return _settingsBox?.get(
+            _audioNormalizationEnabledKey,
+            defaultValue: true,
+          ) ??
+          true;
     } catch (_) {
       return true;
     }
@@ -599,7 +659,11 @@ class SettingsService {
   /// Target loudness: 'balanced' (-14 LUFS), 'quiet' (-18 LUFS), 'loud' (-11 LUFS)
   String get audioNormalizationTarget {
     try {
-      return _settingsBox?.get(_audioNormalizationTargetKey, defaultValue: 'balanced') ?? 'balanced';
+      return _settingsBox?.get(
+            _audioNormalizationTargetKey,
+            defaultValue: 'balanced',
+          ) ??
+          'balanced';
     } catch (_) {
       return 'balanced';
     }
@@ -612,7 +676,13 @@ class SettingsService {
   /// Normalization pre-amp gain in dB (-12 dB to +12 dB, default: 0.0)
   double get audioNormalizationPreampDb {
     try {
-      return (_settingsBox?.get(_audioNormalizationPreampDbKey, defaultValue: 0.0) as num?)?.toDouble() ?? 0.0;
+      return (_settingsBox?.get(
+                    _audioNormalizationPreampDbKey,
+                    defaultValue: 0.0,
+                  )
+                  as num?)
+              ?.toDouble() ??
+          0.0;
     } catch (_) {
       return 0.0;
     }
@@ -627,7 +697,9 @@ class SettingsService {
     try {
       final raw = _settingsBox?.get(_perSongEqKey);
       if (raw is Map) {
-        return raw.map((k, v) => MapEntry(k.toString(), Map<String, dynamic>.from(v as Map)));
+        return raw.map(
+          (k, v) => MapEntry(k.toString(), Map<String, dynamic>.from(v as Map)),
+        );
       }
       return {};
     } catch (_) {
@@ -642,7 +714,10 @@ class SettingsService {
   }
 
   /// Save or remove per-song EQ setting
-  Future<void> setSongEqualizer(String songId, Map<String, dynamic>? data) async {
+  Future<void> setSongEqualizer(
+    String songId,
+    Map<String, dynamic>? data,
+  ) async {
     if (songId.isEmpty) return;
     final current = Map<String, dynamic>.from(perSongEqualizerPresets);
     if (data == null) {
@@ -676,7 +751,10 @@ class SettingsService {
   }
 
   Future<void> setPrefetchLookahead(int lookahead) async {
-    final clamped = lookahead.clamp(0, 5); // Allow up to 5 for aggressive prefetch
+    final clamped = lookahead.clamp(
+      0,
+      5,
+    ); // Allow up to 5 for aggressive prefetch
     await _settingsBox?.put(_prefetchLookaheadKey, clamped);
   }
 
@@ -728,9 +806,19 @@ class SettingsService {
     await _settingsBox?.put(_dynamicAccentKey, enabled);
   }
 
+  Color? get fixedAccent {
+    final value = _settingsBox?.get('fixed_accent');
+    return value is int ? Color(value) : null;
+  }
+
+  Future<void> setFixedAccent(Color? color) async {
+    await _settingsBox?.put('fixed_accent', color?.toARGB32());
+  }
+
   /// Selected layout mode (list / grid / minimalist)
   String get layoutMode {
-    final stored = _settingsBox?.get(_layoutModeKey, defaultValue: 'list') as String?;
+    final stored =
+        _settingsBox?.get(_layoutModeKey, defaultValue: 'list') as String?;
     return stored ?? 'list';
   }
 
@@ -801,12 +889,15 @@ class SettingsService {
     } else {
       final trimmed = path.trim();
       final isAbsolute =
-          trimmed.startsWith('/') || RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed);
+          trimmed.startsWith('/') ||
+          RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed);
       final normalized = trimmed.replaceAll(RegExp(r'[\\/]+$'), '');
       final isDriveRoot =
           normalized.isEmpty || RegExp(r'^[A-Za-z]:$').hasMatch(normalized);
       if (!isAbsolute || isDriveRoot || trimmed.contains('..')) {
-        throw ArgumentError('Invalid download folder path: must be a non-root absolute directory.');
+        throw ArgumentError(
+          'Invalid download folder path: must be a non-root absolute directory.',
+        );
       }
       await _settingsBox?.put(_downloadFolderKey, trimmed);
     }
@@ -815,50 +906,82 @@ class SettingsService {
   }
 
   /// Optional Spotify Developer Client ID for uncapped imports and ISRC metadata.
-  String? get spotifyClientId => _accountProfile == UserProfileService.instance.getActiveProfile().id && !UserProfileService.instance.isSwitching ? _spotifyClientId : null;
+  String? get spotifyClientId =>
+      _accountProfile == UserProfileService.instance.getActiveProfile().id &&
+          !UserProfileService.instance.isSwitching
+      ? _spotifyClientId
+      : null;
 
   /// Persist Spotify Developer Client ID.
   Future<void> setSpotifyClientId(String? id) async {
-    if (UserProfileService.instance.isSwitching) throw StateError("Profile switch in progress");
+    if (UserProfileService.instance.isSwitching)
+      throw StateError("Profile switch in progress");
     final trimmed = id?.trim();
     if (trimmed == null || trimmed.isEmpty) {
       _spotifyClientId = null;
       try {
         await _secureStorage.delete(key: _accountKey(_spotifyClientIdKey));
       } catch (e, stack) {
-        logError('SettingsService: Error deleting secure Spotify Client ID', e, stack);
+        logError(
+          'SettingsService: Error deleting secure Spotify Client ID',
+          e,
+          stack,
+        );
       }
     } else {
       _spotifyClientId = trimmed;
       try {
-        await _secureStorage.write(key: _accountKey(_spotifyClientIdKey), value: trimmed);
+        await _secureStorage.write(
+          key: _accountKey(_spotifyClientIdKey),
+          value: trimmed,
+        );
       } catch (e, stack) {
-        logError('SettingsService: Error saving secure Spotify Client ID', e, stack);
+        logError(
+          'SettingsService: Error saving secure Spotify Client ID',
+          e,
+          stack,
+        );
       }
     }
     await _settingsBox?.delete(_spotifyClientIdKey);
   }
 
   /// Optional Spotify Developer Client Secret for uncapped imports and ISRC metadata.
-  String? get spotifyClientSecret => _accountProfile == UserProfileService.instance.getActiveProfile().id && !UserProfileService.instance.isSwitching ? _spotifyClientSecret : null;
+  String? get spotifyClientSecret =>
+      _accountProfile == UserProfileService.instance.getActiveProfile().id &&
+          !UserProfileService.instance.isSwitching
+      ? _spotifyClientSecret
+      : null;
 
   /// Persist Spotify Developer Client Secret.
   Future<void> setSpotifyClientSecret(String? secret) async {
-    if (UserProfileService.instance.isSwitching) throw StateError("Profile switch in progress");
+    if (UserProfileService.instance.isSwitching)
+      throw StateError("Profile switch in progress");
     final trimmed = secret?.trim();
     if (trimmed == null || trimmed.isEmpty) {
       _spotifyClientSecret = null;
       try {
         await _secureStorage.delete(key: _accountKey(_spotifyClientSecretKey));
       } catch (e, stack) {
-        logError('SettingsService: Error deleting secure Spotify Client Secret', e, stack);
+        logError(
+          'SettingsService: Error deleting secure Spotify Client Secret',
+          e,
+          stack,
+        );
       }
     } else {
       _spotifyClientSecret = trimmed;
       try {
-        await _secureStorage.write(key: _accountKey(_spotifyClientSecretKey), value: trimmed);
+        await _secureStorage.write(
+          key: _accountKey(_spotifyClientSecretKey),
+          value: trimmed,
+        );
       } catch (e, stack) {
-        logError('SettingsService: Error saving secure Spotify Client Secret', e, stack);
+        logError(
+          'SettingsService: Error saving secure Spotify Client Secret',
+          e,
+          stack,
+        );
       }
     }
     await _settingsBox?.delete(_spotifyClientSecretKey);
@@ -883,7 +1006,10 @@ class SettingsService {
   }
 
   /// Enable or disable a specific home section.
-  Future<void> setHomeSectionEnabled(HomeSectionId section, bool enabled) async {
+  Future<void> setHomeSectionEnabled(
+    HomeSectionId section,
+    bool enabled,
+  ) async {
     final current = List<String>.from(enabledHomeSections);
     if (enabled && !current.contains(section.name)) {
       current.add(section.name);
@@ -901,11 +1027,19 @@ class SettingsService {
         final saved = raw.cast<String>();
         final ordered = <HomeSectionId>[];
         for (final name in saved) {
-          final match = HomeSectionId.values.where((s) => s.name == name).firstOrNull;
+          final match = HomeSectionId.values
+              .where((s) => s.name == name)
+              .firstOrNull;
           if (match != null) ordered.add(match);
         }
         for (final val in HomeSectionId.values) {
           if (!ordered.contains(val)) ordered.add(val);
+        }
+        final oldDefault = HomeSectionId.values.toList()
+          ..remove(HomeSectionId.trending)
+          ..insert(8, HomeSectionId.trending);
+        if (listEquals(ordered, oldDefault)) {
+          return HomeSectionId.values.toList();
         }
         return ordered;
       }
@@ -932,7 +1066,8 @@ class SettingsService {
     }
   }
 
-  bool isPlaylistPinned(String playlistId) => pinnedPlaylistIds.contains(playlistId);
+  bool isPlaylistPinned(String playlistId) =>
+      pinnedPlaylistIds.contains(playlistId);
 
   Future<void> togglePinPlaylist(String playlistId) async {
     final current = List<String>.from(pinnedPlaylistIds);
@@ -959,7 +1094,9 @@ class SettingsService {
   /// Whether to persist and restore previous queue on app launch.
   bool get restoreQueueOnLaunch {
     try {
-      return _settingsBox?.get(_restoreQueueOnLaunchKey, defaultValue: true) as bool? ?? true;
+      return _settingsBox?.get(_restoreQueueOnLaunchKey, defaultValue: true)
+              as bool? ??
+          true;
     } catch (_) {
       return true;
     }
@@ -973,7 +1110,9 @@ class SettingsService {
   /// Whether to exclude incognito/private listening sessions from being persisted.
   bool get excludeIncognitoQueue {
     try {
-      return _settingsBox?.get(_excludeIncognitoQueueKey, defaultValue: true) as bool? ?? true;
+      return _settingsBox?.get(_excludeIncognitoQueueKey, defaultValue: true)
+              as bool? ??
+          true;
     } catch (_) {
       return true;
     }
@@ -987,7 +1126,9 @@ class SettingsService {
   /// Current app localization language code (default: 'en').
   String get appLanguage {
     try {
-      return _settingsBox?.get(_appLanguageKey, defaultValue: 'en') as String? ?? 'en';
+      return _settingsBox?.get(_appLanguageKey, defaultValue: 'en')
+              as String? ??
+          'en';
     } catch (_) {
       return 'en';
     }
@@ -1001,7 +1142,9 @@ class SettingsService {
   /// Whether downloads are restricted to Wi-Fi networks only (default: true).
   bool get downloadWifiOnly {
     try {
-      return _settingsBox?.get(_downloadWifiOnlyKey, defaultValue: true) as bool? ?? true;
+      return _settingsBox?.get(_downloadWifiOnlyKey, defaultValue: true)
+              as bool? ??
+          true;
     } catch (_) {
       return true;
     }
@@ -1015,7 +1158,9 @@ class SettingsService {
   /// Get download audio quality setting (default: 'high').
   String get downloadAudioQuality {
     try {
-      return _settingsBox?.get(_downloadAudioQualityKey, defaultValue: 'high') as String? ?? 'high';
+      return _settingsBox?.get(_downloadAudioQualityKey, defaultValue: 'high')
+              as String? ??
+          'high';
     } catch (_) {
       return 'high';
     }
@@ -1029,7 +1174,9 @@ class SettingsService {
   /// Whether to automatically download liked songs in background (default: false).
   bool get autoDownloadLikedSongs {
     try {
-      return _settingsBox?.get(_autoDownloadLikedSongsKey, defaultValue: false) as bool? ?? false;
+      return _settingsBox?.get(_autoDownloadLikedSongsKey, defaultValue: false)
+              as bool? ??
+          false;
     } catch (_) {
       return false;
     }
@@ -1043,7 +1190,9 @@ class SettingsService {
   /// Download storage quota in Megabytes (0 means unlimited, default: 0).
   int get downloadStorageQuotaMB {
     try {
-      return _settingsBox?.get(_downloadStorageQuotaMBKey, defaultValue: 0) as int? ?? 0;
+      return _settingsBox?.get(_downloadStorageQuotaMBKey, defaultValue: 0)
+              as int? ??
+          0;
     } catch (_) {
       return 0;
     }
@@ -1057,7 +1206,9 @@ class SettingsService {
   /// Whether privacy-first crash reporting is enabled (opt-in, default: false).
   bool get crashReportingEnabled {
     try {
-      return _settingsBox?.get(_crashReportingEnabledKey, defaultValue: false) as bool? ?? false;
+      return _settingsBox?.get(_crashReportingEnabledKey, defaultValue: false)
+              as bool? ??
+          false;
     } catch (_) {
       return false;
     }
@@ -1080,7 +1231,11 @@ class SettingsService {
         await _secureStorage.delete(key: _sentryDsnKey);
       } catch (e, stack) {
         if (e is! MissingPluginException) {
-          logError('SettingsService: Error deleting secure Sentry DSN', e, stack);
+          logError(
+            'SettingsService: Error deleting secure Sentry DSN',
+            e,
+            stack,
+          );
         }
       }
       await _settingsBox?.delete(_sentryDsnKey);
@@ -1090,7 +1245,11 @@ class SettingsService {
         await _secureStorage.write(key: _sentryDsnKey, value: trimmed);
       } catch (e, stack) {
         if (e is! MissingPluginException) {
-          logError('SettingsService: Error writing secure Sentry DSN', e, stack);
+          logError(
+            'SettingsService: Error writing secure Sentry DSN',
+            e,
+            stack,
+          );
         }
       }
       await _settingsBox?.delete(_sentryDsnKey);
@@ -1100,7 +1259,9 @@ class SettingsService {
   /// Whether bedtime mode (gradual volume fade-out) is enabled for sleep timer (default: true).
   bool get sleepTimerBedtimeMode {
     try {
-      return _settingsBox?.get(_sleepTimerBedtimeModeKey, defaultValue: true) as bool? ?? true;
+      return _settingsBox?.get(_sleepTimerBedtimeModeKey, defaultValue: true)
+              as bool? ??
+          true;
     } catch (_) {
       return true;
     }
@@ -1114,7 +1275,9 @@ class SettingsService {
   /// Whether cellular data saver mode is enabled (default: false).
   bool get cellularDataSaver {
     try {
-      return _settingsBox?.get(_cellularDataSaverKey, defaultValue: false) as bool? ?? false;
+      return _settingsBox?.get(_cellularDataSaverKey, defaultValue: false)
+              as bool? ??
+          false;
     } catch (_) {
       return false;
     }
@@ -1128,7 +1291,12 @@ class SettingsService {
   /// Whether to download and persist rich offline artwork alongside audio files (default: true).
   bool get offlineArtworkPersistence {
     try {
-      return _settingsBox?.get(_offlineArtworkPersistenceKey, defaultValue: true) as bool? ?? true;
+      return _settingsBox?.get(
+                _offlineArtworkPersistenceKey,
+                defaultValue: true,
+              )
+              as bool? ??
+          true;
     } catch (_) {
       return true;
     }
@@ -1142,7 +1310,9 @@ class SettingsService {
   /// Whether to download and persist synchronized lyrics alongside audio files (default: true).
   bool get offlineLyricsPersistence {
     try {
-      return _settingsBox?.get(_offlineLyricsPersistenceKey, defaultValue: true) as bool? ?? true;
+      return _settingsBox?.get(_offlineLyricsPersistenceKey, defaultValue: true)
+              as bool? ??
+          true;
     } catch (_) {
       return true;
     }
@@ -1156,7 +1326,9 @@ class SettingsService {
   /// Whether reduced motion is enabled to minimize animations (default: false).
   bool get reducedMotionMode {
     try {
-      return _settingsBox?.get(_reducedMotionModeKey, defaultValue: false) as bool? ?? false;
+      return _settingsBox?.get(_reducedMotionModeKey, defaultValue: false)
+              as bool? ??
+          false;
     } catch (_) {
       return false;
     }
@@ -1170,7 +1342,9 @@ class SettingsService {
   /// Whether user has granted explicit opt-in consent for anonymous telemetry diagnostics (default: false).
   bool get telemetryConsent {
     try {
-      return _settingsBox?.get(_telemetryConsentKey, defaultValue: false) as bool? ?? false;
+      return _settingsBox?.get(_telemetryConsentKey, defaultValue: false)
+              as bool? ??
+          false;
     } catch (_) {
       return false;
     }
@@ -1184,7 +1358,9 @@ class SettingsService {
   /// Whether user has manually forced offline mode (default: false).
   bool get forceOfflineMode {
     try {
-      return _settingsBox?.get(_forceOfflineModeKey, defaultValue: false) as bool? ?? false;
+      return _settingsBox?.get(_forceOfflineModeKey, defaultValue: false)
+              as bool? ??
+          false;
     } catch (_) {
       return false;
     }
@@ -1198,7 +1374,9 @@ class SettingsService {
   /// Whether Wear OS companion bridge is enabled (default: true).
   bool get isWearOsCompanionEnabled {
     try {
-      return _settingsBox?.get(_wearOsCompanionKey, defaultValue: true) as bool? ?? true;
+      return _settingsBox?.get(_wearOsCompanionKey, defaultValue: true)
+              as bool? ??
+          true;
     } catch (_) {
       return true;
     }
@@ -1298,5 +1476,3 @@ class SettingsService {
     }
   }
 }
-
-

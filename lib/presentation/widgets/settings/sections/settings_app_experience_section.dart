@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/services/recommendation_service.dart';
 import '../../../../core/services/settings_service.dart';
 import '../../../blocs/theme/theme_bloc.dart';
+import '../../../blocs/player/player_bloc.dart';
 import '../../../blocs/theme/theme_event.dart';
 import '../../../blocs/theme/theme_state.dart';
 import '../../../theme/look_preset.dart';
@@ -27,6 +28,78 @@ class SettingsAppExperienceSection extends StatelessWidget {
   final SettingsService settingsService;
   final RecommendationService? recommendationService;
   final VoidCallback onChanged;
+
+  Future<void> _showAccentDialog(BuildContext context) async {
+    final bloc = context.read<ThemeBloc>();
+    final controller = TextEditingController(
+      text: bloc.state.defaultPrimaryColor
+          .toARGB32()
+          .toRadixString(16)
+          .padLeft(8, '0')
+          .substring(2)
+          .toUpperCase(),
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Fixed accent'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: controller,
+              maxLength: 7,
+              decoration: const InputDecoration(
+                labelText: 'Hex color',
+                hintText: '#7040CE',
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                bloc.add(const SetFixedAccentEvent(null));
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('Prism Classic'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          ValueListenableBuilder(
+            valueListenable: controller,
+            builder: (context, value, _) {
+              final hex = value.text.trim().replaceFirst('#', '');
+              final parsed = hex.length == 6
+                  ? int.tryParse(hex, radix: 16)
+                  : null;
+              return FilledButton(
+                onPressed: parsed == null
+                    ? null
+                    : () {
+                        bloc.add(
+                          SetFixedAccentEvent(
+                            Color.fromARGB(
+                              255,
+                              (parsed >> 16) & 255,
+                              (parsed >> 8) & 255,
+                              parsed & 255,
+                            ),
+                          ),
+                        );
+                        Navigator.pop(dialogContext);
+                      },
+                child: const Text('Apply'),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+  }
 
   Future<void> _showLookPresetDialog(
     BuildContext context,
@@ -78,9 +151,8 @@ class SettingsAppExperienceSection extends StatelessWidget {
                         Text(
                           id.subtitle,
                           style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                                color:
-                                    Theme.of(ctx).colorScheme.onSurfaceVariant,
-                              ),
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -104,7 +176,7 @@ class SettingsAppExperienceSection extends StatelessWidget {
     return SettingSectionCard(
       title: 'App Experience',
       subtitle: 'Customize the look, feel, and recommendations',
-      icon: Icons.palette_outlined,
+      icon: Icons.palette_rounded,
       children: [
         BlocBuilder<ThemeBloc, ThemeState>(
           buildWhen: (p, c) => p.themeMode != c.themeMode,
@@ -114,15 +186,15 @@ class SettingsAppExperienceSection extends StatelessWidget {
                 state.themeMode == ThemeMode.dark
                     ? Icons.dark_mode_outlined
                     : state.themeMode == ThemeMode.light
-                        ? Icons.light_mode_outlined
-                        : Icons.brightness_auto_outlined,
+                    ? Icons.light_mode_outlined
+                    : Icons.brightness_auto_outlined,
               ),
               title: 'Theme Mode',
               subtitle: state.themeMode == ThemeMode.dark
                   ? 'Dark'
                   : state.themeMode == ThemeMode.light
-                      ? 'Light'
-                      : 'System Default',
+                  ? 'Light'
+                  : 'System Default',
               onTap: () => SettingsDialogs.showThemeModeDialog(context),
             );
           },
@@ -151,15 +223,28 @@ class SettingsAppExperienceSection extends StatelessWidget {
               title: 'Accent from artwork',
               subtitle: themeState.isDynamicColorEnabled
                   ? 'App accent follows the playing song'
-                  : 'Using the fixed Prism accent',
+                  : 'Using your fixed accent',
               trailing: Switch.adaptive(
                 value: themeState.isDynamicColorEnabled,
-                onChanged: (_) => context
-                    .read<ThemeBloc>()
-                    .add(const ToggleDynamicColorEvent()),
+                onChanged: (_) => context.read<ThemeBloc>().add(
+                  ToggleDynamicColorEvent(
+                    imageUrl: context
+                        .read<PlayerBloc>()
+                        .state
+                        .currentSong
+                        ?.thumbnailUrl,
+                  ),
+                ),
               ),
             );
           },
+        ),
+        SettingRow(
+          leading: const Icon(Icons.palette_rounded),
+          title: 'Fixed accent',
+          subtitle: 'Prism Classic or custom color',
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => _showAccentDialog(context),
         ),
         BlocBuilder<ThemeBloc, ThemeState>(
           buildWhen: (p, c) => p.layoutMode != c.layoutMode,
@@ -169,15 +254,15 @@ class SettingsAppExperienceSection extends StatelessWidget {
                 state.layoutMode == LayoutMode.grid
                     ? Icons.grid_view_rounded
                     : state.layoutMode == LayoutMode.minimalist
-                        ? Icons.view_headline_rounded
-                        : Icons.view_list_rounded,
+                    ? Icons.view_headline_rounded
+                    : Icons.view_list_rounded,
               ),
               title: 'Layout Mode',
               subtitle: state.layoutMode == LayoutMode.grid
                   ? 'Grid'
                   : state.layoutMode == LayoutMode.minimalist
-                      ? 'Minimalist'
-                      : 'List',
+                  ? 'Minimalist'
+                  : 'List',
               onTap: () => SettingsDialogs.showLayoutModeDialog(context),
             );
           },
@@ -186,10 +271,8 @@ class SettingsAppExperienceSection extends StatelessWidget {
           leading: const Icon(Icons.dashboard_customize_outlined),
           title: 'Player Layout',
           subtitle: settingsService.playerUiStyle.label,
-          onTap: () => SettingsDialogs.showPlayerUiStyleDialog(
-            context,
-            onChanged,
-          ),
+          onTap: () =>
+              SettingsDialogs.showPlayerUiStyleDialog(context, onChanged),
         ),
         if (isInitialized)
           SettingRow(
@@ -203,11 +286,8 @@ class SettingsAppExperienceSection extends StatelessWidget {
               Icons.chevron_right_rounded,
               size: PrismIconSize.md,
             ),
-            onTap: () => showCountrySelectionSheet(
-              context,
-              settingsService,
-              onChanged,
-            ),
+            onTap: () =>
+                showCountrySelectionSheet(context, settingsService, onChanged),
           ),
         if (isInitialized && recommendationService != null)
           SettingRow(
@@ -220,8 +300,8 @@ class SettingsAppExperienceSection extends StatelessWidget {
               onPressed: () async {
                 final newMode =
                     recommendationService!.mode == RecommendationMode.similar
-                        ? RecommendationMode.discover
-                        : RecommendationMode.similar;
+                    ? RecommendationMode.discover
+                    : RecommendationMode.similar;
                 await recommendationService!.setMode(newMode);
                 onChanged();
               },

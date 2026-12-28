@@ -21,8 +21,12 @@ class SettingRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
+    final stacked =
+        trailing is ButtonStyleButton &&
+        (MediaQuery.sizeOf(context).width < 420 ||
+            MediaQuery.textScalerOf(context).scale(14) > 17);
     Widget content = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: const BoxDecoration(color: Colors.transparent),
       child: Row(
         children: [
@@ -44,7 +48,7 @@ class SettingRow extends StatelessWidget {
               )
             else
               leading!,
-            const SizedBox(width: 16),
+            const SizedBox(width: 10),
           ],
           Expanded(
             child: Column(
@@ -64,14 +68,15 @@ class SettingRow extends StatelessWidget {
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
-                    maxLines: 2,
+                    maxLines: stacked ? 4 : 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
+                if (stacked) ...[const SizedBox(height: 4), trailing!],
               ],
             ),
           ),
-          if (trailing != null) ...[
+          if (trailing != null && !stacked) ...[
             const SizedBox(width: 12),
             Flexible(child: trailing!),
           ],

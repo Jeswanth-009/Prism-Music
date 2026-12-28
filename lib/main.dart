@@ -355,9 +355,20 @@ class PrismMusicApp extends StatelessWidget {
               darkTheme: themeState.darkTheme,
               themeMode: themeState.themeMode,
               builder: (context, child) {
-                return DesktopShortcutsWrapper(
-                  service: getIt<DesktopShortcutsService>(),
-                  child: child ?? const SizedBox.shrink(),
+                final dark = Theme.of(context).brightness == Brightness.dark;
+                final overlay = dark
+                    ? SystemUiOverlayStyle.light
+                    : SystemUiOverlayStyle.dark;
+                return AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: overlay.copyWith(
+                    statusBarColor: Colors.transparent,
+                    systemNavigationBarIconBrightness:
+                        dark ? Brightness.light : Brightness.dark,
+                  ),
+                  child: DesktopShortcutsWrapper(
+                    service: getIt<DesktopShortcutsService>(),
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                 );
               },
               home: SettingsService.instance.onboardingComplete

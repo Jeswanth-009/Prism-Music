@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:prism_music/core/utils/palette_generator.dart';
 import '../../../core/services/settings_service.dart';
+import '../../theme/prism_theme.dart';
 import 'theme_event.dart';
 import 'theme_state.dart';
 
@@ -21,27 +22,29 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
   }
 
   ThemeBloc({ThemeMode initialThemeMode = ThemeMode.system})
-      : super(
-          ThemeState(
-            themeMode: initialThemeMode,
-            isDynamicColorEnabled:
-                SettingsService.instance.dynamicAccent,
-            layoutMode:
-                _layoutModeFromString(SettingsService.instance.layoutMode),
+    : super(
+        ThemeState(
+          themeMode: initialThemeMode,
+          defaultPrimaryColor:
+              SettingsService.instance.fixedAccent ?? PrismColors.accentDark,
+          primaryColor:
+              SettingsService.instance.fixedAccent ?? PrismColors.accentDark,
+          isDynamicColorEnabled: SettingsService.instance.dynamicAccent,
+          layoutMode: _layoutModeFromString(
+            SettingsService.instance.layoutMode,
           ),
-        ) {
+        ),
+      ) {
     on<SetThemeModeEvent>(_onSetThemeMode);
     on<UpdateDynamicColorEvent>(_onUpdateDynamicColor);
     on<ToggleDynamicColorEvent>(_onToggleDynamicColor);
+    on<SetFixedAccentEvent>(_onSetFixedAccent);
     on<SetLayoutModeEvent>(_onSetLayoutMode);
     on<SetLookPresetEvent>(_onSetLookPreset);
     on<ResetThemeEvent>(_onResetTheme);
   }
 
-  void _onSetThemeMode(
-    SetThemeModeEvent event,
-    Emitter<ThemeState> emit,
-  ) {
+  void _onSetThemeMode(SetThemeModeEvent event, Emitter<ThemeState> emit) {
     emit(state.copyWith(themeMode: event.mode));
     // Persist so the choice survives restarts.
     SettingsService.instance.setThemeMode(event.mode);
@@ -57,10 +60,12 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     if (event.primaryColor != null) {
       ++_colorExtractionGen;
       if (state.primaryColor != event.primaryColor || state.isExtractingColor) {
-        emit(state.copyWith(
-          primaryColor: event.primaryColor,
-          isExtractingColor: false,
-        ));
+        emit(
+          state.copyWith(
+            primaryColor: event.primaryColor,
+            isExtractingColor: false,
+          ),
+        );
       }
       return;
     }
@@ -73,10 +78,7 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
         final cached = _colorCache.remove(imageUrl)!;
         _colorCache[imageUrl] = cached; // Promote LRU
         if (state.primaryColor != cached || state.isExtractingColor) {
-          emit(state.copyWith(
-            primaryColor: cached,
-            isExtractingColor: false,
-          ));
+          emit(state.copyWith(primaryColor: cached, isExtractingColor: false));
         }
         return;
       }
@@ -87,12 +89,12 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
       try {
         final ImageProvider provider =
             (imageUrl.startsWith('http://') || imageUrl.startsWith('https://'))
-                ? CachedNetworkImageProvider(imageUrl)
-                : FileImage(
-                    imageUrl.startsWith('file://')
-                        ? File.fromUri(Uri.parse(imageUrl))
-                        : File(imageUrl),
-                  );
+            ? CachedNetworkImageProvider(imageUrl)
+            : FileImage(
+                imageUrl.startsWith('file://')
+                    ? File.fromUri(Uri.parse(imageUrl))
+                    : File(imageUrl),
+              );
         final paletteGenerator = await PaletteGenerator.fromImageProvider(
           provider,
           size: const Size(112, 112),
@@ -102,7 +104,8 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
         if (emit.isDone || gen != _colorExtractionGen) return;
 
         // Get the dominant color or vibrant color
-        Color? extractedColor = paletteGenerator.dominantColor?.color ??
+        Color? extractedColor =
+            paletteGenerator.dominantColor?.color ??
             paletteGenerator.vibrantColor?.color ??
             paletteGenerator.mutedColor?.color;
 
@@ -117,19 +120,19 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
             _colorCache.remove(_colorCache.keys.first);
           }
           _colorCache[imageUrl] = extractedColor;
-          emit(state.copyWith(
-            primaryColor: extractedColor,
-            isExtractingColor: false,
-          ));
+          emit(
+            state.copyWith(
+              primaryColor: extractedColor,
+              isExtractingColor: false,
+            ),
+          );
         } else {
           emit(state.copyWith(isExtractingColor: false));
         }
       } catch (e) {
         if (!emit.isDone && gen == _colorExtractionGen) {
           // Preserve existing accent on transient network/decode failure
-          emit(state.copyWith(
-            isExtractingColor: false,
-          ));
+          emit(state.copyWith(isExtractingColor: false));
         }
       }
     }
@@ -141,26 +144,40 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
   ) {
     ++_colorExtractionGen;
     final enabled = !state.isDynamicColorEnabled;
-    emit(state.copyWith(
-      isDynamicColorEnabled: enabled,
-      isExtractingColor: false,
-      primaryColor: enabled ? state.primaryColor : state.defaultPrimaryColor,
-    ));
+    emit(
+      state.copyWith(
+        isDynamicColorEnabled: enabled,
+        isExtractingColor: false,
+        primaryColor: enabled ? state.primaryColor : state.defaultPrimaryColor,
+      ),
+    );
     SettingsService.instance.setDynamicAccent(enabled);
+    if (enabled && event.imageUrl?.isNotEmpty == true) {
+      add(UpdateDynamicColorEvent(imageUrl: event.imageUrl));
+    }
   }
 
-  void _onSetLayoutMode(
-    SetLayoutModeEvent event,
-    Emitter<ThemeState> emit,
-  ) {
+  void _onSetFixedAccent(SetFixedAccentEvent event, Emitter<ThemeState> emit) {
+    ++_colorExtractionGen;
+    final accent = event.color ?? PrismColors.accentDark;
+    emit(
+      state.copyWith(
+        isDynamicColorEnabled: false,
+        primaryColor: accent,
+        defaultPrimaryColor: accent,
+        isExtractingColor: false,
+      ),
+    );
+    SettingsService.instance.setFixedAccent(event.color);
+    SettingsService.instance.setDynamicAccent(false);
+  }
+
+  void _onSetLayoutMode(SetLayoutModeEvent event, Emitter<ThemeState> emit) {
     emit(state.copyWith(layoutMode: event.mode));
     SettingsService.instance.setLayoutMode(event.mode.name);
   }
 
-  void _onSetLookPreset(
-    SetLookPresetEvent event,
-    Emitter<ThemeState> emit,
-  ) {
+  void _onSetLookPreset(SetLookPresetEvent event, Emitter<ThemeState> emit) {
     emit(
       state.copyWith(
         lookPresetId: event.preset,
@@ -169,12 +186,10 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     );
   }
 
-  void _onResetTheme(
-    ResetThemeEvent event,
-    Emitter<ThemeState> emit,
-  ) {
+  void _onResetTheme(ResetThemeEvent event, Emitter<ThemeState> emit) {
     ++_colorExtractionGen;
     emit(const ThemeState());
+    SettingsService.instance.setFixedAccent(null);
     SettingsService.instance.setThemeMode(ThemeMode.system);
     SettingsService.instance.setDynamicAccent(true);
     SettingsService.instance.setLayoutMode(LayoutMode.list.name);

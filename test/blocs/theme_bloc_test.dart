@@ -89,6 +89,25 @@ void main() {
       await bloc.close();
     });
 
+    test('fixed accent persists and artwork updates cannot override it', () async {
+      final bloc = ThemeBloc();
+      bloc.add(const SetFixedAccentEvent(Colors.teal));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(bloc.state.isDynamicColorEnabled, isFalse);
+      expect(SettingsService.instance.fixedAccent?.toARGB32(), Colors.teal.toARGB32());
+      bloc.add(const UpdateDynamicColorEvent(primaryColor: Colors.red));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(bloc.state.primaryColor, Colors.teal);
+      final restored = ThemeBloc();
+      expect(restored.state.primaryColor.toARGB32(), Colors.teal.toARGB32());
+      expect(restored.state.darkColorScheme.primary, isNot(restored.state.lightColorScheme.primary));
+      bloc.add(const SetFixedAccentEvent(null));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(SettingsService.instance.fixedAccent, isNull);
+      await bloc.close();
+      await restored.close();
+    });
+
     test('SetLayoutModeEvent updates the layout mode and persists it', () async {
       final bloc = ThemeBloc(initialThemeMode: ThemeMode.system);
       bloc.add(const SetLayoutModeEvent(LayoutMode.grid));

@@ -10,22 +10,22 @@ import '../../core/services/settings_service.dart';
 abstract final class PrismColors {
   // ── Surfaces ──────────────────────────────────────────────────────────
   // Dark: flat layered near-blacks.
-  static const ink = Color(0xFF0A0C12); // scaffold
-  static const inkLow = Color(0xFF10131C);
-  static const inkRaised = Color(0xFF141826); // cards
-  static const inkHigh = Color(0xFF1B2032);
-  static const inkHighest = Color(0xFF232941);
+  static const ink = Color(0xFF11101A); // scaffold
+  static const inkLow = Color(0xFF181624);
+  static const inkRaised = Color(0xFF211F30); // cards
+  static const inkHigh = Color(0xFF2B273D);
+  static const inkHighest = Color(0xFF383249);
 
   // Light: warm paper.
-  static const paper = Color(0xFFF6F5F2); // scaffold
-  static const paperLow = Color(0xFFFBFAF8);
+  static const paper = Color(0xFFF8F6FB); // scaffold
+  static const paperLow = Color(0xFFFDFBFF);
   static const paperRaised = Color(0xFFFFFFFF); // cards
-  static const paperHigh = Color(0xFFF0EEE9);
-  static const paperHighest = Color(0xFFE7E4DD);
+  static const paperHigh = Color(0xFFF0EBF8);
+  static const paperHighest = Color(0xFFE8E0F2);
 
   // ── Accent ────────────────────────────────────────────────────────────
-  static const accentDark = Color(0xFF8B7BFF);
-  static const accentLight = Color(0xFF6355E8);
+  static const accentDark = Color(0xFFA78BFA);
+  static const accentLight = Color(0xFF7040CE);
   static const accentContainerDark = Color(0xFF2A224F);
   static const accentContainerLight = Color(0xFFE7E2FF);
 
@@ -61,7 +61,7 @@ abstract final class PrismColors {
   static const dataCoral = Color(0xFFFF6B5E);
   static const dataTeal = Color(0xFF2FBF9B);
   static const dataAmber = Color(0xFFF2B33D);
-  static const dataViolet = Color(0xFF8B7BFF);
+  static const dataViolet = Color(0xFFA78BFA);
   static const dataPink = Color(0xFFF07EB0);
   static const dataOrange = Color(0xFFFF9A4D);
   static const dataSlate = Color(0xFF8FA1B3);
@@ -150,7 +150,8 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final resolved = theme.extension<PrismSpec>() ??
+    final resolved =
+        theme.extension<PrismSpec>() ??
         // Bare MaterialApps (widget-test harnesses, embedders) mount without
         // the app theme; derive a quiet default instead of crashing.
         PrismSpec(
@@ -163,8 +164,9 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
           skeletonHighlight: scheme.surfaceContainerHighest,
           hairline: scheme.outlineVariant,
           scrim: PrismColors.scrim,
-          glassFill:
-              scheme.surfaceContainerHigh.withValues(alpha: isDark ? 0.72 : 0.82),
+          glassFill: scheme.surfaceContainerHigh.withValues(
+            alpha: isDark ? 0.72 : 0.82,
+          ),
           glassHighlight: Colors.white.withValues(alpha: isDark ? 0.14 : 0.72),
           blurSigma: 20.0,
         );
@@ -193,21 +195,20 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
     Color? glassFill,
     Color? glassHighlight,
     double? blurSigma,
-  }) =>
-      PrismSpec(
-        accent: accent ?? this.accent,
-        accentSoft: accentSoft ?? this.accentSoft,
-        onAccent: onAccent ?? this.onAccent,
-        success: success ?? this.success,
-        warning: warning ?? this.warning,
-        skeletonBase: skeletonBase ?? this.skeletonBase,
-        skeletonHighlight: skeletonHighlight ?? this.skeletonHighlight,
-        hairline: hairline ?? this.hairline,
-        scrim: scrim ?? this.scrim,
-        glassFill: glassFill ?? this.glassFill,
-        glassHighlight: glassHighlight ?? this.glassHighlight,
-        blurSigma: blurSigma ?? this.blurSigma,
-      );
+  }) => PrismSpec(
+    accent: accent ?? this.accent,
+    accentSoft: accentSoft ?? this.accentSoft,
+    onAccent: onAccent ?? this.onAccent,
+    success: success ?? this.success,
+    warning: warning ?? this.warning,
+    skeletonBase: skeletonBase ?? this.skeletonBase,
+    skeletonHighlight: skeletonHighlight ?? this.skeletonHighlight,
+    hairline: hairline ?? this.hairline,
+    scrim: scrim ?? this.scrim,
+    glassFill: glassFill ?? this.glassFill,
+    glassHighlight: glassHighlight ?? this.glassHighlight,
+    blurSigma: blurSigma ?? this.blurSigma,
+  );
 
   @override
   PrismSpec lerp(PrismSpec? other, double t) {
@@ -254,19 +255,19 @@ class PrismSpec extends ThemeExtension<PrismSpec> {
 
   @override
   int get hashCode => Object.hash(
-        accent,
-        accentSoft,
-        onAccent,
-        success,
-        warning,
-        skeletonBase,
-        skeletonHighlight,
-        hairline,
-        scrim,
-        glassFill,
-        glassHighlight,
-        blurSigma,
-      );
+    accent,
+    accentSoft,
+    onAccent,
+    success,
+    warning,
+    skeletonBase,
+    skeletonHighlight,
+    hairline,
+    scrim,
+    glassFill,
+    glassHighlight,
+    blurSigma,
+  );
 }
 
 extension PrismThemeX on BuildContext {
@@ -319,16 +320,14 @@ abstract final class PrismIconSize {
 abstract final class PrismText {
   /// Label for all-caps eyebrows ("NOW PLAYING"). Caps always ship with
   /// tracking; uppercasing is the caller's job.
-  static TextStyle? overline(BuildContext context) =>
-      Theme.of(context).textTheme.labelMedium?.copyWith(
-            letterSpacing: 0.8,
-            fontWeight: FontWeight.w600,
-          );
+  static TextStyle? overline(BuildContext context) => Theme.of(context)
+      .textTheme
+      .labelMedium
+      ?.copyWith(letterSpacing: 0.8, fontWeight: FontWeight.w600);
 
   /// [style] with tabular figures, so times, ranks and bitrates line up.
-  static TextStyle? tabular(TextStyle? style) => style?.copyWith(
-        fontFeatures: const [FontFeature.tabularFigures()],
-      );
+  static TextStyle? tabular(TextStyle? style) =>
+      style?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 }
 
 /// Vinyl turntable hardware — physical-object colours that stay fixed
@@ -370,7 +369,8 @@ abstract final class PrismMotion {
 
   /// Returns true if either the system or user setting requests reduced motion.
   static bool isReducedMotion(BuildContext context) {
-    final systemDisabled = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final systemDisabled =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     bool userDisabled = false;
     try {
       userDisabled = SettingsService.instance.reducedMotionMode;

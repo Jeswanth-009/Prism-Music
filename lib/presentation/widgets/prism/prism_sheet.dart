@@ -13,7 +13,7 @@ Future<T?> showPrismSheet<T>({
     context: context,
     isScrollControlled: isScrollControlled,
     useSafeArea: useSafeArea,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
+    // Let BottomSheetTheme resolve the surface again on brightness changes.
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(PrismRadius.xl)),
     ),

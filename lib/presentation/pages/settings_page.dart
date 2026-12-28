@@ -111,8 +111,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
       final packageInfo = await PackageInfo.fromPlatform();
       _appVersion = '${packageInfo.version}+${packageInfo.buildNumber}';
-      _latestBackupInfo =
-          await LocalBackupService.instance.getLatestBackupInfo();
+      _latestBackupInfo = await LocalBackupService.instance
+          .getLatestBackupInfo();
       await _refreshStorageInfo();
 
       if (mounted) setState(() {});
@@ -327,7 +327,8 @@ class _SettingsPageState extends State<SettingsPage> {
       'github',
       'diagnostics',
     ]);
-    final anyVisible = showAccount ||
+    final anyVisible =
+        showAccount ||
         showExperience ||
         showAudio ||
         showStorage ||
@@ -355,10 +356,11 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     child: StreamBuilder<UserProfile>(
                       stream: UserProfileService.instance.activeProfileStream,
-                      initialData:
-                          UserProfileService.instance.getActiveProfile(),
+                      initialData: UserProfileService.instance
+                          .getActiveProfile(),
                       builder: (context, snapshot) {
-                        final profile = snapshot.data ??
+                        final profile =
+                            snapshot.data ??
                             UserProfileService.instance.getActiveProfile();
                         return InkWell(
                           borderRadius: BorderRadius.circular(PrismRadius.lg),
@@ -372,8 +374,9 @@ class _SettingsPageState extends State<SettingsPage> {
                             child: Row(
                               children: [
                                 CircleAvatar(
-                                  backgroundColor:
-                                      Color(profile.avatarColorValue),
+                                  backgroundColor: Color(
+                                    profile.avatarColorValue,
+                                  ),
                                   child: Text(
                                     profile.avatarEmoji,
                                     style: theme.textTheme.titleMedium,
@@ -396,9 +399,10 @@ class _SettingsPageState extends State<SettingsPage> {
                                         overflow: TextOverflow.ellipsis,
                                         style: theme.textTheme.bodySmall
                                             ?.copyWith(
-                                          color: theme
-                                              .colorScheme.onSurfaceVariant,
-                                        ),
+                                              color: theme
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
+                                            ),
                                       ),
                                     ],
                                   ),
@@ -522,10 +526,10 @@ class _SettingsPageState extends State<SettingsPage> {
                           setState(() => _prefetchLookahead = val),
                       onOpenAppLanguage: () =>
                           SettingsDialogsExtra.showAppLanguageDialog(
-                        context,
-                        _settingsService,
-                        onChanged: _forceRebuild,
-                      ),
+                            context,
+                            _settingsService,
+                            onChanged: _forceRebuild,
+                          ),
                       onBatteryStatusUpdated: (ignored) {
                         if (mounted) {
                           setState(
@@ -545,10 +549,10 @@ class _SettingsPageState extends State<SettingsPage> {
                           unawaited(_refreshStorageInfo()),
                       onOpenQuotaDialog: () =>
                           SettingsDialogsExtra.showStorageQuotaDialog(
-                        context,
-                        _settingsService,
-                        onChanged: _forceRebuild,
-                      ),
+                            context,
+                            _settingsService,
+                            onChanged: _forceRebuild,
+                          ),
                       onChanged: _forceRebuild,
                     ),
                     const SizedBox(height: PrismSpacing.lg),
@@ -582,16 +586,17 @@ class _SettingsPageState extends State<SettingsPage> {
                           SettingsDialogsExtra.exportSettings(context),
                       onImportSettings: () =>
                           SettingsDialogsExtra.importSettings(
-                        context,
-                        onRestored: _forceRebuild,
-                      ),
+                            context,
+                            onRestored: _forceRebuild,
+                          ),
                       onOpenCrashLogs: () =>
                           SettingsDialogsExtra.showCrashLogsSheet(
-                        context,
-                        onCleared: () {
-                          if (mounted) setState(() => _crashReportCount = 0);
-                        },
-                      ),
+                            context,
+                            onCleared: () {
+                              if (mounted)
+                                setState(() => _crashReportCount = 0);
+                            },
+                          ),
                       onConfirmDeleteBackup: _confirmAndDeleteBackup,
                       onChanged: _forceRebuild,
                     ),
@@ -621,13 +626,11 @@ class _SettingsPageState extends State<SettingsPage> {
     final connected = _lastFmService.isAuthenticated;
     final recoMode = _recommendationService?.mode;
     final isDark = theme.brightness == Brightness.dark;
-    final titleColor = isDark ? PrismColors.onScrim : theme.colorScheme.onSurface;
-    final subtitleColor = isDark
-        ? PrismColors.onScrim.withValues(alpha: 0.85)
-        : theme.colorScheme.onSurfaceVariant;
-
+    final titleColor = isDark
+        ? PrismColors.onScrim
+        : theme.colorScheme.onSurface;
     return SliverAppBar(
-      expandedHeight: 205.0,
+      expandedHeight: 152.0,
       floating: false,
       pinned: true,
       backgroundColor: theme.colorScheme.surface,
@@ -638,7 +641,7 @@ class _SettingsPageState extends State<SettingsPage> {
             gradient: LinearGradient(
               colors: isDark
                   ? [
-                      theme.colorScheme.primary.withValues(alpha: 0.55),
+                      theme.colorScheme.primary.withValues(alpha: 0.24),
                       theme.colorScheme.primary.withValues(alpha: 0.12),
                       theme.colorScheme.surface,
                     ]
@@ -670,16 +673,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       'Settings',
                       style: theme.textTheme.headlineLarge?.copyWith(
                         color: titleColor,
+                        fontFamily: 'serif',
                       ),
                     ),
                     const SizedBox(height: PrismSpacing.xs),
-                    Text(
-                      'Tune Prism to match your mood.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: subtitleColor,
-                      ),
-                    ),
-                    const SizedBox(height: PrismSpacing.md),
                     Wrap(
                       spacing: PrismSpacing.sm,
                       runSpacing: PrismSpacing.xs + 2,
@@ -689,7 +686,9 @@ class _SettingsPageState extends State<SettingsPage> {
                             icon: connected
                                 ? Icons.check_circle_rounded
                                 : Icons.cloud_off_rounded,
-                            text: connected ? 'Last.fm linked' : 'Last.fm offline',
+                            text: connected
+                                ? 'Last.fm linked'
+                                : 'Last.fm offline',
                           ),
                         if (recoMode != null)
                           _PillBadge(
@@ -723,8 +722,9 @@ class _SettingsPageState extends State<SettingsPage> {
       } else if (info.hasUpdate) {
         await PrismUpdateDialog.show(context, info);
       } else {
-        final buildSuffix =
-            info.currentBuildNumber > 0 ? '+${info.currentBuildNumber}' : '';
+        final buildSuffix = info.currentBuildNumber > 0
+            ? '+${info.currentBuildNumber}'
+            : '';
         showPrismToast(
           context,
           'You are on the latest version (v${info.currentVersion}$buildSuffix)',
