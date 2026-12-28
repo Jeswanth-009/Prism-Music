@@ -28,8 +28,7 @@ class _StubHttpClientAdapter implements HttpClientAdapter {
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) =>
-      handler(options);
+  ) => handler(options);
 }
 
 void main() {
@@ -53,39 +52,45 @@ void main() {
 
   tearDown(() async {
     ChartService.instance.resetForTesting();
-    playerBloc.close();
+    await playerBloc.close();
     await getIt.reset();
   });
 
-  testWidgets('hub renders chart cards, region badge, language chip & sync pill',
-      (tester) async {
-    await tester.pumpWidget(wrapForTests(const ChartsHubPage()));
-    await tester.pump();
+  testWidgets(
+    'hub renders chart cards, region badge, language chip & sync pill',
+    (tester) async {
+      await tester.pumpWidget(wrapForTests(const ChartsHubPage()));
+      await tester.pump();
 
-    expect(find.text('Billboard Hot 100'), findsWidgets);
-    expect(find.text('Spotify Global Top 50'), findsWidgets);
-    expect(find.text('Apple Music Top 100 (United States)'), findsWidgets);
-    expect(find.text('United States'), findsOneWidget);
-    expect(find.byIcon(Icons.translate_rounded), findsOneWidget);
-    expect(find.text('Live Feeds'), findsOneWidget);
+      expect(find.text('Billboard Hot 100'), findsWidgets);
+      expect(find.text('Spotify Global Top 50'), findsWidgets);
+      expect(find.text('Apple Music Top 100 (United States)'), findsWidgets);
+      expect(find.text('United States'), findsOneWidget);
+      expect(find.byIcon(Icons.translate_rounded), findsOneWidget);
+      expect(find.text('Live Feeds'), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 700));
-  });
+      await tester.pump(const Duration(milliseconds: 700));
+    },
+  );
 
-  testWidgets('hub standalone renders persistent mini player scaffold',
-      (tester) async {
-    await tester.pumpWidget(wrapForTests(
-      const ChartsHubPage(embedded: false),
-      playerBloc: playerBloc,
-    ));
+  testWidgets('hub standalone renders persistent mini player scaffold', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      wrapForTests(
+        const ChartsHubPage(embedded: false),
+        playerBloc: playerBloc,
+      ),
+    );
     await tester.pump();
 
     expect(find.byType(PrismPersistentMiniPlayer), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 700));
   });
 
-  testWidgets('chart page shows error state when live fetch fails',
-      (tester) async {
+  testWidgets('chart page shows error state when live fetch fails', (
+    tester,
+  ) async {
     final dio = Dio()
       ..httpClientAdapter = _StubHttpClientAdapter(
         (options) async => ResponseBody.fromString('Server error', 503),
@@ -94,10 +99,9 @@ void main() {
 
     final chart = ChartService.getAvailableCharts('US', 'United States').first;
 
-    await tester.pumpWidget(wrapForTests(
-      ChartPage(chart: chart),
-      playerBloc: playerBloc,
-    ));
+    await tester.pumpWidget(
+      wrapForTests(ChartPage(chart: chart), playerBloc: playerBloc),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
@@ -105,8 +109,9 @@ void main() {
     expect(find.byType(PrismErrorState), findsOneWidget);
   });
 
-  testWidgets('chart page renders live songs, freshness badge and filter',
-      (tester) async {
+  testWidgets('chart page renders live songs, freshness badge and filter', (
+    tester,
+  ) async {
     final dio = Dio()
       ..httpClientAdapter = _StubHttpClientAdapter(
         (options) async => ResponseBody.fromString(
@@ -131,16 +136,22 @@ void main() {
 
     final chart = ChartService.getAvailableCharts('US', 'United States').first;
 
-    await tester.pumpWidget(wrapForTests(
-      ChartPage(chart: chart),
-      playerBloc: playerBloc,
-    ));
+    await tester.pumpWidget(
+      wrapForTests(ChartPage(chart: chart), playerBloc: playerBloc),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Chart Topper'), findsOneWidget);
     expect(find.text('Runner Up'), findsOneWidget);
+    expect(find.text('Bronze Track'), findsOneWidget);
+    final first = tester.getCenter(find.text('Chart Topper'));
+    expect(tester.getCenter(find.text('Runner Up')).dx, lessThan(first.dx));
+    expect(
+      tester.getCenter(find.text('Bronze Track')).dx,
+      greaterThan(first.dx),
+    );
     expect(find.text('Fourth Track'), findsOneWidget);
     expect(find.text('Play all'), findsOneWidget);
     expect(find.textContaining('2026-12-01'), findsOneWidget);
