@@ -18,10 +18,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
-    initTestHive('flow');
+    // Use the same Hive directory as buildTestPlayerBloc. Open the queue
+    // before playback so teardown cannot race its asynchronous first open.
+    ensureWidgetTestHive();
+    await Hive.openBox('prism_queue_session');
   });
 
   tearDownAll(() async {
+    await Hive.box('prism_queue_session').flush();
     await Hive.deleteFromDisk();
   });
 

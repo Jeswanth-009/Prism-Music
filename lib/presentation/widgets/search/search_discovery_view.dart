@@ -14,10 +14,7 @@ import '../prism/prism_section_header.dart';
 /// one data hue each — the hue identifies the genre, the chrome stays
 /// neutral so nearby artwork carries the colour.
 class SearchDiscoveryView extends StatelessWidget {
-  const SearchDiscoveryView({
-    super.key,
-    required this.onApplyQuery,
-  });
+  const SearchDiscoveryView({super.key, required this.onApplyQuery});
 
   final ValueChanged<String> onApplyQuery;
 
@@ -46,8 +43,7 @@ class SearchDiscoveryView extends StatelessWidget {
   Color _hueFor(String title) =>
       _genreHues[title] ??
       // A genre outside the curated eight still gets a stable hue.
-      PrismColors
-          .dataHues[title.hashCode.abs() % PrismColors.dataHues.length];
+      PrismColors.dataHues[title.hashCode.abs() % PrismColors.dataHues.length];
 
   @override
   Widget build(BuildContext context) {
@@ -70,11 +66,13 @@ class SearchDiscoveryView extends StatelessWidget {
                   showPrismConfirmDialog(
                     context: context,
                     title: 'Clear search history?',
-                    message: 'All your recent search terms will be permanently removed.',
+                    message:
+                        'All your recent search terms will be permanently removed.',
                     confirmLabel: 'Clear all',
                     isDestructive: true,
-                    onConfirm: () =>
-                        context.read<SearchBloc>().add(const ClearHistoryEvent()),
+                    onConfirm: () => context.read<SearchBloc>().add(
+                      const ClearHistoryEvent(),
+                    ),
                   );
                 },
                 padding: const EdgeInsets.fromLTRB(
@@ -103,11 +101,12 @@ class SearchDiscoveryView extends StatelessWidget {
                       ),
                       label: Text(query),
                       onPressed: () => onApplyQuery(query),
-                      onDeleted: () => context
-                          .read<SearchBloc>()
-                          .add(RemoveFromHistoryEvent(id)),
-                      deleteIconColor:
-                          Theme.of(context).colorScheme.onSurfaceVariant,
+                      onDeleted: () => context.read<SearchBloc>().add(
+                        RemoveFromHistoryEvent(id),
+                      ),
+                      deleteIconColor: Theme.of(
+                        context,
+                      ).colorScheme.onSurfaceVariant,
                     );
                   }).toList(),
                 ),
@@ -181,38 +180,46 @@ class _GenreCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(PrismRadius.md),
         child: Ink(
           decoration: BoxDecoration(
-            color: Color.alphaBlend(
-              hue.withValues(alpha: 0.14),
-              theme.colorScheme.surfaceContainer,
+            gradient: LinearGradient(
+              begin: Alignment.bottomLeft,
+              end: Alignment.topRight,
+              colors: [
+                theme.colorScheme.surfaceContainer,
+                Color.alphaBlend(
+                  hue.withValues(alpha: .29),
+                  theme.colorScheme.surfaceContainer,
+                ),
+              ],
             ),
             borderRadius: BorderRadius.circular(PrismRadius.md),
             border: Border.all(color: spec.hairline),
           ),
           padding: const EdgeInsets.all(PrismSpacing.md),
-          child: Align(
-            alignment: Alignment.bottomLeft,
-            child: Row(
-            mainAxisSize: MainAxisSize.min,
+          child: Row(
             children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: hue,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: PrismSpacing.sm),
-              Flexible(
+              Expanded(
                 child: Text(
                   title,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall,
                 ),
               ),
+              Icon(
+                switch (title) {
+                  'Telugu Hits' => Icons.music_note_rounded,
+                  'Bollywood' => Icons.movie_rounded,
+                  'Tamil Beats' => Icons.graphic_eq_rounded,
+                  'Global Pop' => Icons.public_rounded,
+                  'Lo-Fi & Chill' => Icons.nights_stay_rounded,
+                  'Hip-Hop' => Icons.headphones_rounded,
+                  'Rock & Metal' => Icons.bolt_rounded,
+                  _ => Icons.auto_awesome_rounded,
+                },
+                size: PrismIconSize.xl,
+                color: hue,
+              ),
             ],
-          ),
           ),
         ),
       ),

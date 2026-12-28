@@ -12,6 +12,7 @@ import '../theme/prism_theme.dart';
 import '../widgets/common/shell_insets.dart';
 import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_artwork.dart';
+import 'settings_page.dart';
 import '../widgets/prism/prism_section_header.dart';
 import '../widgets/prism/prism_skeleton.dart';
 import '../widgets/prism/prism_song_actions.dart';
@@ -46,8 +47,12 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
-    _focusNode.addListener(() => setState(() {}));
+    _focusNode.addListener(_onFocusChanged);
     _scrollController.addListener(_onScroll);
+  }
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onScroll() {
@@ -64,6 +69,7 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void dispose() {
     _searchController.dispose();
+    _focusNode.removeListener(_onFocusChanged);
     _focusNode.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -76,11 +82,8 @@ class _SearchPageState extends State<SearchPage> {
     if (trimmed.length >= 2) {
       final activeFilter = filter ?? context.read<SearchBloc>().state.filter;
       context.read<SearchBloc>().add(
-            SearchQueryEvent(
-              query: trimmed,
-              filter: activeFilter,
-            ),
-          );
+        SearchQueryEvent(query: trimmed, filter: activeFilter),
+      );
     }
   }
 
@@ -107,9 +110,9 @@ class _SearchPageState extends State<SearchPage> {
       context: context,
       onRecognized: (recognizedQuery) {
         _searchController.text = recognizedQuery;
-        context
-            .read<SearchBloc>()
-            .add(SearchRecognizedSongEvent(title: recognizedQuery));
+        context.read<SearchBloc>().add(
+          SearchRecognizedSongEvent(title: recognizedQuery),
+        );
         _onSearch(recognizedQuery);
         setState(() {});
       },
@@ -120,8 +123,8 @@ class _SearchPageState extends State<SearchPage> {
     if (top.song != null) {
       final song = top.song!;
       context.read<PlayerBloc>().add(
-            PlaySongEvent(song: song, queue: [song], queueIndex: 0),
-          );
+        PlaySongEvent(song: song, queue: [song], queueIndex: 0),
+      );
       if (!widget.embedded) Navigator.of(context).maybePop();
     } else if (top.artist != null) {
       final artist = top.artist!;
@@ -137,11 +140,9 @@ class _SearchPageState extends State<SearchPage> {
       );
     } else if (top.album != null) {
       final album = top.album!;
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => AlbumPage(album: album),
-        ),
-      );
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => AlbumPage(album: album)));
     }
   }
 
@@ -150,13 +151,16 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      bottomNavigationBar:
-          widget.embedded ? null : const PrismPersistentMiniPlayer(),
+      backgroundColor: widget.embedded ? Colors.transparent : null,
+      bottomNavigationBar: widget.embedded
+          ? null
+          : const PrismPersistentMiniPlayer(),
       body: SafeArea(
         bottom: !widget.embedded,
         child: BlocBuilder<SearchBloc, SearchState>(
           builder: (context, state) {
-            final hasQuery = state.query.isNotEmpty ||
+            final hasQuery =
+                state.query.isNotEmpty ||
                 _searchController.text.trim().isNotEmpty;
 
             return CustomScrollView(
@@ -164,11 +168,44 @@ class _SearchPageState extends State<SearchPage> {
               controller: _scrollController,
               physics: const BouncingScrollPhysics(),
               slivers: [
-                // Floating Frosted Search Header Bar
+                if (widget.embedded)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        PrismSpacing.gutter,
+                        PrismSpacing.xs,
+                        PrismSpacing.md,
+                        0,
+                      ),
+                      child: Row(
+                        children: [
+                          const PrismLogoMark(size: 24),
+                          const SizedBox(width: PrismSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              'Prism Music',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontFamily: 'serif'),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Settings',
+                            icon: const Icon(Icons.settings_rounded),
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const SettingsPage(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                // Search input
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
                     16,
-                    widget.embedded ? 14 : 8,
+                    widget.embedded ? 4 : 8,
                     16,
                     6,
                   ),
@@ -181,13 +218,13 @@ class _SearchPageState extends State<SearchPage> {
                         setState(() {});
                         final trimmed = value.trim();
                         if (trimmed.isEmpty) {
-                          context
-                              .read<SearchBloc>()
-                              .add(const ClearSearchEvent());
+                          context.read<SearchBloc>().add(
+                            const ClearSearchEvent(),
+                          );
                         } else if (trimmed.length >= 2) {
-                          context
-                              .read<SearchBloc>()
-                              .add(FetchSuggestionsEvent(trimmed));
+                          context.read<SearchBloc>().add(
+                            FetchSuggestionsEvent(trimmed),
+                          );
                           _onSearch(trimmed);
                         }
                       },
@@ -203,10 +240,28 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                 ),
 
+                if (!hasQuery)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        PrismSpacing.gutter,
+                        PrismSpacing.xs,
+                        PrismSpacing.gutter,
+                        0,
+                      ),
+                      child: Text(
+                        'Find a song',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                  ),
                 // Pinned Category Filter Bar
                 SliverPersistentHeader(
                   pinned: true,
                   delegate: PinnedCategoryBarDelegate(
+                    extent: MediaQuery.textScalerOf(context).scale(14) > 20
+                        ? 144
+                        : 84,
                     selected: state.filter,
                     onSelect: _onFilterChanged,
                   ),
@@ -215,9 +270,7 @@ class _SearchPageState extends State<SearchPage> {
                 // Body: Discovery Landing vs Results
                 if (!hasQuery)
                   SliverToBoxAdapter(
-                    child: SearchDiscoveryView(
-                      onApplyQuery: _applyQuickQuery,
-                    ),
+                    child: SearchDiscoveryView(onApplyQuery: _applyQuickQuery),
                   )
                 else
                   ..._resultsSlivers(state),
@@ -254,10 +307,7 @@ class _SearchPageState extends State<SearchPage> {
           child: PrismErrorState(
             message: state.errorMessage,
             onRetry: () {
-              _onSearch(
-                _searchController.text.trim(),
-                filter: state.filter,
-              );
+              _onSearch(_searchController.text.trim(), filter: state.filter);
             },
           ),
         ),
@@ -282,7 +332,12 @@ class _SearchPageState extends State<SearchPage> {
     final artists = state.results.artists;
     final albums = state.results.albums;
     final playlists = state.results.playlists;
-    final topResult = state.topResult;
+    final topResult =
+        state.topResult ??
+        (songs.isEmpty ? null : SearchTopResult.song(songs.first));
+    final remainingSongs = songs
+        .where((song) => song.id != topResult?.song?.id)
+        .toList();
 
     if (topResult == null &&
         songs.isEmpty &&
@@ -318,18 +373,18 @@ class _SearchPageState extends State<SearchPage> {
     }
 
     // Songs section
-    if (songs.isNotEmpty) {
+    if (remainingSongs.isNotEmpty) {
       slivers.add(
         SliverToBoxAdapter(
           child: PrismSectionHeader(
             title: 'Songs',
-            actionLabel: songs.length > 5 ? 'See all' : null,
+            actionLabel: remainingSongs.length > 3 ? 'See all' : null,
             onAction: () => _onFilterChanged(SearchFilter.songs),
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+            padding: const EdgeInsets.fromLTRB(20, 2, 20, 2),
           ),
         ),
       );
-      final topSongs = songs.take(5).toList();
+      final topSongs = remainingSongs.take(3).toList();
       slivers.add(
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -339,23 +394,64 @@ class _SearchPageState extends State<SearchPage> {
               final song = topSongs[index];
               return BlocBuilder<PlayerBloc, PlayerState>(
                 buildWhen: (prev, curr) =>
-                    (prev.currentSong?.id == song.id) != (curr.currentSong?.id == song.id) ||
-                    (prev.isPlaying != curr.isPlaying && curr.currentSong?.id == song.id),
+                    (prev.currentSong?.id == song.id) !=
+                        (curr.currentSong?.id == song.id) ||
+                    (prev.isPlaying != curr.isPlaying &&
+                        curr.currentSong?.id == song.id),
                 builder: (context, playerState) => PrismSongTile(
                   song: song,
+                  artSize: 40,
                   index: index,
                   isPlaying: playerState.currentSong?.id == song.id,
                   isPlayingPaused: !playerState.isPlaying,
                   onTap: () {
                     context.read<PlayerBloc>().add(
-                          PlaySongEvent(
-                            song: song,
-                            queue: [song],
-                            queueIndex: 0,
-                          ),
-                        );
+                      PlaySongEvent(song: song, queue: [song], queueIndex: 0),
+                    );
                     if (!widget.embedded) Navigator.of(context).maybePop();
                   },
+                ),
+              );
+            },
+          ),
+        ),
+      );
+    }
+
+    // Albums section
+    if (albums.isNotEmpty) {
+      slivers.add(
+        SliverToBoxAdapter(
+          child: PrismSectionHeader(
+            title: 'Albums',
+            actionLabel: albums.length > 3 ? 'See all' : null,
+            onAction: () => _onFilterChanged(SearchFilter.albums),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+          ),
+        ),
+      );
+      final topAlbums = albums.take(3).toList();
+      slivers.add(
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverGrid.builder(
+            itemCount: topAlbums.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              mainAxisExtent:
+                  (MediaQuery.sizeOf(context).width - 60) / 3 +
+                  MediaQuery.textScalerOf(context).scale(54),
+              crossAxisSpacing: 14,
+              mainAxisSpacing: 18,
+            ),
+            itemBuilder: (context, index) {
+              final album = topAlbums[index];
+              return _AlbumGridCard(
+                url: album.thumbnails.high ?? album.thumbnails.medium ?? '',
+                title: album.title,
+                subtitle: album.artist,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => AlbumPage(album: album)),
                 ),
               );
             },
@@ -412,48 +508,6 @@ class _SearchPageState extends State<SearchPage> {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 subtitle: const Text('Artist'),
-              );
-            },
-          ),
-        ),
-      );
-    }
-
-    // Albums section
-    if (albums.isNotEmpty) {
-      slivers.add(
-        SliverToBoxAdapter(
-          child: PrismSectionHeader(
-            title: 'Albums',
-            actionLabel: albums.length > 4 ? 'See all' : null,
-            onAction: () => _onFilterChanged(SearchFilter.albums),
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-          ),
-        ),
-      );
-      final topAlbums = albums.take(4).toList();
-      slivers.add(
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          sliver: SliverGrid.builder(
-            itemCount: topAlbums.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              childAspectRatio: 0.78,
-              crossAxisSpacing: 14,
-              mainAxisSpacing: 18,
-            ),
-            itemBuilder: (context, index) {
-              final album = topAlbums[index];
-              return _AlbumGridCard(
-                url: album.thumbnails.high ?? album.thumbnails.medium ?? '',
-                title: album.title,
-                subtitle: album.artist,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => AlbumPage(album: album),
-                  ),
-                ),
               );
             },
           ),
@@ -544,8 +598,10 @@ class _SearchPageState extends State<SearchPage> {
             final song = songs[index];
             return BlocBuilder<PlayerBloc, PlayerState>(
               buildWhen: (prev, curr) =>
-                  (prev.currentSong?.id == song.id) != (curr.currentSong?.id == song.id) ||
-                  (prev.isPlaying != curr.isPlaying && curr.currentSong?.id == song.id),
+                  (prev.currentSong?.id == song.id) !=
+                      (curr.currentSong?.id == song.id) ||
+                  (prev.isPlaying != curr.isPlaying &&
+                      curr.currentSong?.id == song.id),
               builder: (context, playerState) => PrismSongTile(
                 song: song,
                 index: index,
@@ -553,12 +609,8 @@ class _SearchPageState extends State<SearchPage> {
                 isPlayingPaused: !playerState.isPlaying,
                 onTap: () {
                   context.read<PlayerBloc>().add(
-                        PlaySongEvent(
-                          song: song,
-                          queue: [song],
-                          queueIndex: 0,
-                        ),
-                      );
+                    PlaySongEvent(song: song, queue: [song], queueIndex: 0),
+                  );
                   if (!widget.embedded) Navigator.of(context).maybePop();
                 },
               ),
@@ -684,9 +736,7 @@ class _SearchPageState extends State<SearchPage> {
               title: album.title,
               subtitle: album.artist,
               onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => AlbumPage(album: album),
-                ),
+                MaterialPageRoute(builder: (_) => AlbumPage(album: album)),
               ),
             );
           },
@@ -789,19 +839,17 @@ class _SearchPageState extends State<SearchPage> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(PrismRadius.lg),
                 side: BorderSide(
-                  color: theme.colorScheme.outlineVariant.withValues(alpha: 0.35),
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.35,
+                  ),
                   width: 1,
                 ),
               ),
               child: InkWell(
                 onTap: () {
                   context.read<PlayerBloc>().add(
-                        PlaySongEvent(
-                          song: video,
-                          queue: [video],
-                          queueIndex: 0,
-                        ),
-                      );
+                    PlaySongEvent(song: video, queue: [video], queueIndex: 0),
+                  );
                   if (!widget.embedded) Navigator.of(context).maybePop();
                 },
                 child: Column(
@@ -818,7 +866,9 @@ class _SearchPageState extends State<SearchPage> {
                           ),
                           Center(
                             child: Container(
-                              padding: const EdgeInsets.all(PrismSpacing.md - 2),
+                              padding: const EdgeInsets.all(
+                                PrismSpacing.md - 2,
+                              ),
                               decoration: const BoxDecoration(
                                 color: PrismColors.scrim,
                                 shape: BoxShape.circle,
@@ -840,8 +890,9 @@ class _SearchPageState extends State<SearchPage> {
                               ),
                               decoration: BoxDecoration(
                                 color: PrismColors.scrimHeavy,
-                                borderRadius:
-                                    BorderRadius.circular(PrismRadius.xs),
+                                borderRadius: BorderRadius.circular(
+                                  PrismRadius.xs,
+                                ),
                               ),
                               child: Text(
                                 video.durationFormatted,
@@ -882,9 +933,10 @@ class _SearchPageState extends State<SearchPage> {
                                         overflow: TextOverflow.ellipsis,
                                         style: theme.textTheme.bodySmall
                                             ?.copyWith(
-                                          color:
-                                              theme.colorScheme.onSurfaceVariant,
-                                        ),
+                                              color: theme
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
+                                            ),
                                       ),
                                     ),
                                     Container(
@@ -893,7 +945,9 @@ class _SearchPageState extends State<SearchPage> {
                                         vertical: 2,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: theme.colorScheme.primaryContainer
+                                        color: theme
+                                            .colorScheme
+                                            .primaryContainer
                                             .withValues(alpha: 0.6),
                                         borderRadius: BorderRadius.circular(
                                           PrismRadius.xs,
@@ -902,10 +956,10 @@ class _SearchPageState extends State<SearchPage> {
                                       child: Text(
                                         'YouTube · Video',
                                         style: PrismText.tabular(
-                                          theme.textTheme.labelSmall
-                                              ?.copyWith(
+                                          theme.textTheme.labelSmall?.copyWith(
                                             color: theme
-                                                .colorScheme.onPrimaryContainer,
+                                                .colorScheme
+                                                .onPrimaryContainer,
                                           ),
                                         ),
                                       ),
@@ -958,8 +1012,10 @@ class _SearchPageState extends State<SearchPage> {
             final song = songs[index];
             return BlocBuilder<PlayerBloc, PlayerState>(
               buildWhen: (prev, curr) =>
-                  (prev.currentSong?.id == song.id) != (curr.currentSong?.id == song.id) ||
-                  (prev.isPlaying != curr.isPlaying && curr.currentSong?.id == song.id),
+                  (prev.currentSong?.id == song.id) !=
+                      (curr.currentSong?.id == song.id) ||
+                  (prev.isPlaying != curr.isPlaying &&
+                      curr.currentSong?.id == song.id),
               builder: (context, playerState) => PrismSongTile(
                 song: song,
                 index: index,
@@ -968,12 +1024,8 @@ class _SearchPageState extends State<SearchPage> {
                 isPlayingPaused: !playerState.isPlaying,
                 onTap: () {
                   context.read<PlayerBloc>().add(
-                        PlaySongEvent(
-                          song: song,
-                          queue: [song],
-                          queueIndex: 0,
-                        ),
-                      );
+                    PlaySongEvent(song: song, queue: [song], queueIndex: 0),
+                  );
                   if (!widget.embedded) Navigator.of(context).maybePop();
                 },
               ),
@@ -1023,10 +1075,7 @@ class _AlbumGridCard extends StatelessWidget {
                   ),
                 ],
               ),
-              child: PrismArtwork(
-                url: url,
-                borderRadius: PrismRadius.lg,
-              ),
+              child: PrismArtwork(url: url, borderRadius: PrismRadius.lg),
             ),
           ),
           const SizedBox(height: 10),

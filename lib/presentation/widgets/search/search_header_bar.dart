@@ -41,10 +41,13 @@ class SearchHeaderBar extends StatelessWidget {
         ],
         Expanded(
           child: Container(
-            height: 46,
+            height: MediaQuery.textScalerOf(
+              context,
+            ).scale(52).clamp(52.0, 90.0),
             decoration: BoxDecoration(
               color: scheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(PrismRadius.pill),
+              borderRadius: BorderRadius.circular(PrismRadius.md),
+              border: Border.all(color: context.prismSpec.hairline),
             ),
             child: Row(
               children: [
@@ -79,13 +82,19 @@ class SearchHeaderBar extends StatelessWidget {
                 if (hasText)
                   IconButton(
                     onPressed: onClear,
-                    icon: const Icon(Icons.close_rounded, size: PrismIconSize.md),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: PrismIconSize.md,
+                    ),
                     tooltip: 'Clear',
                     visualDensity: VisualDensity.compact,
                   ),
                 IconButton(
                   onPressed: onRecognizeTap,
-                  icon: const Icon(Icons.graphic_eq_rounded, size: PrismIconSize.md),
+                  icon: const Icon(
+                    Icons.graphic_eq_rounded,
+                    size: PrismIconSize.md,
+                  ),
                   tooltip: 'Identify song',
                   visualDensity: VisualDensity.compact,
                   color: scheme.primary,

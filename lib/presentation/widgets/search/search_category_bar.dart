@@ -25,65 +25,47 @@ class SearchCategoryBar extends StatelessWidget {
   ];
 
   static String _labelFor(SearchFilter filter) => switch (filter) {
-        SearchFilter.all => 'All',
-        SearchFilter.songs => 'Songs',
-        SearchFilter.albums => 'Albums',
-        SearchFilter.artists => 'Artists',
-        SearchFilter.videos => 'Videos',
-        SearchFilter.playlists => 'Playlists',
-        SearchFilter.downloads => 'Downloaded',
-      };
+    SearchFilter.all => 'All',
+    SearchFilter.songs => 'Songs',
+    SearchFilter.albums => 'Albums',
+    SearchFilter.artists => 'Artists',
+    SearchFilter.videos => 'Videos',
+    SearchFilter.playlists => 'Playlists',
+    SearchFilter.downloads => 'Downloaded',
+  };
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final spec = context.prismSpec;
 
-    return SizedBox(
-      height: 44,
-      child: ShaderMask(
-        shaderCallback: (bounds) => const LinearGradient(
-          colors: [
-            Colors.transparent,
-            PrismColors.ink,
-            PrismColors.ink,
-            Colors.transparent,
-          ],
-          stops: [0.0, 0.03, 0.93, 1.0],
-        ).createShader(bounds),
-        blendMode: BlendMode.dstIn,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.lg),
-          itemCount: _filters.length,
-          separatorBuilder: (_, __) => const SizedBox(width: PrismSpacing.sm),
-          itemBuilder: (context, index) {
-            final filter = _filters[index];
-            final isSelected = filter == selected;
-
-            return Center(
-              child: ChoiceChip(
-                label: Text(_labelFor(filter)),
-                labelStyle: theme.textTheme.labelMedium?.copyWith(
-                  color: isSelected ? scheme.primary : scheme.onSurfaceVariant,
-                ),
-                selected: isSelected,
-                selectedColor: spec.accentSoft,
-                backgroundColor: scheme.surfaceContainerHigh,
-                showCheckmark: false,
-                side: BorderSide.none,
-                shape: const StadiumBorder(),
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) {
-                  PrismHaptics.selection();
-                  onSelect(filter);
-                },
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter),
+      child: Wrap(
+        spacing: PrismSpacing.xs,
+        runSpacing: PrismSpacing.xxs,
+        children: [
+          for (final filter in _filters)
+            ChoiceChip(
+              label: Text(_labelFor(filter)),
+              labelStyle: theme.textTheme.labelSmall?.copyWith(
+                color: filter == selected
+                    ? scheme.onPrimary
+                    : scheme.onSurfaceVariant,
               ),
-            );
-          },
-        ),
+              selected: filter == selected,
+              selectedColor: scheme.primary,
+              backgroundColor: scheme.surfaceContainerHigh,
+              showCheckmark: false,
+              side: BorderSide.none,
+              shape: const StadiumBorder(),
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) {
+                PrismHaptics.selection();
+                onSelect(filter);
+              },
+            ),
+        ],
       ),
     );
   }
@@ -94,32 +76,35 @@ class PinnedCategoryBarDelegate extends SliverPersistentHeaderDelegate {
   final SearchFilter selected;
   final ValueChanged<SearchFilter> onSelect;
 
+  final double extent;
   const PinnedCategoryBarDelegate({
+    this.extent = 84,
     required this.selected,
     required this.onSelect,
   });
 
   @override
-  double get minExtent => 44.0;
+  double get minExtent => extent;
 
   @override
-  double get maxExtent => 44.0;
+  double get maxExtent => extent;
 
   @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
     final theme = Theme.of(context);
     return Container(
-      color: theme.scaffoldBackgroundColor.withValues(alpha: 0.96),
+      color: overlapsContent ? theme.colorScheme.surface : Colors.transparent,
       alignment: Alignment.center,
-      child: SearchCategoryBar(
-        selected: selected,
-        onSelect: onSelect,
-      ),
+      child: SearchCategoryBar(selected: selected, onSelect: onSelect),
     );
   }
 
   @override
   bool shouldRebuild(covariant PinnedCategoryBarDelegate oldDelegate) {
-    return oldDelegate.selected != selected;
+    return oldDelegate.selected != selected || oldDelegate.extent != extent;
   }
 }

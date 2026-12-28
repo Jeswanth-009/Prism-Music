@@ -66,41 +66,68 @@ class SearchHeroCard extends StatelessWidget {
               onLongPress: song != null
                   ? () => showPrismSongActions(context, song)
                   : null,
-              borderRadius: BorderRadius.circular(PrismRadius.lg),
+              borderRadius: BorderRadius.circular(PrismRadius.md),
               child: Container(
-                padding: const EdgeInsets.all(PrismSpacing.md + 2),
+                padding: const EdgeInsets.all(PrismSpacing.sm),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(PrismRadius.lg),
+                  gradient: LinearGradient(
+                    colors: [
+                      theme.colorScheme.primaryContainer,
+                      theme.colorScheme.surfaceContainerHigh,
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(PrismRadius.md),
                 ),
                 child: Row(
                   children: [
                     SizedBox.square(
-                      dimension: 76,
+                      dimension: 52,
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(
-                          topResult.isArtist ? PrismRadius.pill : PrismRadius.md,
+                          topResult.isArtist
+                              ? PrismRadius.pill
+                              : PrismRadius.md,
                         ),
                         child: PrismArtwork(
                           url: topResult.thumbnailUrl,
-                          borderRadius:
-                              topResult.isArtist ? PrismRadius.pill : PrismRadius.md,
+                          borderRadius: topResult.isArtist
+                              ? PrismRadius.pill
+                              : PrismRadius.md,
                           type: topResult.isArtist
                               ? ArtworkType.artist
                               : ArtworkType.album,
                         ),
                       ),
                     ),
-                    const SizedBox(width: PrismSpacing.md + 2),
+                    const SizedBox(width: PrismSpacing.sm),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            'TOP MATCH',
-                            style: PrismText.overline(context)?.copyWith(
-                              color: theme.colorScheme.primary,
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'TOP MATCH',
+                                  style: PrismText.overline(
+                                    context,
+                                  )?.copyWith(color: theme.colorScheme.primary),
+                                ),
+                                if (badge != null) ...[
+                                  const SizedBox(width: PrismSpacing.sm),
+                                  Text(
+                                    badge,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
                           const SizedBox(height: PrismSpacing.xxs),
@@ -119,30 +146,6 @@ class SearchHeroCard extends StatelessWidget {
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
-                          if (badge != null) ...[
-                            const SizedBox(height: PrismSpacing.xs + 2),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: PrismSpacing.xs + 2,
-                                vertical: PrismSpacing.xxs,
-                              ),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.secondaryContainer
-                                    .withValues(alpha: 0.7),
-                                borderRadius:
-                                    BorderRadius.circular(PrismRadius.xs),
-                              ),
-                              child: Text(
-                                badge,
-                                style: PrismText.tabular(
-                                  theme.textTheme.labelSmall?.copyWith(
-                                    color:
-                                        theme.colorScheme.onSecondaryContainer,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                     ),
@@ -154,8 +157,8 @@ class SearchHeroCard extends StatelessWidget {
                         visualDensity: VisualDensity.compact,
                         onPressed: () {
                           context.read<PlayerBloc>().add(
-                                AddToQueueEvent(song: song, playNext: true),
-                              );
+                            AddToQueueEvent(song: song, playNext: true),
+                          );
                           showPrismToast(context, 'Playing next');
                         },
                       ),
@@ -166,12 +169,18 @@ class SearchHeroCard extends StatelessWidget {
                         foregroundColor: theme.colorScheme.onPrimary,
                       ),
                       icon: Icon(
-                        isPlayingCurrent
+                        song == null
+                            ? Icons.chevron_right_rounded
+                            : isPlayingCurrent
                             ? Icons.pause_rounded
                             : Icons.play_arrow_rounded,
                         size: 26,
                       ),
-                      tooltip: isPlayingCurrent ? 'Pause' : 'Play',
+                      tooltip: song == null
+                          ? 'Open ${topResult.kindLabel}'
+                          : isPlayingCurrent
+                          ? 'Pause'
+                          : 'Play',
                       onPressed: () {
                         if (isPlayingCurrent) {
                           context.read<PlayerBloc>().add(const PauseEvent());
