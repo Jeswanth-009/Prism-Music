@@ -61,7 +61,12 @@ void main() {
 
     expect(find.text('Heavy Rotation'), findsOneWidget);
     expect(find.text('Most played this month'), findsOneWidget);
-    expect(find.text('1'), findsOneWidget); // track count
+    expect(find.text('1 track'), findsOneWidget);
+    expect(find.byTooltip('Play Heavy Rotation'), findsOneWidget);
+    await tester.tap(find.text('Heavy Rotation'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Blinding Lights'), findsOneWidget);
   });
 
   testWidgets('SmartPlaylistPage renders track list and action buttons',
