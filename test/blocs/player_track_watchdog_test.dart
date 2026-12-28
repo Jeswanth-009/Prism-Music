@@ -14,13 +14,31 @@ class _QueueModePlayer extends FakeAudioPlayerService {
   final _indexCtrl = StreamController<int?>.broadcast();
 
   @override
-  Future<void> pause() async { isPlayingFlag = false; }
+  Future<void> pause() async {
+    isPlayingFlag = false;
+  }
 
   @override
   bool get isQueueMode => true;
 
   @override
   Stream<int?> get currentIndexStream => _indexCtrl.stream;
+
+  final bufferingEvents = StreamController<bool>.broadcast();
+  @override
+  Stream<bool> get bufferingStream => bufferingEvents.stream;
+  @override
+  Duration? get duration => const Duration(seconds: 197);
+  final seeks = <Duration>[];
+  @override
+  Future<void> seek(Duration position) async {
+    seeks.add(position);
+  }
+
+  Future<void> closeEvents() async {
+    await bufferingEvents.close();
+    await _indexCtrl.close();
+  }
 
   void emitIndex(int? index) => _indexCtrl.add(index);
 }
@@ -45,11 +63,7 @@ void main() {
   late _RecordingMediaResolver resolver;
   late PlayerBloc bloc;
 
-  final queue = [
-    song('a', 'Song A'),
-    song('b', 'Song B'),
-    song('c', 'Song C'),
-  ];
+  final queue = [song('a', 'Song A'), song('b', 'Song B'), song('c', 'Song C')];
 
   setUp(() {
     player = _QueueModePlayer()..isPlayingFlag = true;
@@ -82,6 +96,7 @@ void main() {
 
   tearDown(() async {
     await bloc.close();
+    await player.closeEvents();
   });
 
   // For the "nothing should happen" cases: comfortably longer than the 600ms
@@ -90,6 +105,69 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     await pumpEventQueue();
   }
+
+  test(
+    'mid-track stall re-resolves and seeks to the interrupted position',
+    () async {
+      player.bufferingEvents.add(true);
+      await pumpEventQueue();
+      expect(bloc.state.isBuffering, isTrue);
+      await waitFor(() => player.seeks.isNotEmpty);
+      expect(player.seeks.last, const Duration(seconds: 42));
+      expect(resolver.invalidated, contains('a'));
+      expect(bloc.state.queueIndex, 0);
+    },
+  );
+
+  test('transient rebuffer clears without replacing the stream', () async {
+    player.bufferingEvents.add(true);
+    await pumpEventQueue();
+    player.bufferingEvents.add(false);
+    await waitPastWatchdog();
+    expect(bloc.state.isPlaying, isTrue);
+    expect(bloc.state.loadingStage, PlayerLoadingStage.none);
+    expect(resolver.invalidated, isEmpty);
+  });
+
+  test('pause during buffering prevents a later restart', () async {
+    player.bufferingEvents.add(true);
+    await pumpEventQueue();
+    bloc.add(const TogglePlayPauseEvent());
+    await waitPastWatchdog();
+    expect(bloc.state.status, PlayerStatus.paused);
+    expect(resolver.invalidated, isEmpty);
+  });
+
+  test('advancing during a stall retires the old recovery', () async {
+    player.bufferingEvents.add(true);
+    await pumpEventQueue();
+    player.emitIndex(1);
+    await pumpEventQueue();
+    bloc.add(const PositionUpdateEvent(Duration(seconds: 5)));
+    await waitPastWatchdog();
+    expect(bloc.state.currentSong?.id, 'b');
+    expect(resolver.invalidated, isEmpty);
+  });
+
+  test(
+    'native duration survives an index event with unknown chart runtime',
+    () async {
+      bloc.emit(
+        bloc.state.copyWith(
+          queue: [
+            queue.first,
+            queue[1].copyWith(duration: Duration.zero),
+          ],
+        ),
+      );
+      bloc.add(const DurationUpdateEvent(Duration(seconds: 197)));
+      await pumpEventQueue();
+      player.emitIndex(1);
+      await pumpEventQueue();
+      expect(bloc.state.currentSong?.id, 'b');
+      expect(bloc.state.duration, const Duration(seconds: 197));
+    },
+  );
 
   group('PlayerBloc track-start watchdog', () {
     test('recovers a native auto-advance that never starts playing', () async {

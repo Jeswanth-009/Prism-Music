@@ -752,7 +752,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
         status: PlayerStatus.loading,
         loadingStage: PlayerLoadingStage.resolving,
         currentSong: songToPlay,
-        position: Duration.zero,
+        position: event.initialPosition ?? Duration.zero,
         duration: Duration.zero,
         queue: initialQueue,
         originalQueue: unshuffledQueue,
@@ -938,6 +938,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
             status: PlayerStatus.playing,
             loadingStage: PlayerLoadingStage.none,
             currentSong: songToPlay,
+            duration: duration,
             currentStreamInfo: resolvedSource.streamInfo,
             originalQueue: state.originalQueue.isNotEmpty
                 ? state.originalQueue
@@ -1187,7 +1188,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     _audioFocus.notifyUserPaused(true);
     await _audioPlayer.pause();
     await _audioFocus.deactivate();
-    emit(state.copyWith(status: PlayerStatus.paused));
+    emit(state.copyWith(status: PlayerStatus.paused, loadingStage: PlayerLoadingStage.none));
     _persistCurrentSession();
     _maybeSavePodcastProgress(state.currentSong, state.position, force: true);
   }
@@ -1208,7 +1209,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       return;
     }
 
-    if (state.isPlaying) {
+    if (state.isPlaying || state.isBuffering) {
       add(const PauseEvent());
     } else {
       add(const ResumeEvent());
@@ -1332,6 +1333,10 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   Future<void> _onSeek(SeekEvent event, Emitter<PlayerState> emit) async {
     await _audioPlayer.seek(event.position);
     _trackStartPosition = event.position;
+    final current = state.currentSong;
+    if (state.isBuffering && current != null) {
+      _armTrackStartWatchdog(current, state.queueIndex, rebuffer: true);
+    }
     _progressController.updatePosition(event.position);
     emit(state.copyWith(position: event.position));
     _persistCurrentSession(customPosition: event.position);
@@ -1696,6 +1701,11 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       }
     }
     if (_isSettingAudioSource) return;
+    if (state.isBuffering && _audioPlayer.playing &&
+        event.position >= _trackStartPosition + _trackStartMinProgress) {
+      _cancelTrackStartWatchdog();
+      emit(state.copyWith(status: PlayerStatus.playing, loadingStage: PlayerLoadingStage.none));
+    }
     _progressController.updatePosition(event.position);
     if (event.position != state.position) {
       emit(state.copyWith(position: event.position));
@@ -1774,6 +1784,12 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     // While video mode is active the video surface is the playback source; the
     // paused audio engine must not overwrite the shown play/pause state.
     if (state.isVideoMode) return;
+    if (state.isBuffering) {
+      if (event.isPlaying) return;
+      _cancelTrackStartWatchdog();
+      emit(state.copyWith(status: PlayerStatus.paused, loadingStage: PlayerLoadingStage.none));
+      return;
+    }
     if (!event.isPlaying && (_isSettingAudioSource || _isNativeQueueTransitionLoading)) return;
     emit(
       state.copyWith(
@@ -1788,18 +1804,29 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   ) {
     if (state.status == PlayerStatus.error) return;
 
-    // Only update status if there's actually a change to avoid UI flicker
-    if (event.isBuffering && state.status != PlayerStatus.loading) {
-      emit(state.copyWith(status: PlayerStatus.loading));
-    } else if (!event.isBuffering) {
-      if (_audioPlayer.playing && state.status != PlayerStatus.playing) {
-        emit(state.copyWith(status: PlayerStatus.playing));
-      } else if (!_audioPlayer.playing &&
-          !_isNativeQueueTransitionLoading && !_isSettingAudioSource &&
-          state.currentSong != null &&
-          state.status != PlayerStatus.paused) {
-        emit(state.copyWith(status: PlayerStatus.paused));
+    final current = state.currentSong;
+    if (state.isVideoMode || current == null || _isSettingAudioSource ||
+        state.status == PlayerStatus.completed) {
+      return;
+    }
+    if (event.isBuffering) {
+      if (_isNativeQueueTransitionLoading) {
+        emit(state.copyWith(status: PlayerStatus.loading, loadingStage: PlayerLoadingStage.buffering));
+        return;
       }
+      // Network rebuffering after the initial watchdog was retired. Do not
+      // restart the timer on repeated loading events or on a paused seek.
+      if (!state.isPlaying || !_audioPlayer.playing) return;
+      _trackStartPosition = state.position;
+      _armTrackStartWatchdog(current, state.queueIndex, rebuffer: true);
+      emit(state.copyWith(status: PlayerStatus.buffering, loadingStage: PlayerLoadingStage.buffering));
+    } else if (state.isBuffering || state.isBufferingAudio) {
+      if (state.isBuffering) _cancelTrackStartWatchdog();
+      if (!_audioPlayer.playing && _isNativeQueueTransitionLoading) return;
+      emit(state.copyWith(
+        status: _audioPlayer.playing ? PlayerStatus.playing : PlayerStatus.paused,
+        loadingStage: PlayerLoadingStage.none,
+      ));
     }
   }
 
@@ -1966,7 +1993,12 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     StackTrace? stackTrace,
     int? generation,
   }) {
-    bool isStale() => generation != null && generation != _playbackGeneration;
+    final attempt = generation ?? _playbackGeneration;
+    bool isStale() => attempt != _playbackGeneration;
+    if (isStale()) return;
+    _cancelTrackStartWatchdog();
+    final resume = failedSong.playableId == state.currentSong?.playableId
+        ? state.position : Duration.zero;
 
     final action = _recoveryController.evaluateFailure(
       failedSong: failedSong,
@@ -1995,10 +2027,11 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
           ),
         );
         _recoveryController.scheduleAction(action.delay, () {
-          if (isClosed || isStale()) return;
+          if (isClosed || isStale() || state.currentSong?.playableId != failedSong.playableId) return;
           add(
             PlaySongEvent(
               song: action.failedSong,
+              initialPosition: resume,
               queue: action.queue,
               queueIndex: action.queueIndex,
               userInitiated: false,
@@ -2018,10 +2051,11 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
           ),
         );
         _recoveryController.scheduleAction(action.delay, () {
-          if (isClosed || isStale()) return;
+          if (isClosed || isStale() || state.currentSong?.playableId != failedSong.playableId) return;
           add(
             PlaySongEvent(
               song: action.failedSong,
+              initialPosition: resume,
               queue: action.queue,
               queueIndex: action.queueIndex,
               userInitiated: false,
@@ -2214,6 +2248,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       return;
     }
 
+    _cancelTrackStartWatchdog();
     final shouldContinue = state.status != PlayerStatus.paused || _isNativeQueueTransitionLoading;
     if (indexChanged && state.sleepTimerEndOfTrack) {
       _log(
@@ -2239,14 +2274,20 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
     resetScrobbleState();
     _lastNearEndPrefetchIndex = -1;
 
+    // The native duration event can precede the index event. Do not erase
+    // that measurement with missing RSS metadata when advancing the queue.
+    final measured = newSong.duration == Duration.zero ? _audioPlayer.duration : null;
+    final trackDuration = measured ?? newSong.duration;
+    _progressController.updateDuration(trackDuration);
     // Update state to reflect new song/index.
     _isNativeQueueTransitionLoading = true;
     emit(
       state.copyWith(
         currentSong: newSong,
+        loadingStage: PlayerLoadingStage.none,
         queueIndex: blocIndex,
         position: indexChanged ? Duration.zero : state.position,
-        duration: newSong.duration,
+        duration: trackDuration,
         clearCurrentStreamInfo: true,
         status: !shouldContinue ? PlayerStatus.paused :
             (_audioPlayer.playing ? PlayerStatus.playing : PlayerStatus.loading),
@@ -2304,11 +2345,11 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
   /// Without this such a track just sits in `loading`: [_onPlayerError]
   /// deliberately ignores errors while loading (it assumes [_onPlaySong] is
   /// handling them), but nothing is handling a native auto-advance.
-  void _armTrackStartWatchdog(Song song, int index) {
+  void _armTrackStartWatchdog(Song song, int index, {bool rebuffer = false}) {
     final generation = _playbackGeneration;
     _recoveryController.armWatchdog(() {
       if (isClosed) return;
-      add(_TrackStalledEvent(song: song, index: index, generation: generation));
+      add(_TrackStalledEvent(song: song, index: index, generation: generation, rebuffer: rebuffer));
     });
   }
 
@@ -2339,6 +2380,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
         return;
       }
 
+      if (event.rebuffer && (!state.isBuffering || !_audioPlayer.playing)) return;
       // Audio is flowing: the track started fine.
       if (state.position >= _trackStartPosition + _trackStartMinProgress) return;
 
@@ -2350,7 +2392,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
       _handlePlaybackError(
         emit,
         failedSong: current,
-        error: 'Track failed to start (stalled while loading)',
+        error: event.rebuffer ? 'Stream stalled during playback' : 'Track failed to start (stalled while loading)',
         queue: state.queue,
         queueIndex: state.queueIndex,
         // A timing heuristic must never delete a user's local download.
@@ -2784,14 +2826,17 @@ class _TrackStalledEvent extends PlayerEvent {
   /// Value of the bloc's playback generation when the watchdog was armed.
   final int generation;
 
+  final bool rebuffer;
+
   const _TrackStalledEvent({
+    required this.rebuffer,
     required this.song,
     required this.index,
     required this.generation,
   });
 
   @override
-  List<Object?> get props => [song, index, generation];
+  List<Object?> get props => [song, index, generation, rebuffer];
 }
 
 /// Internal event fired when async `_audioPlayer.play()` rejects after `_onPlaySong` returned.
