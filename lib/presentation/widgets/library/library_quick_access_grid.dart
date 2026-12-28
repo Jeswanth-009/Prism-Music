@@ -7,6 +7,7 @@ import '../../pages/recently_played_page.dart';
 import '../../pages/stats_page.dart';
 import '../../theme/prism_theme.dart';
 import '../common/bouncing_tap_widget.dart';
+import '../prism/prism_artwork.dart';
 
 /// Compact tonal 2×2 quick-access grid with semantic counts so user playlists
 /// remain immediately visible above the fold on the Library tab.
@@ -29,11 +30,11 @@ class LibraryQuickAccessGrid extends StatelessWidget {
     return SliverPadding(
       padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter),
       sliver: SliverGrid(
-        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 220,
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: MediaQuery.sizeOf(context).width >= 680 ? 4 : 2,
           mainAxisExtent: MediaQuery.textScalerOf(
             context,
-          ).scale(56).clamp(56.0, 124.0),
+          ).scale(64).clamp(66.0, 146.0),
           crossAxisSpacing: PrismSpacing.sm + 2,
           mainAxisSpacing: PrismSpacing.sm + 2,
         ),
@@ -41,6 +42,7 @@ class LibraryQuickAccessGrid extends StatelessWidget {
           _CompactLibraryShortcut(
             icon: Icons.favorite_rounded,
             label: 'Liked songs',
+            artwork: state.likedSongs.firstOrNull?.thumbnailUrl,
             meta:
                 '${state.likedSongs.length} ${state.likedSongs.length == 1 ? 'song' : 'songs'}',
             onTap: () => Navigator.of(
@@ -58,6 +60,7 @@ class LibraryQuickAccessGrid extends StatelessWidget {
           _CompactLibraryShortcut(
             icon: Icons.history_rounded,
             label: 'History',
+            artwork: state.recentlyPlayed.firstOrNull?.thumbnailUrl,
             meta: '$playCount ${playCount == 1 ? 'play' : 'plays'}',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const RecentlyPlayedPage()),
@@ -79,12 +82,14 @@ class LibraryQuickAccessGrid extends StatelessWidget {
 
 class _CompactLibraryShortcut extends StatelessWidget {
   const _CompactLibraryShortcut({
+    this.artwork,
     required this.icon,
     required this.label,
     required this.meta,
     required this.onTap,
   });
 
+  final String? artwork;
   final IconData icon;
   final String label;
   final String meta;
@@ -102,9 +107,17 @@ class _CompactLibraryShortcut extends StatelessWidget {
         onTap();
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.md),
+        padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.sm),
         decoration: BoxDecoration(
-          color: scheme.surfaceContainerHigh,
+          gradient: LinearGradient(
+            colors: [
+              Color.alphaBlend(
+                scheme.primary.withValues(alpha: .12),
+                scheme.surfaceContainer,
+              ),
+              scheme.surfaceContainerHigh,
+            ],
+          ),
           borderRadius: BorderRadius.circular(PrismRadius.md - 2),
         ),
         child: Row(
@@ -116,7 +129,27 @@ class _CompactLibraryShortcut extends StatelessWidget {
                 color: spec.accentSoft,
                 borderRadius: BorderRadius.circular(PrismRadius.sm),
               ),
-              child: Icon(icon, size: PrismIconSize.md, color: scheme.primary),
+              child: artwork?.isNotEmpty == true
+                  ? Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        PrismArtwork(url: artwork!, width: 36, height: 36),
+                        Positioned(
+                          right: -4,
+                          bottom: -4,
+                          child: CircleAvatar(
+                            radius: 10,
+                            backgroundColor: scheme.primary,
+                            child: Icon(
+                              icon,
+                              size: 13,
+                              color: scheme.onPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Icon(icon, size: PrismIconSize.md, color: scheme.primary),
             ),
             const SizedBox(width: PrismSpacing.sm + 2),
             Expanded(
@@ -128,7 +161,7 @@ class _CompactLibraryShortcut extends StatelessWidget {
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
+                    style: theme.textTheme.labelLarge,
                   ),
                   const SizedBox(height: PrismSpacing.xxs),
                   Text(

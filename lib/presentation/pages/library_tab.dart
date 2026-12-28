@@ -24,7 +24,7 @@ import '../widgets/library/library_stats_card.dart';
 import '../widgets/library/smart_playlist_card.dart';
 import '../widgets/playlist/playlist_export_sheet.dart';
 import '../widgets/prism/prism_dialog.dart';
-import '../widgets/prism/prism_artwork.dart';
+import '../widgets/library/library_spotlight.dart';
 import '../widgets/prism/prism_section_header.dart';
 import '../widgets/prism/prism_sheet.dart';
 import '../widgets/prism/prism_states.dart';
@@ -117,110 +117,46 @@ class _LibraryTabState extends State<LibraryTab>
                 ),
               );
             }
+            final playlists = LibraryPlaylistsSection(
+              playlists: state.playlists,
+              showSearch: _showPlaylistSearch,
+              searchController: _playlistSearchCtrl,
+              onToggleSearch: () {
+                setState(() {
+                  _showPlaylistSearch = !_showPlaylistSearch;
+                  if (!_showPlaylistSearch) {
+                    _playlistSearchCtrl.clear();
+                  }
+                });
+              },
+              onSearchChanged: (_) => setState(() {}),
+              onCreatePlaylist: _createPlaylist,
+              onPlayPlaylist: _playPlaylist,
+              onRenamePlaylist: _renamePlaylist,
+              onExportPlaylist: _exportPlaylist,
+              onDeletePlaylist: _deletePlaylist,
+            );
             return CustomScrollView(
               key: const PageStorageKey('prism_library'),
               physics: const BouncingScrollPhysics(),
               slivers: [
                 SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      PrismSpacing.gutter,
-                      PrismSpacing.xs,
-                      PrismSpacing.md,
-                      PrismSpacing.xs,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const PrismLogoMark(size: 24),
-                            const SizedBox(width: PrismSpacing.sm),
-                            Expanded(
-                              child: Text(
-                                'Prism Music',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontFamily: 'serif',
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const SettingsPage(),
-                                ),
-                              ),
-                              icon: const Icon(Icons.settings_rounded),
-                              tooltip: 'Settings',
-                            ),
-                          ],
-                        ),
-                        Text('Your Library', style: theme.textTheme.titleLarge),
-                        const SizedBox(height: PrismSpacing.xs),
-                      ],
+                  child: LibrarySpotlight(
+                    recent: state.recentlyPlayed,
+                    liked: state.likedSongs,
+                    create: _createPlaylist,
+                    action: IconButton(
+                      tooltip: 'Settings',
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const SettingsPage()),
+                      ),
+                      icon: const Icon(Icons.settings_rounded),
                     ),
                   ),
                 ),
                 LibraryQuickAccessGrid(
                   state: state,
                   onCreatePlaylist: _createPlaylist,
-                ),
-                LibraryPlaylistsSection(
-                  playlists: state.playlists,
-                  showSearch: _showPlaylistSearch,
-                  searchController: _playlistSearchCtrl,
-                  onToggleSearch: () {
-                    setState(() {
-                      _showPlaylistSearch = !_showPlaylistSearch;
-                      if (!_showPlaylistSearch) {
-                        _playlistSearchCtrl.clear();
-                      }
-                    });
-                  },
-                  onSearchChanged: (_) => setState(() {}),
-                  onCreatePlaylist: _createPlaylist,
-                  onPlayPlaylist: _playPlaylist,
-                  onRenamePlaylist: _renamePlaylist,
-                  onExportPlaylist: _exportPlaylist,
-                  onDeletePlaylist: _deletePlaylist,
-                ),
-                SliverToBoxAdapter(
-                  child: FutureBuilder<List<SmartPlaylist>>(
-                    future: _smartPlaylistsFuture,
-                    builder: (context, snapshot) {
-                      final smartLists = snapshot.data ?? const [];
-                      if (smartLists.isEmpty) {
-                        return const SizedBox.shrink();
-                      }
-                      return Column(
-                        children: [
-                          PrismSectionHeader(
-                            title: 'Smart Playlists',
-                            actionLabel: smartLists.length > 2
-                                ? (_showAllSmart ? 'Show less' : 'See all')
-                                : null,
-                            onAction: () =>
-                                setState(() => _showAllSmart = !_showAllSmart),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: PrismSpacing.gutter,
-                            ),
-                            child: Column(
-                              children: [
-                                for (final smartPlaylist in smartLists.take(
-                                  _showAllSmart ? smartLists.length : 2,
-                                ))
-                                  SmartPlaylistCard(
-                                    smartPlaylist: smartPlaylist,
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
                 ),
                 SliverToBoxAdapter(
                   child: Padding(
@@ -274,6 +210,46 @@ class _LibraryTabState extends State<LibraryTab>
                     ),
                   ),
                 ),
+                if (state.playlists.isNotEmpty) playlists,
+                SliverToBoxAdapter(
+                  child: FutureBuilder<List<SmartPlaylist>>(
+                    future: _smartPlaylistsFuture,
+                    builder: (context, snapshot) {
+                      final smartLists = snapshot.data ?? const [];
+                      if (smartLists.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Column(
+                        children: [
+                          PrismSectionHeader(
+                            title: 'Smart Playlists',
+                            actionLabel: smartLists.length > 2
+                                ? (_showAllSmart ? 'Show less' : 'See all')
+                                : null,
+                            onAction: () =>
+                                setState(() => _showAllSmart = !_showAllSmart),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: PrismSpacing.gutter,
+                            ),
+                            child: Column(
+                              children: [
+                                for (final smartPlaylist in smartLists.take(
+                                  _showAllSmart ? smartLists.length : 2,
+                                ))
+                                  SmartPlaylistCard(
+                                    smartPlaylist: smartPlaylist,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+                if (state.playlists.isEmpty) playlists,
                 SliverToBoxAdapter(
                   child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(

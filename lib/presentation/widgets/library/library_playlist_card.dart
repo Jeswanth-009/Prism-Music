@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../domain/entities/playlist.dart';
 import '../../theme/prism_theme.dart';
 import '../prism/prism_artwork.dart';
+import '../prism/record_landscape.dart';
 
 /// Cover-art grid card for a library playlist.
 class LibraryPlaylistCard extends StatelessWidget {
@@ -41,15 +42,11 @@ class LibraryPlaylistCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  PrismArtwork(
-                    url: playlist.thumbnailUrl ?? '',
-                    fit: BoxFit.cover,
-                    borderRadius: PrismRadius.md,
-                  ),
+                  LibraryPlaylistArtwork(playlist: playlist),
                   if (_sourceLabel != null)
                     Positioned(
                       left: 8,
-                      bottom: 8,
+                      top: 8,
                       child: _badge(
                         context,
                         icon: _sourceLabel!.$2,
@@ -252,6 +249,49 @@ class LibraryCardMenuButton extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Identical cover selection in the grid and compact list.
+class LibraryPlaylistArtwork extends StatelessWidget {
+  const LibraryPlaylistArtwork({super.key, required this.playlist});
+  final Playlist playlist;
+  @override
+  Widget build(BuildContext context) {
+    final covers = playlist.collageThumbnails;
+    final hue = PrismColors
+        .dataHues[playlist.name.hashCode.abs() % PrismColors.dataHues.length];
+    if (playlist.thumbnailUrl?.isNotEmpty != true) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(PrismRadius.md),
+        child: RecordLandscape(seed: playlist.name.hashCode, hue: hue),
+      );
+    }
+    if (covers.length >= 4 && playlist.thumbnailUrl == covers.first) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(PrismRadius.md),
+        child: Column(
+          children: [
+            for (int i = 0; i < 4; i += 2)
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (int j = i; j < i + 2; j++)
+                      Expanded(
+                        child: PrismArtwork(url: covers[j], borderRadius: 0),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+    return PrismArtwork(
+      url: playlist.thumbnailUrl!,
+      borderRadius: PrismRadius.md,
     );
   }
 }

@@ -6,7 +6,6 @@ import '../../pages/playlist_detail_page.dart';
 import '../../theme/prism_theme.dart';
 import '../prism/prism_states.dart';
 import 'library_playlist_card.dart';
-import '../prism/prism_artwork.dart';
 
 /// Playlists section in the library, including search filter and grid display.
 class LibraryPlaylistsSection extends StatefulWidget {
@@ -64,24 +63,26 @@ class _LibraryPlaylistsSectionState extends State<LibraryPlaylistsSection> {
                 Expanded(
                   child: Text('Playlists', style: theme.textTheme.titleMedium),
                 ),
-                IconButton(
-                  tooltip: widget.showSearch
-                      ? 'Close search'
-                      : 'Search playlists',
-                  onPressed: widget.onToggleSearch,
-                  icon: Icon(
-                    widget.showSearch
-                        ? Icons.close_rounded
-                        : Icons.search_rounded,
+                if (widget.playlists.isNotEmpty)
+                  IconButton(
+                    tooltip: widget.showSearch
+                        ? 'Close search'
+                        : 'Search playlists',
+                    onPressed: widget.onToggleSearch,
+                    icon: Icon(
+                      widget.showSearch
+                          ? Icons.close_rounded
+                          : Icons.search_rounded,
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: grid ? 'List view' : 'Grid view',
-                  onPressed: () => setState(() => _grid = !grid),
-                  icon: Icon(
-                    grid ? Icons.view_list_rounded : Icons.grid_view_rounded,
+                if (widget.playlists.isNotEmpty)
+                  IconButton(
+                    tooltip: grid ? 'List view' : 'Grid view',
+                    onPressed: () => setState(() => _grid = !grid),
+                    icon: Icon(
+                      grid ? Icons.view_list_rounded : Icons.grid_view_rounded,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -122,24 +123,17 @@ class _LibraryPlaylistsSectionState extends State<LibraryPlaylistsSection> {
           ),
         if (widget.playlists.isEmpty)
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(
                 horizontal: PrismSpacing.gutter,
               ),
-              child: ListTile(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(PrismRadius.md),
-                ),
-                tileColor: theme.colorScheme.surfaceContainer,
-                leading: Icon(
-                  Icons.playlist_add_rounded,
-                  color: theme.colorScheme.primary,
-                ),
-                title: const Text('No playlists yet'),
-                subtitle: const Text('Create your first playlist'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: widget.onCreatePlaylist,
+              leading: Icon(
+                Icons.playlist_add_rounded,
+                color: theme.colorScheme.primary,
               ),
+              title: const Text('No playlists yet'),
+              subtitle: const Text('Create your first playlist'),
+              onTap: widget.onCreatePlaylist,
             ),
           )
         else if (filtered.isEmpty)
@@ -173,11 +167,9 @@ class _LibraryPlaylistsSectionState extends State<LibraryPlaylistsSection> {
                     horizontal: PrismSpacing.sm,
                     vertical: PrismSpacing.xxs,
                   ),
-                  leading: PrismArtwork(
-                    url: playlist.thumbnailUrl ?? '',
-                    width: 48,
-                    height: 48,
-                    borderRadius: PrismRadius.sm,
+                  leading: SizedBox.square(
+                    dimension: 48,
+                    child: LibraryPlaylistArtwork(playlist: playlist),
                   ),
                   title: Text(
                     playlist.name,
@@ -212,11 +204,12 @@ class _LibraryPlaylistsSectionState extends State<LibraryPlaylistsSection> {
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
             sliver: SliverGrid.builder(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 138,
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 198,
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 12,
-                childAspectRatio: 0.86,
+                mainAxisExtent:
+                    136 + MediaQuery.textScalerOf(context).scale(52),
               ),
               itemCount: filtered.length,
               itemBuilder: (context, index) {
