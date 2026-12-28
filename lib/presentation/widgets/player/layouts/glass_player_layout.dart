@@ -1,5 +1,5 @@
 import 'dart:ui';
-import 'package:cached_network_image/cached_network_image.dart';
+import '../../prism/prism_artwork.dart';
 import 'package:flutter/material.dart';
 import '../../../../domain/entities/song.dart';
 import '../../../blocs/player/player_state.dart';
@@ -81,77 +81,42 @@ class GlassPlayerLayout extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 12.0),
         child: Column(
           children: [
-            // Single GPU BackdropFilter layer on the glass artwork frame
             ClipRRect(
-              borderRadius: BorderRadius.circular(28),
+              borderRadius: BorderRadius.circular(PrismRadius.lg),
               child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
                 child: Container(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(PrismSpacing.md),
                   decoration: BoxDecoration(
                     color: cardFill,
-                    borderRadius: BorderRadius.circular(28),
-                    border: Border.all(color: cardBorder, width: 1.2),
+                    borderRadius: BorderRadius.circular(PrismRadius.lg),
+                    border: Border.all(color: cardBorder),
                   ),
-                  child: AspectRatio(
-                    aspectRatio: 1.0,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (song.thumbnails.best != null)
-                            CachedNetworkImage(
-                              imageUrl: song.thumbnails.best!,
-                              fit: BoxFit.cover,
-                            )
-                          else
-                            Container(
-                              color: theme.colorScheme.surfaceContainerHighest,
-                              child: const Icon(Icons.music_note_rounded, size: 80),
-                            ),
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.transparent,
-                                  PrismColors.scrim.withValues(alpha: 0.35),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
+                  child: Column(
+                    children: [
+                      AspectRatio(
+                        aspectRatio: 1.26,
+                        child: PrismArtwork(
+                          url: song.thumbnailUrl,
+                          borderRadius: PrismRadius.md,
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: PrismSpacing.lg),
+                      PlayerMetadataRow(
+                        editorial: true,
+                        song: song,
+                        streamInfo: state.currentStreamInfo,
+                        onArtistTap: onArtistTap,
+                        onProvenanceTap: onProvenanceTap,
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 20),
-
-            // Metadata Card (uses translucent fill without redundant GPU blur)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: cardFill,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: cardBorder, width: 1.0),
-              ),
-              child: PlayerMetadataRow(
-                song: song,
-                streamInfo: state.currentStreamInfo,
-                onArtistTap: onArtistTap,
-                onProvenanceTap: onProvenanceTap,
-              ),
-            ),
-            const SizedBox(height: 16),
-
+            const SizedBox(height: PrismSpacing.lg),
             // 48-Bar Waveform Scrubber
-            WaveformScrubber(
-              dominantColor: accent,
-            ),
+            WaveformScrubber(dominantColor: accent),
             const SizedBox(height: 16),
 
             // Translucent Control Deck (uses translucent fill without redundant GPU blur)

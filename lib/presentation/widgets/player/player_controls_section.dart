@@ -117,11 +117,13 @@ class PlayerPlayPauseButton extends StatelessWidget {
           width: 64,
           height: 64,
           decoration: BoxDecoration(
-            shape: BoxShape.circle,
+            borderRadius: BorderRadius.circular(
+              isPlaying ? PrismRadius.lg : PrismRadius.pill,
+            ),
             color: scheme.primary,
             boxShadow: [
               BoxShadow(
-                color: scheme.primary.withValues(alpha: .16),
+                color: scheme.primary.withValues(alpha: .28),
                 blurRadius: 14,
                 offset: const Offset(0, 8),
               ),

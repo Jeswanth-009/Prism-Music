@@ -57,7 +57,7 @@ class _InternalSliderState extends State<_InternalSlider> {
         : widget.state.position;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(
         children: [
           Semantics(
@@ -66,12 +66,12 @@ class _InternalSliderState extends State<_InternalSlider> {
             value: '${_format(displayPosition)} of ${_format(duration)}',
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
+                trackHeight: 5,
                 thumbColor: theme.colorScheme.primary,
                 inactiveTrackColor: theme.colorScheme.onSurface.withValues(
                   alpha: .16,
                 ),
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
                 overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
               ),
               child: Slider(

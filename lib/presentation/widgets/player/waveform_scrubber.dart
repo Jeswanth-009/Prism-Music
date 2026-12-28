@@ -80,7 +80,15 @@ class _WaveformScrubberState extends State<WaveformScrubber> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final accent = widget.dominantColor ?? theme.colorScheme.primary;
+    final raw = widget.dominantColor;
+    final accent =
+        raw == null ||
+            (raw.computeLuminance() -
+                        theme.scaffoldBackgroundColor.computeLuminance())
+                    .abs() <
+                .24
+        ? theme.colorScheme.primary
+        : raw;
 
     return BlocBuilder<PlayerBloc, PlayerState>(
       buildWhen: (prev, curr) =>
@@ -94,12 +102,13 @@ class _WaveformScrubberState extends State<WaveformScrubber> {
             ? totalDuration.inMilliseconds
             : 1;
 
-        final currentProgress = (currentPosition.inMilliseconds / totalMs).clamp(0.0, 1.0);
+        final currentProgress = (currentPosition.inMilliseconds / totalMs)
+            .clamp(0.0, 1.0);
         final effectiveProgress = _dragProgress ?? currentProgress;
 
         final bestPartStart = widget.scanData?.bestPartStartSeconds ?? 0.0;
-        final hasBestPart = bestPartStart > 0.0 &&
-            bestPartStart < totalDuration.inSeconds;
+        final hasBestPart =
+            bestPartStart > 0.0 && bestPartStart < totalDuration.inSeconds;
 
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -107,7 +116,12 @@ class _WaveformScrubberState extends State<WaveformScrubber> {
             if (hasBestPart) ...[
               Align(
                 alignment: Alignment(
-                  (bestPartStart / (totalDuration.inSeconds > 0 ? totalDuration.inSeconds : 1)) * 2.0 - 1.0,
+                  (bestPartStart /
+                              (totalDuration.inSeconds > 0
+                                  ? totalDuration.inSeconds
+                                  : 1)) *
+                          2.0 -
+                      1.0,
                   0,
                 ),
                 child: Padding(
@@ -117,11 +131,14 @@ class _WaveformScrubberState extends State<WaveformScrubber> {
                     onTap: () {
                       HapticFeedback.mediumImpact();
                       context.read<PlayerBloc>().add(
-                            SeekEvent(Duration(seconds: bestPartStart.round())),
-                          );
+                        SeekEvent(Duration(seconds: bestPartStart.round())),
+                      );
                     },
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           colors: [
@@ -207,7 +224,9 @@ class _WaveformScrubberState extends State<WaveformScrubber> {
                     barHeights: _barHeights,
                     progress: effectiveProgress,
                     activeColor: accent,
-                    inactiveColor: theme.colorScheme.onSurface.withValues(alpha: 0.2),
+                    inactiveColor: theme.colorScheme.onSurface.withValues(
+                      alpha: 0.2,
+                    ),
                   ),
                 ),
               ),
@@ -284,7 +303,10 @@ class _WaveformPainter extends CustomPainter {
     for (int i = 0; i < count; i++) {
       final x = i * (barWidth + gap) + barWidth / 2.0;
       final barNorm = barHeights[i];
-      final halfHeight = (barNorm * size.height * 0.45).clamp(2.0, size.height * 0.48);
+      final halfHeight = (barNorm * size.height * 0.45).clamp(
+        2.0,
+        size.height * 0.48,
+      );
 
       final isPast = (x / totalWidth) <= progress;
       final paint = isPast ? activePaint : inactivePaint;

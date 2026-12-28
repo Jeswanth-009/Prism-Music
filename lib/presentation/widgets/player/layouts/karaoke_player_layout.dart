@@ -4,6 +4,9 @@ import '../../../../domain/entities/song.dart';
 import '../../../blocs/player/player_state.dart';
 import '../../lyrics/word_synced_lyrics_view.dart';
 import '../player_controls_section.dart';
+import '../../prism/prism_artwork.dart';
+import '../player_slider_widget.dart';
+import '../player_queue_sheet.dart';
 import '../player_lyrics_sheet.dart';
 import '../../../theme/prism_theme.dart';
 
@@ -31,53 +34,54 @@ class KaraokePlayerLayout extends StatelessWidget {
 
     return Column(
       children: [
-        // Top Karaoke Header Bar
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+          padding: const EdgeInsets.symmetric(
+            horizontal: PrismSpacing.gutter,
+            vertical: PrismSpacing.sm,
+          ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [accent, Colors.pinkAccent],
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+              PrismArtwork(url: song.thumbnailUrl, width: 52, height: 52),
+              const SizedBox(width: PrismSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.mic, size: 14, color: Colors.white),
-                    const SizedBox(width: 4),
                     Text(
-                      'SING KARAOKE',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.0,
-                      ),
+                      song.title,
+                      style: theme.textTheme.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      song.artist,
+                      style: theme.textTheme.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
               ),
               IconButton(
-                icon: Icon(
-                  Icons.close_fullscreen_rounded,
-                  color: theme.brightness == Brightness.dark
-                      ? PrismColors.onScrim.withValues(alpha: 0.78)
-                      : theme.colorScheme.onSurfaceVariant,
+                tooltip: 'Queue',
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => const PlayerQueueSheet(),
                 ),
+                icon: const Icon(Icons.queue_music_rounded),
+              ),
+              IconButton(
                 tooltip: 'Exit Karaoke View',
                 onPressed: () {
                   HapticFeedback.selectionClick();
                   onExitKaraoke();
                 },
+                icon: const Icon(Icons.close_fullscreen_rounded),
               ),
             ],
           ),
         ),
-
         // 80-85% Screen Space Lyrics: use caller-provided raw text when given,
         // otherwise load real multi-provider synced/plain lyrics via PlayerLyricsView.
         Expanded(
@@ -94,60 +98,9 @@ class KaraokePlayerLayout extends StatelessWidget {
                 ),
         ),
 
-        // Bottom Compact Transport Strip
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 12.0),
-          decoration: BoxDecoration(
-            color: PrismColors.scrim.withValues(alpha: 0.5),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            border: Border(
-              top: BorderSide(
-                color: PrismColors.onScrim.withValues(alpha: 0.1),
-                width: 1.0,
-              ),
-            ),
-          ),
-          child: Theme(
-            data: theme.copyWith(
-              brightness: Brightness.dark,
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: accent,
-                brightness: Brightness.dark,
-              ),
-              iconTheme: const IconThemeData(color: PrismColors.onScrim),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        song.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: PrismColors.onScrim,
-                        ),
-                      ),
-                      Text(
-                        song.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: PrismColors.onScrim.withValues(alpha: 0.72),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                PlayerControlsSection(state: state),
-              ],
-            ),
-          ),
-        ),
+        const PlayerSliderWidget(),
+        PlayerControlsSection(state: state, showModes: true),
+        const SizedBox(height: PrismSpacing.sm),
       ],
     );
   }

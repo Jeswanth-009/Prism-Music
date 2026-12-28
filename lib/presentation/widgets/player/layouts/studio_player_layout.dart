@@ -1,4 +1,8 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import '../../prism/prism_artwork.dart';
+import '../../../theme/prism_theme.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../blocs/player/player_bloc.dart';
+import '../../../blocs/player/player_event.dart';
 import 'package:flutter/material.dart';
 import '../../../../domain/entities/song.dart';
 import '../../../blocs/player/player_state.dart';
@@ -88,7 +92,10 @@ class StudioPlayerLayout extends StatelessWidget {
               borderRadius: BorderRadius.circular(20),
               onTap: onProvenanceTap,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: isDark
                       ? Colors.black45
@@ -109,7 +116,9 @@ class StudioPlayerLayout extends StatelessWidget {
                       height: 7,
                       decoration: BoxDecoration(
                         color: state.currentStreamInfo != null
-                            ? (isDark ? Colors.greenAccent : Colors.green.shade700)
+                            ? (isDark
+                                  ? Colors.greenAccent
+                                  : Colors.green.shade700)
                             : theme.colorScheme.outline,
                         shape: BoxShape.circle,
                       ),
@@ -145,15 +154,7 @@ class StudioPlayerLayout extends StatelessWidget {
                     aspectRatio: 1.0,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(16),
-                      child: song.thumbnails.best != null
-                          ? CachedNetworkImage(
-                              imageUrl: song.thumbnails.best!,
-                              fit: BoxFit.cover,
-                            )
-                          : Container(
-                              color: theme.colorScheme.surfaceContainerHighest,
-                              child: const Icon(Icons.album_rounded, size: 64),
-                            ),
+                      child: PrismArtwork(url: song.thumbnailUrl),
                     ),
                   ),
                 ),
@@ -197,9 +198,7 @@ class StudioPlayerLayout extends StatelessWidget {
             const SizedBox(height: 18),
 
             // Precision 48-bar Waveform Scrubber
-            WaveformScrubber(
-              dominantColor: accent,
-            ),
+            WaveformScrubber(dominantColor: accent),
             const SizedBox(height: 16),
 
             // Transport Deck
@@ -212,6 +211,50 @@ class StudioPlayerLayout extends StatelessWidget {
               showLyrics: showLyrics,
               onToggleLyrics: onToggleLyrics,
             ),
+            if (state.hasNext) ...[
+              const SizedBox(height: PrismSpacing.lg),
+              Row(
+                children: [
+                  Text('Up next', style: theme.textTheme.titleMedium),
+                  const Spacer(),
+                  Text(
+                    '${state.queue.length - state.queueIndex - 1} tracks',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+              for (
+                var i = state.queueIndex + 1;
+                i < state.queue.length && i <= state.queueIndex + 3;
+                i++
+              )
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: PrismArtwork(
+                    url: state.queue[i].thumbnailUrl,
+                    width: 44,
+                    height: 44,
+                  ),
+                  title: Text(
+                    state.queue[i].title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    state.queue[i].artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.play_arrow_rounded),
+                  onTap: () => context.read<PlayerBloc>().add(
+                    PlaySongEvent(
+                      song: state.queue[i],
+                      queue: state.queue,
+                      queueIndex: i,
+                    ),
+                  ),
+                ),
+            ],
           ],
         ),
       ),

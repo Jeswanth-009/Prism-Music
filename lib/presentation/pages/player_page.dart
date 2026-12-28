@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:ui' as ui;
+import '../widgets/prism/prism_artwork.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
@@ -253,6 +255,56 @@ class _PlayerPageState extends State<PlayerPage> {
                   isPlaying: state.status == PlayerStatus.playing,
                 ),
               ),
+              if (style != PlayerUiStyle.fullBleed &&
+                  song.thumbnailUrl.isNotEmpty)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: RepaintBoundary(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ImageFiltered(
+                            imageFilter: ui.ImageFilter.blur(
+                              sigmaX: 32,
+                              sigmaY: 32,
+                            ),
+                            child: PrismArtwork(
+                              url: song.thumbnailUrl,
+                              borderRadius: 0,
+                            ),
+                          ),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  theme.scaffoldBackgroundColor.withValues(
+                                    alpha: .83,
+                                  ),
+                                  theme.scaffoldBackgroundColor.withValues(
+                                    alpha:
+                                        _showLyrics ||
+                                            style == PlayerUiStyle.karaoke
+                                        ? .87
+                                        : style == PlayerUiStyle.glass
+                                        ? .33
+                                        : .49,
+                                  ),
+                                  theme.scaffoldBackgroundColor.withValues(
+                                    alpha: .94,
+                                  ),
+                                  theme.scaffoldBackgroundColor,
+                                ],
+                                stops: const [0, .29, .68, 1],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               AnimatedContainer(
                 duration: _dragOffsetY == 0
                     ? PrismMotion.fastOf(context)
@@ -505,7 +557,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                   loadingStage: state.loadingStage,
                                 ),
                               ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 22),
                             PlayerMetadataRow(
                               editorial: true,
                               trailing: _TrackActions(song: song),
@@ -606,38 +658,75 @@ class _PlayerPageState extends State<PlayerPage> {
     Widget buildTitle({
       CrossAxisAlignment alignment = CrossAxisAlignment.center,
     }) {
-      if (modern) {
-        return Text(
-          _showLyrics ? 'Lyrics' : 'Now playing',
-          style: theme.textTheme.titleSmall,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        );
-      }
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: alignment,
-        children: [
-          Text(
-            _showLyrics ? 'LYRICS' : 'NOW PLAYING',
+      final selected = SettingsService.instance.playerUiStyle;
+      final label = _showLyrics
+          ? 'Lyrics'
+          : switch (selected) {
+              PlayerUiStyle.modern => 'Now playing',
+              PlayerUiStyle.vinyl => 'Vinyl',
+              PlayerUiStyle.studio => 'Studio',
+              PlayerUiStyle.karaoke => 'Karaoke',
+              PlayerUiStyle.glass => 'Glass',
+              _ => selected.label,
+            };
+      return Align(
+        alignment: alignment == CrossAxisAlignment.center
+            ? Alignment.center
+            : Alignment.centerLeft,
+        child: TextButton.icon(
+          style: TextButton.styleFrom(
+            foregroundColor: theme.colorScheme.onSurface,
+            padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.xs),
+          ),
+          iconAlignment: IconAlignment.end,
+          icon: const Icon(Icons.expand_more_rounded, size: PrismIconSize.sm),
+          label: Text(
+            label,
+            style: theme.textTheme.titleSmall,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.labelSmall?.copyWith(
-              letterSpacing: 1.6,
-              fontWeight: FontWeight.w600,
-              color: theme.colorScheme.onSurface.withValues(alpha: .55),
-            ),
           ),
-          const SizedBox(height: 3),
-          Container(
-            width: 28,
-            height: 2,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(1),
-              color: accent,
-            ),
-          ),
-        ],
+          onPressed: () async {
+            final choice = await showModalBottomSheet<PlayerUiStyle>(
+              context: context,
+              showDragHandle: true,
+              isScrollControlled: true,
+              builder: (sheet) => SafeArea(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Player style',
+                        style: Theme.of(sheet).textTheme.titleLarge,
+                      ),
+                      for (final option in PlayerUiStyleX.flagshipStyles)
+                        ListTile(
+                          selected: option == selected,
+                          leading: Icon(switch (option) {
+                            PlayerUiStyle.modern => Icons.album_rounded,
+                            PlayerUiStyle.vinyl => Icons.adjust_rounded,
+                            PlayerUiStyle.studio => Icons.equalizer_rounded,
+                            PlayerUiStyle.glass => Icons.blur_on_rounded,
+                            PlayerUiStyle.karaoke => Icons.mic_rounded,
+                            _ => Icons.fullscreen_rounded,
+                          }),
+                          title: Text(option.label),
+                          trailing: option == selected
+                              ? const Icon(Icons.check_rounded)
+                              : null,
+                          onTap: () => Navigator.pop(sheet, option),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+            if (choice == null || choice == selected || !mounted) return;
+            await SettingsService.instance.setPlayerUiStyle(choice);
+            if (mounted) setState(() => _showLyrics = false);
+          },
+        ),
       );
     }
 
@@ -753,7 +842,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     alignment: Alignment.center,
                     children: [
                       Align(alignment: Alignment.centerLeft, child: closeBtn),
-                      buildTitle(),
+                      SizedBox(width: modern ? 160 : 152, child: buildTitle()),
                       Align(alignment: Alignment.centerRight, child: actions),
                     ],
                   );
@@ -863,7 +952,7 @@ class _ModernActions extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.xxs),
           child: Material(
             color: Color.alphaBlend(
-              scheme.primary.withValues(alpha: selected ? .16 : .055),
+              scheme.primary.withValues(alpha: selected ? .23 : .09),
               scheme.surface.withValues(alpha: .66),
             ),
             borderRadius: BorderRadius.circular(PrismRadius.md),

@@ -60,13 +60,13 @@ class _VinylPlayerLayoutState extends State<VinylPlayerLayout>
       duration: const Duration(milliseconds: 700),
       value: widget.state.isPlaying ? 1.0 : 0.0,
     );
-    _tonearmAngleAnimation = Tween<double>(
-      begin: _restAngle,
-      end: _grooveAngle,
-    ).animate(CurvedAnimation(
-      parent: _tonearmController,
-      curve: Curves.easeInOutCubic,
-    ));
+    _tonearmAngleAnimation = Tween<double>(begin: _restAngle, end: _grooveAngle)
+        .animate(
+          CurvedAnimation(
+            parent: _tonearmController,
+            curve: Curves.easeInOutCubic,
+          ),
+        );
 
     if (widget.state.isPlaying) {
       _rotationController.repeat();
@@ -137,21 +137,28 @@ class _VinylPlayerLayoutState extends State<VinylPlayerLayout>
                                       widget.song.title,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.titleLarge?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: -0.3,
-                                      ),
+                                      style: theme.textTheme.headlineSmall
+                                          ?.copyWith(
+                                            fontFamily: 'serif',
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: -0.3,
+                                          ),
                                     ),
                                     const SizedBox(height: 4),
                                     GestureDetector(
-                                      onTap: () => widget.onArtistTap(widget.song.artist),
+                                      onTap: () => widget.onArtistTap(
+                                        widget.song.artist,
+                                      ),
                                       child: Text(
                                         widget.song.artist,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodyMedium?.copyWith(
-                                          color: theme.colorScheme.onSurfaceVariant,
-                                        ),
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              color: theme
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
+                                            ),
                                       ),
                                     ),
                                     if (widget.song.album != null &&
@@ -161,10 +168,13 @@ class _VinylPlayerLayoutState extends State<VinylPlayerLayout>
                                         widget.song.album!,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.labelSmall?.copyWith(
-                                          color: theme.colorScheme.onSurfaceVariant
-                                              .withValues(alpha: 0.7),
-                                        ),
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: theme
+                                                  .colorScheme
+                                                  .onSurfaceVariant
+                                                  .withValues(alpha: 0.7),
+                                            ),
                                       ),
                                     ],
                                   ],
@@ -172,7 +182,9 @@ class _VinylPlayerLayoutState extends State<VinylPlayerLayout>
                               ),
                               BlocBuilder<LibraryBloc, LibraryState>(
                                 builder: (context, lib) {
-                                  final isLiked = lib.isSongLiked(widget.song.id);
+                                  final isLiked = lib.isSongLiked(
+                                    widget.song.id,
+                                  );
                                   return IconButton(
                                     tooltip: isLiked ? 'Unlike' : 'Like',
                                     icon: Icon(
@@ -218,7 +230,10 @@ class _VinylPlayerLayoutState extends State<VinylPlayerLayout>
   }
 
   Widget _buildTurntable(BuildContext context) {
-    final diskSize = (MediaQuery.sizeOf(context).width - 64).clamp(240.0, 310.0);
+    final diskSize = (MediaQuery.sizeOf(context).width - 64).clamp(
+      240.0,
+      310.0,
+    );
 
     return Center(
       child: Stack(
@@ -231,10 +246,18 @@ class _VinylPlayerLayoutState extends State<VinylPlayerLayout>
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: VinylHardware.platter,
+              border: Border.all(
+                color: Theme.of(
+                  context,
+                ).colorScheme.primary.withValues(alpha: .68),
+                width: 2,
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: VinylHardware.platterShadow,
-                  blurRadius: 26,
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.primary.withValues(alpha: .38),
+                  blurRadius: 34,
                   spreadRadius: 2,
                   offset: const Offset(0, 10),
                 ),
@@ -266,6 +289,18 @@ class _VinylPlayerLayoutState extends State<VinylPlayerLayout>
               child: Stack(
                 alignment: Alignment.center,
                 children: [
+                  for (int i = 0; i < 12; i++)
+                    Container(
+                      width: diskSize * (.54 + i * .035),
+                      height: diskSize * (.54 + i * .035),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: PrismColors.onScrim.withValues(alpha: .065),
+                          width: .7,
+                        ),
+                      ),
+                    ),
                   // Outer groove ring
                   Container(
                     width: diskSize * 0.86,
@@ -329,10 +364,7 @@ class _VinylPlayerLayoutState extends State<VinylPlayerLayout>
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: VinylHardware.needlePost,
-                      border: Border.all(
-                        color: VinylHardware.brass,
-                        width: 2,
-                      ),
+                      border: Border.all(color: VinylHardware.brass, width: 2),
                       boxShadow: [
                         BoxShadow(
                           color: PrismColors.scrim.withValues(alpha: 0.7),
@@ -529,12 +561,16 @@ class AudiophileTonearm extends StatelessWidget {
                                 color: VinylHardware.tonearmHub,
                                 borderRadius: BorderRadius.circular(2.5),
                                 border: Border.all(
-                                  color: VinylHardware.brass.withValues(alpha: 0.8),
+                                  color: VinylHardware.brass.withValues(
+                                    alpha: 0.8,
+                                  ),
                                   width: 1,
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: PrismColors.scrim.withValues(alpha: 0.6),
+                                    color: PrismColors.scrim.withValues(
+                                      alpha: 0.6,
+                                    ),
                                     blurRadius: 4,
                                     offset: const Offset(1.5, 2),
                                   ),
@@ -557,7 +593,9 @@ class AudiophileTonearm extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(1),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: VinylHardware.stopRed.withValues(alpha: 0.9),
+                                    color: VinylHardware.stopRed.withValues(
+                                      alpha: 0.9,
+                                    ),
                                     blurRadius: 3,
                                   ),
                                 ],

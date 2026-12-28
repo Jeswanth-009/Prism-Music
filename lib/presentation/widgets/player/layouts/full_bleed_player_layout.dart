@@ -1,4 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import '../../prism/prism_artwork.dart';
 import 'package:flutter/material.dart';
 import '../../../../domain/entities/song.dart';
 import '../../../blocs/player/player_state.dart';
@@ -7,7 +7,6 @@ import '../player_controls_section.dart';
 import '../player_lyrics_sheet.dart';
 import '../player_metadata_row.dart';
 import '../waveform_scrubber.dart';
-import '../../../theme/prism_theme.dart';
 
 /// Full-bleed player layout displaying edge-to-edge album artwork with gradient scrim
 /// and full lyrics toggle parity.
@@ -40,14 +39,8 @@ class FullBleedPlayerLayout extends StatelessWidget {
       children: [
         // Background Artwork
         Positioned.fill(
-          child: song.thumbnails.best != null
-              ? CachedNetworkImage(
-                  imageUrl: song.thumbnails.best!,
-                  fit: BoxFit.cover,
-                )
-              : Container(color: PrismColors.ink),
+          child: PrismArtwork(url: song.thumbnailUrl, borderRadius: 0),
         ),
-
         // Gradient Scrim
         Positioned.fill(
           child: DecoratedBox(
@@ -56,10 +49,14 @@ class FullBleedPlayerLayout extends StatelessWidget {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  PrismColors.scrim.withValues(alpha: showLyrics ? 0.72 : 0.4),
-                  PrismColors.scrim.withValues(alpha: showLyrics ? 0.78 : 0.2),
-                  PrismColors.scrim.withValues(alpha: 0.85),
-                  PrismColors.scrim.withValues(alpha: 0.96),
+                  theme.scaffoldBackgroundColor.withValues(
+                    alpha: showLyrics ? .84 : .04,
+                  ),
+                  theme.scaffoldBackgroundColor.withValues(
+                    alpha: showLyrics ? .9 : .14,
+                  ),
+                  theme.scaffoldBackgroundColor.withValues(alpha: .96),
+                  theme.scaffoldBackgroundColor,
                 ],
                 stops: const [0.0, 0.35, 0.7, 1.0],
               ),
@@ -67,19 +64,15 @@ class FullBleedPlayerLayout extends StatelessWidget {
           ),
         ),
 
-        // Content (dark colorScheme unconditionally over full-bleed scrim)
         Positioned.fill(
-          child: Theme(
-            data: theme.copyWith(
-              brightness: Brightness.dark,
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: accent,
-                brightness: Brightness.dark,
-              ),
-              iconTheme: const IconThemeData(color: PrismColors.onScrim),
-            ),
+          child: SafeArea(
+            top: false,
+            bottom: false,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 12.0),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8.0,
+                vertical: 12.0,
+              ),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
@@ -93,15 +86,14 @@ class FullBleedPlayerLayout extends StatelessWidget {
                   else
                     const Spacer(),
                   PlayerMetadataRow(
+                    editorial: true,
                     song: song,
                     streamInfo: state.currentStreamInfo,
                     onArtistTap: onArtistTap,
                     onProvenanceTap: onProvenanceTap,
                   ),
                   const SizedBox(height: 16),
-                  WaveformScrubber(
-                    dominantColor: accent,
-                  ),
+                  WaveformScrubber(dominantColor: accent),
                   const SizedBox(height: 12),
                   PlayerControlsSection(state: state),
                   const SizedBox(height: 8),

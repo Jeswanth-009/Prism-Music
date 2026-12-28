@@ -153,7 +153,7 @@ class PlayerActionBar extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: actions,
+            children: [for (final action in actions) Flexible(child: action)],
           ),
         );
       },

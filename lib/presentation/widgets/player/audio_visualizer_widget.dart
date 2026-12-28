@@ -107,7 +107,15 @@ class _AudioVisualizerWidgetState extends State<AudioVisualizerWidget>
     }
 
     final theme = Theme.of(context);
-    final accent = widget.dominantColor ?? theme.colorScheme.primary;
+    final raw = widget.dominantColor;
+    final accent =
+        raw == null ||
+            (raw.computeLuminance() -
+                        theme.scaffoldBackgroundColor.computeLuminance())
+                    .abs() <
+                .24
+        ? theme.colorScheme.primary
+        : raw;
 
     return GestureDetector(
       onTap: _handleTap,
@@ -187,10 +195,7 @@ class _VisualizerPainter extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment.bottomCenter,
         end: Alignment.topCenter,
-        colors: [
-          color.withValues(alpha: 0.85),
-          color.withValues(alpha: 0.35),
-        ],
+        colors: [color.withValues(alpha: 0.85), color.withValues(alpha: 0.35)],
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
 
     for (int i = 0; i < count; i++) {
@@ -207,7 +212,12 @@ class _VisualizerPainter extends CustomPainter {
     }
   }
 
-  void _paintWave(Canvas canvas, Size size, List<double> amplitudes, double time) {
+  void _paintWave(
+    Canvas canvas,
+    Size size,
+    List<double> amplitudes,
+    double time,
+  ) {
     if (amplitudes.isEmpty) return;
 
     final path = Path();
@@ -239,7 +249,12 @@ class _VisualizerPainter extends CustomPainter {
     canvas.drawPath(path, strokePaint);
   }
 
-  void _paintPulse(Canvas canvas, Size size, List<double> amplitudes, double time) {
+  void _paintPulse(
+    Canvas canvas,
+    Size size,
+    List<double> amplitudes,
+    double time,
+  ) {
     final center = Offset(size.width / 2, size.height / 2);
     final avgAmp = amplitudes.isEmpty
         ? 0.0
