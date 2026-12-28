@@ -8,6 +8,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.29] - 2026-12-28
+
+### Added
+
+- Redesign six adaptive layouts and add in-player style switching
+- Redesign synchronized lyrics and queue navigation
+- Refresh the adaptive mini player and playback controls
+- Show movement and retry missing covers in ranked lists
+
+### Fixed
+
+- Track rank changes and recover artwork by recording
+- Match external tracks and reject blocked video URLs before caching
+- Keep soundtrack results playable when video search stalls
+- Retain embedded track and album artwork
+- Read individual playlist recordings from track lockups
+
+### Changed
+
+- Compare Linux renders against Linux golden images
+- Render both golden fixtures with bundled Inter fonts
+
 ## [1.1.28] - 2026-12-28
 
 ### Added
@@ -2301,3 +2323,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.26]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.26
 [1.1.27]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.27
 [1.1.28]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.28
+[1.1.29]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.29
