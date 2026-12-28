@@ -21,6 +21,7 @@ class PrismArtwork extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.type = ArtworkType.song,
     this.isCircular = false,
+    this.onLoadError,
   });
 
   final String url;
@@ -30,6 +31,7 @@ class PrismArtwork extends StatelessWidget {
   final BoxFit fit;
   final ArtworkType type;
   final bool isCircular;
+  final VoidCallback? onLoadError;
 
   @override
   Widget build(BuildContext context) {
@@ -73,6 +75,7 @@ class PrismArtwork extends StatelessWidget {
     } else {
       image = CachedNetworkImage(
         imageUrl: url,
+        errorListener: onLoadError == null ? null : (_) => onLoadError!(),
         fit: fit,
         width: width,
         height: height,

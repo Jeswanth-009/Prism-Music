@@ -4,6 +4,7 @@ import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/services/chart_service.dart';
+import '../../core/services/chart_metadata.dart';
 import '../../domain/entities/song.dart';
 import '../blocs/player/player.dart';
 import '../theme/prism_theme.dart';
@@ -42,7 +43,10 @@ class _ChartPageState extends State<ChartPage> {
   StreamSubscription<String>? _updatesSub;
 
   bool get _isFiltering => _searchQuery.trim().isNotEmpty;
-  bool get _hasPodium => !_isFiltering && _songs.length >= 3;
+  bool get _hasPodium =>
+      !_isFiltering &&
+      _songs.length >= 3 &&
+      [0, 1, 2].every((i) => chartRank(_songs[i], i + 1) == i + 1);
   int get _listRankOffset => _hasPodium ? 3 : 0;
 
   List<({int rank, Song song})> get _visibleListEntries {
@@ -79,6 +83,7 @@ class _ChartPageState extends State<ChartPage> {
       if (id == widget.chart.id && mounted) {
         final cached = ChartService.instance.peekCachedChart(widget.chart);
         if (cached != null) {
+          unawaited(ChartService.instance.enrichSpotifyRanks(widget.chart));
           setState(() {
             _songs = cached.songs;
             _fetchedAt = cached.fetchedAt;
@@ -113,6 +118,7 @@ class _ChartPageState extends State<ChartPage> {
         forceRefresh: forceRefresh,
       );
       if (!mounted) return;
+      unawaited(ChartService.instance.enrichSpotifyRanks(widget.chart));
       setState(() {
         _songs = result.songs;
         _fetchedAt = result.fetchedAt;
@@ -180,8 +186,7 @@ class _ChartPageState extends State<ChartPage> {
     final spec = context.prismSpec;
     final platformAccent = _getPlatformAccent(widget.chart.source);
     final entries = _visibleListEntries;
-    final cover =
-        _songs.firstOrNull?.thumbnails.best ?? _songs.firstOrNull?.thumbnailUrl;
+    final cover = _songs.isEmpty ? null : chartCover(_songs.first);
 
     return Scaffold(
       bottomNavigationBar: const PrismPersistentMiniPlayer(),
@@ -197,6 +202,26 @@ class _ChartPageState extends State<ChartPage> {
           icon: const Icon(Icons.arrow_back_rounded),
         ),
         actions: [
+          if (_songs.isNotEmpty)
+            IconButton(
+              tooltip: 'Rank changes',
+              icon: const Icon(Icons.trending_up_rounded),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Rank changes'),
+                  content: const Text(
+                    '▲ Up   ▼ Down   → Unchanged\nNEW Entered   RE Re-entered\n— No previous rank yet\n\nChanges come from the provider or the last different chart saved on this device. Pull down to refresh.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           if (_songs.isNotEmpty)
             IconButton(
               tooltip: 'Filter chart',
@@ -426,6 +451,7 @@ class _ChartPageState extends State<ChartPage> {
                                           0,
                                         ),
                                         child: _PodiumCard(
+                                          chart: widget.chart,
                                           song: _songs[index],
                                           rank: index + 1,
                                           accent: theme.colorScheme.primary,
@@ -452,8 +478,8 @@ class _ChartPageState extends State<ChartPage> {
                       itemBuilder: (context, index) {
                         final entry = entries[index];
                         final song = entry.song;
-                        final rank = entry.rank;
-                        final songIndex = rank - 1;
+                        final songIndex = entry.rank - 1;
+                        final rank = chartRank(song, entry.rank);
 
                         return BlocBuilder<PlayerBloc, PlayerState>(
                           buildWhen: (prev, curr) =>
@@ -472,6 +498,10 @@ class _ChartPageState extends State<ChartPage> {
                                 ),
                                 Expanded(
                                   child: PrismSongTile(
+                                    artwork: _ChartArtwork(
+                                      chart: widget.chart,
+                                      song: song,
+                                    ),
                                     song: song,
                                     numbered: false,
                                     showOverflowAction: true,
@@ -510,52 +540,6 @@ class _ChartPageState extends State<ChartPage> {
     } else {
       badgeColor = Colors.transparent;
       textColor = theme.colorScheme.onSurfaceVariant;
-    }
-
-    Widget? deltaWidget;
-    final spec = context.prismSpec;
-    final reason = song.recommendationReason ?? '';
-    if (reason.contains('▲')) {
-      final delta = RegExp(r'▲\s*(\d*)').firstMatch(reason)?.group(1);
-      deltaWidget = Text(
-        '▲${delta != null && delta.isNotEmpty ? ' $delta' : ''}',
-        style: PrismText.tabular(
-          PrismText.overline(
-            context,
-          )?.copyWith(fontSize: 9, color: spec.success),
-        ),
-      );
-    } else if (reason.contains('▼')) {
-      final delta = RegExp(r'▼\s*(\d*)').firstMatch(reason)?.group(1);
-      deltaWidget = Text(
-        '▼${delta != null && delta.isNotEmpty ? ' $delta' : ''}',
-        style: PrismText.tabular(
-          PrismText.overline(
-            context,
-          )?.copyWith(fontSize: 9, color: theme.colorScheme.error),
-        ),
-      );
-    } else if (reason.contains('● NEW')) {
-      deltaWidget = Container(
-        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
-        decoration: BoxDecoration(
-          color: PrismColors.dataViolet.withValues(alpha: 0.2),
-          borderRadius: BorderRadius.circular(PrismRadius.xs),
-        ),
-        child: Text(
-          'NEW',
-          style: PrismText.overline(
-            context,
-          )?.copyWith(fontSize: 8, color: PrismColors.dataViolet),
-        ),
-      );
-    } else if (reason.contains('→')) {
-      deltaWidget = Text(
-        '→',
-        style: PrismText.overline(
-          context,
-        )?.copyWith(fontSize: 10, color: theme.colorScheme.onSurfaceVariant),
-      );
     }
 
     return Container(
@@ -598,7 +582,7 @@ class _ChartPageState extends State<ChartPage> {
                     theme.textTheme.labelMedium?.copyWith(color: textColor),
                   ),
                 ),
-          if (deltaWidget != null) ...[const SizedBox(height: 2), deltaWidget],
+          _Movement(song),
         ],
       ),
     );
@@ -608,6 +592,7 @@ class _ChartPageState extends State<ChartPage> {
 /// Top-3 card: big artwork, medal overlay, active-playing ring, title & artist.
 class _PodiumCard extends StatelessWidget {
   const _PodiumCard({
+    required this.chart,
     required this.song,
     required this.rank,
     required this.accent,
@@ -616,6 +601,7 @@ class _PodiumCard extends StatelessWidget {
   });
 
   final Song song;
+  final ChartDefinition chart;
   final int rank;
   final Color accent;
   final bool isPlaying;
@@ -652,9 +638,23 @@ class _PodiumCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(PrismRadius.lg),
                     child: AspectRatio(
                       aspectRatio: 1,
-                      child: PrismArtwork(
-                        url: song.thumbnails.best ?? song.thumbnailUrl,
-                        type: ArtworkType.song,
+                      child: _ChartArtwork(chart: chart, song: song),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 4,
+                    left: 4,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: PrismColors.ink.withValues(alpha: .88),
+                        borderRadius: BorderRadius.circular(PrismRadius.sm),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 2,
+                        ),
+                        child: _Movement(song, overlay: true),
                       ),
                     ),
                   ),
@@ -744,6 +744,108 @@ class _PodiumCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _Movement extends StatelessWidget {
+  const _Movement(this.song, {this.overlay = false});
+  final Song song;
+  final bool overlay;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final value = chartMovement(song)?.replaceFirst('● ', '') ?? '—';
+    final color = overlay
+        ? PrismColors.onScrim
+        : value.startsWith('▲')
+        ? context.prismSpec.success
+        : value.startsWith('▼')
+        ? theme.colorScheme.error
+        : theme.colorScheme.onSurfaceVariant;
+    return Tooltip(
+      message: value == '—'
+          ? 'No previous chart available'
+          : 'Rank change $value',
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          value,
+          style: theme.textTheme.labelSmall?.copyWith(color: color),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChartArtwork extends StatefulWidget {
+  const _ChartArtwork({required this.chart, required this.song});
+  final Song song;
+  final ChartDefinition chart;
+  @override
+  State<_ChartArtwork> createState() => _ChartArtworkState();
+}
+
+class _ChartArtworkState extends State<_ChartArtwork> {
+  Timer? _delay;
+  bool _retried = false;
+  void _resolve([String? failed]) {
+    _delay?.cancel();
+    if (failed == null && chartCover(widget.song) != null) return;
+    _delay = Timer(const Duration(milliseconds: 180), () {
+      unawaited(
+        ChartService.instance.resolveArtwork(
+          widget.chart,
+          widget.song,
+          rejected: failed,
+        ),
+      );
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_ChartArtwork old) {
+    super.didUpdateWidget(old);
+    if (old.song != widget.song || old.chart.id != widget.chart.id) {
+      if (chartTrackKey(old.song) != chartTrackKey(widget.song)) {
+        _retried = false;
+      }
+      _resolve();
+    }
+  }
+
+  @override
+  void dispose() {
+    _delay?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = chartCover(widget.song);
+    if (url == null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(PrismRadius.sm),
+        child: RecordLandscape(
+          seed: chartTrackKey(widget.song).hashCode,
+          hue: Theme.of(context).colorScheme.primary,
+        ),
+      );
+    }
+    return PrismArtwork(
+      url: url,
+      onLoadError: () {
+        if (mounted && !_retried && chartCover(widget.song) == url) {
+          _retried = true;
+          _resolve(url);
+        }
+      },
     );
   }
 }

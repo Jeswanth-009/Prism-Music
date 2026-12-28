@@ -17,6 +17,7 @@ class PrismSongTile extends StatelessWidget {
     required this.song,
     required this.onTap,
     this.index,
+    this.artwork,
     this.subtitle,
     this.trailing,
     this.isPlaying = false,
@@ -31,6 +32,7 @@ class PrismSongTile extends StatelessWidget {
   final Song song;
   final VoidCallback onTap;
   final int? index;
+  final Widget? artwork;
   final String? subtitle;
   final Widget? trailing;
   final bool isPlaying;
@@ -82,12 +84,13 @@ class PrismSongTile extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    PrismArtwork(
-                      url: song.thumbnailUrl,
-                      width: artSize,
-                      height: artSize,
-                      borderRadius: PrismRadius.sm - 2,
-                    ),
+                    artwork ??
+                        PrismArtwork(
+                          url: song.thumbnailUrl,
+                          width: artSize,
+                          height: artSize,
+                          borderRadius: PrismRadius.sm - 2,
+                        ),
                     if (isPlaying)
                       Positioned.fill(
                         child: DecoratedBox(

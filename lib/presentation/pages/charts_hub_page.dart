@@ -906,7 +906,7 @@ class _FeaturedChartCardState extends State<_FeaturedChartCard> {
     final chart = widget.chart;
     final cached = ChartService.instance.peekCachedChart(chart);
     final lead = cached?.songs.firstOrNull;
-    final art = lead?.thumbnails.best ?? lead?.thumbnailUrl ?? _cover;
+    final art = ChartService.instance.peekCachedTopArtwork(chart) ?? _cover;
     final accent = widget.accent;
     final radius = BorderRadius.circular(PrismRadius.lg);
     return Material(
@@ -1064,6 +1064,8 @@ class _ChartRowState extends State<_ChartRow> {
     final theme = Theme.of(context);
     final spec = context.prismSpec;
     final cached = ChartService.instance.peekCachedChart(widget.chart);
+    final cover =
+        ChartService.instance.peekCachedTopArtwork(widget.chart) ?? _cover;
     final topSong = cached != null && cached.songs.isNotEmpty
         ? cached.songs.first
         : null;
@@ -1095,9 +1097,9 @@ class _ChartRowState extends State<_ChartRow> {
                     child: SizedBox(
                       width: 50,
                       height: 50,
-                      child: _cover != null
+                      child: cover != null
                           ? CachedNetworkImage(
-                              imageUrl: _cover!,
+                              imageUrl: cover,
                               fit: BoxFit.cover,
                               errorWidget: (_, __, ___) => PrismChartChip(
                                 type: widget.chart.iconType,
