@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -8,10 +7,7 @@ import '../../blocs/player/player_state.dart';
 
 /// Interactive progress scrubber with targeted BlocBuilder for isolated position updates.
 class PlayerSliderWidget extends StatelessWidget {
-  const PlayerSliderWidget({
-    super.key,
-    this.state,
-  });
+  const PlayerSliderWidget({super.key, this.state});
 
   final PlayerState? state;
 
@@ -49,10 +45,8 @@ class _InternalSliderState extends State<_InternalSlider> {
     final theme = Theme.of(context);
     final duration = widget.state.duration;
     final progress = duration.inMilliseconds > 0
-        ? (widget.state.position.inMilliseconds / duration.inMilliseconds).clamp(
-            0.0,
-            1.0,
-          )
+        ? (widget.state.position.inMilliseconds / duration.inMilliseconds)
+              .clamp(0.0, 1.0)
         : 0.0;
 
     final displayProgress = _dragValue ?? progress;
@@ -72,22 +66,31 @@ class _InternalSliderState extends State<_InternalSlider> {
             value: '${_format(displayPosition)} of ${_format(duration)}',
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
-                trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                trackHeight: 3,
+                thumbColor: theme.colorScheme.primary,
+                inactiveTrackColor: theme.colorScheme.onSurface.withValues(
+                  alpha: .16,
+                ),
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
                 overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
               ),
               child: Slider(
                 value: displayProgress.clamp(0.0, 1.0),
-                onChanged: (value) {
-                  setState(() => _dragValue = value);
-                },
-                onChangeEnd: (value) {
-                  final newPosition = Duration(
-                    milliseconds: (value * duration.inMilliseconds).round(),
-                  );
-                  context.read<PlayerBloc>().add(SeekEvent(newPosition));
-                  setState(() => _dragValue = null);
-                },
+                onChanged: duration <= Duration.zero
+                    ? null
+                    : (value) {
+                        setState(() => _dragValue = value);
+                      },
+                onChangeEnd: duration <= Duration.zero
+                    ? null
+                    : (value) {
+                        final newPosition = Duration(
+                          milliseconds: (value * duration.inMilliseconds)
+                              .round(),
+                        );
+                        context.read<PlayerBloc>().add(SeekEvent(newPosition));
+                        setState(() => _dragValue = null);
+                      },
               ),
             ),
           ),
@@ -104,7 +107,9 @@ class _InternalSliderState extends State<_InternalSlider> {
                   ),
                 ),
                 Text(
-                  '-${_format(duration - displayPosition > Duration.zero ? duration - displayPosition : Duration.zero)}',
+                  duration <= Duration.zero
+                      ? '—'
+                      : '-${_format(duration - displayPosition > Duration.zero ? duration - displayPosition : Duration.zero)}',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                     fontFeatures: const [FontFeature.tabularFigures()],

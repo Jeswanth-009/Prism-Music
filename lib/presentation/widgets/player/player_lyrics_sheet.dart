@@ -192,7 +192,7 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
     if (next && _activeLine >= 0 && _scrollController.isAttached) {
       _scrollController.scrollTo(
         index: _activeLine,
-        duration: PrismMotion.base,
+        duration: PrismMotion.baseOf(context),
         curve: PrismMotion.curve,
         alignment: 0.3,
       );
@@ -218,7 +218,7 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
       if (_followCurrentLine && index >= 0 && _scrollController.isAttached) {
         _scrollController.scrollTo(
           index: index,
-          duration: PrismMotion.base,
+          duration: PrismMotion.baseOf(context),
           curve: PrismMotion.curve,
           alignment: 0.3,
         );
@@ -280,7 +280,7 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
                 child: ScrollablePositionedList.builder(
                   itemScrollController: _scrollController,
                   itemCount: lines.length,
-                  padding: const EdgeInsets.fromLTRB(28, 60, 28, 16),
+                  padding: const EdgeInsets.fromLTRB(12, 36, 12, 16),
                   itemBuilder: (context, index) {
                     final line = lines[index];
                     final isActive = index == _activeLine;
@@ -326,7 +326,7 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
                                           theme: theme,
                                         )
                                       : AnimatedDefaultTextStyle(
-                                          duration: PrismMotion.base,
+                                          duration: PrismMotion.baseOf(context),
                                           style: (theme.textTheme.headlineSmall ??
                                                   const TextStyle())
                                               .copyWith(
@@ -338,7 +338,7 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
                                             color: isActive
                                                 ? theme.colorScheme.primary
                                                 : theme.colorScheme.onSurface.withValues(
-                                                    alpha: isPast ? 0.35 : 0.70,
+                                                    alpha: isPast ? 0.54 : 0.78,
                                                   ),
                                           ),
                                           child: Text(
@@ -350,7 +350,7 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
                                 ),
                                 const SizedBox(width: 8),
                                 AnimatedOpacity(
-                                  duration: PrismMotion.base,
+                                  duration: PrismMotion.baseOf(context),
                                   opacity: isActive ? 1.0 : 0.0,
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
@@ -398,7 +398,7 @@ class _PlayerLyricsViewState extends State<PlayerLyricsView> {
                   if (_activeLine >= 0 && _scrollController.isAttached) {
                     _scrollController.scrollTo(
                       index: _activeLine,
-                      duration: PrismMotion.base,
+                      duration: PrismMotion.baseOf(context),
                       curve: PrismMotion.curve,
                       alignment: 0.3,
                     );

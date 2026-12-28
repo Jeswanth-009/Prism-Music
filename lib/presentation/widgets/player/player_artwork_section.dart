@@ -20,7 +20,7 @@ class PlayerArtworkSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = (MediaQuery.sizeOf(context).width * 0.74)
+    final size = (MediaQuery.sizeOf(context).width * 0.81)
         .clamp(220.0, 320.0)
         .toDouble();
     final maxArtHeight = MediaQuery.sizeOf(context).height * 0.40;
@@ -33,11 +33,11 @@ class PlayerArtworkSection extends StatelessWidget {
         width: artSize,
         height: artSize,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(PrismRadius.xl),
+          borderRadius: BorderRadius.circular(PrismRadius.md),
           boxShadow: [
             BoxShadow(
-              color: accent.withValues(alpha: 0.35),
-              blurRadius: 44,
+              color: accent.withValues(alpha: 0.16),
+              blurRadius: 28,
               offset: const Offset(0, 16),
             ),
             BoxShadow(
@@ -48,7 +48,7 @@ class PlayerArtworkSection extends StatelessWidget {
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(PrismRadius.xl),
+          borderRadius: BorderRadius.circular(PrismRadius.md),
           child: Stack(
             fit: StackFit.expand,
             children: [

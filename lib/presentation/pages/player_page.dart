@@ -29,6 +29,9 @@ import '../widgets/player/layouts/landscape_player_layout.dart';
 import '../widgets/player/layouts/studio_player_layout.dart';
 import '../widgets/player/layouts/vinyl_player_layout.dart';
 import '../widgets/player/player_action_bar.dart';
+import '../widgets/player/music_video_player.dart';
+import '../widgets/player/player_queue_sheet.dart';
+import '../blocs/library/library_bloc.dart';
 import '../widgets/player/player_ambient_background.dart';
 import '../widgets/player/player_artwork_section.dart';
 import '../widgets/player/player_controls_section.dart';
@@ -100,8 +103,11 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void dispose() {
     final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
-    final isTabletDevice = view != null &&
-        (view.physicalSize.shortestSide / (view.devicePixelRatio > 0 ? view.devicePixelRatio : 1)) >= 600.0;
+    final isTabletDevice =
+        view != null &&
+        (view.physicalSize.shortestSide /
+                (view.devicePixelRatio > 0 ? view.devicePixelRatio : 1)) >=
+            600.0;
     if (!isTabletDevice) {
       SystemChrome.setPreferredOrientations([
         DeviceOrientation.portraitUp,
@@ -141,7 +147,8 @@ class _PlayerPageState extends State<PlayerPage> {
         CachedNetworkImageProvider(imageUrl),
       );
       if (!mounted || gen != _colorExtractionGen) return;
-      final extracted = palette.dominantColor?.color ??
+      final extracted =
+          palette.dominantColor?.color ??
           palette.vibrantColor?.color ??
           palette.mutedColor?.color;
       if (_paletteCache.length >= _maxPaletteCacheEntries) {
@@ -259,7 +266,14 @@ class _PlayerPageState extends State<PlayerPage> {
                       if (state.errorMessage != null &&
                           state.status == PlayerStatus.error)
                         _buildErrorBanner(context, theme, song, state),
-                      ..._buildLayoutBody(context, theme, song, state, style, isTablet),
+                      ..._buildLayoutBody(
+                        context,
+                        theme,
+                        song,
+                        state,
+                        style,
+                        isTablet,
+                      ),
                     ],
                   ),
                 ),
@@ -280,11 +294,8 @@ class _PlayerPageState extends State<PlayerPage> {
     bool isTablet,
   ) {
     void onToggleLyrics() => setState(() => _showLyrics = !_showLyrics);
-    void onProvenanceTap() => showPlayerStreamDetailsSheet(
-          context,
-          song,
-          state.currentStreamInfo,
-        );
+    void onProvenanceTap() =>
+        showPlayerStreamDetailsSheet(context, song, state.currentStreamInfo);
 
     if (AdaptiveBreakpoints.isLandscape(context) ||
         (AdaptiveBreakpoints.isTablet(context) &&
@@ -382,8 +393,9 @@ class _PlayerPageState extends State<PlayerPage> {
               dominantColor: _dominantColor,
               lyricsText: null,
               onExitKaraoke: () async {
-                await SettingsService.instance
-                    .setPlayerUiStyle(PlayerUiStyle.modern);
+                await SettingsService.instance.setPlayerUiStyle(
+                  PlayerUiStyle.modern,
+                );
                 if (mounted) setState(() {});
               },
             ),
@@ -423,6 +435,10 @@ class _PlayerPageState extends State<PlayerPage> {
           Expanded(
             child: AnimatedSwitcher(
               duration: PrismMotion.baseOf(context),
+              layoutBuilder: (current, previous) => Stack(
+                alignment: const Alignment(0, -.30),
+                children: [...previous, ?current],
+              ),
               child: _showLyrics
                   ? PlayerLyricsView(
                       key: ValueKey('lyrics_${song.id}'),
@@ -438,68 +454,139 @@ class _PlayerPageState extends State<PlayerPage> {
                         ),
                         child: Column(
                           children: [
-                            const SizedBox(height: 12),
-                            RepaintBoundary(
-                              child: PlayerArtworkSection(
-                                song: song,
-                                dominantColor: _dominantColor,
-                                loadingStage: state.loadingStage,
+                            const SizedBox(height: 4),
+                            if (state.isVideoMode &&
+                                state.videoStreamInfo != null)
+                              AspectRatio(
+                                aspectRatio: 16 / 9,
+                                child: MusicVideoPlayer(
+                                  videoUrl: state.videoStreamInfo!.url,
+                                  initialPosition: state.position,
+                                  isPlaying: state.isPlaying,
+                                  onExitVideo: () {
+                                    context.read<PlayerBloc>().add(
+                                      const ToggleVideoModeEvent(false),
+                                    );
+                                  },
+                                  onTogglePlayPause: () {
+                                    context.read<PlayerBloc>().add(
+                                      const TogglePlayPauseEvent(),
+                                    );
+                                  },
+                                  onPositionChanged: (position) {
+                                    context.read<PlayerBloc>().add(
+                                      VideoPositionChangedEvent(position),
+                                    );
+                                  },
+                                ),
+                              )
+                            else if (state.isVideoMode &&
+                                state.isVideoBuffering)
+                              AspectRatio(
+                                aspectRatio: 16 / 9,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color:
+                                        theme.colorScheme.surfaceContainerHigh,
+                                    borderRadius: BorderRadius.circular(
+                                      PrismRadius.md,
+                                    ),
+                                  ),
+                                  child: const Center(
+                                    child: CircularProgressIndicator(),
+                                  ),
+                                ),
+                              )
+                            else
+                              RepaintBoundary(
+                                child: PlayerArtworkSection(
+                                  song: song,
+                                  dominantColor: _dominantColor,
+                                  loadingStage: state.loadingStage,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 28),
+                            const SizedBox(height: 16),
                             PlayerMetadataRow(
+                              editorial: true,
+                              trailing: _TrackActions(song: song),
                               song: song,
                               streamInfo: state.currentStreamInfo,
                               onArtistTap: _openArtistPage,
                               onProvenanceTap: onProvenanceTap,
                             ),
+                            if (state.currentStreamInfo == null &&
+                                song.source != MusicSource.local)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: PrismSpacing.gutter,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                      padding: EdgeInsets.zero,
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    onPressed: onProvenanceTap,
+                                    icon: const Icon(
+                                      Icons.graphic_eq_rounded,
+                                      size: PrismIconSize.sm,
+                                    ),
+                                    label: const Text('Audio details'),
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
                     ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-            child: state.isLoading &&
-                    state.loadingStage != PlayerLoadingStage.none
-                ? SizedBox(
-                    height: 32,
-                    child: Center(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox.square(
-                            dimension: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: accent,
+          if (state.isLoading ||
+              (state.isPlaying &&
+                  VisualizerService.instance.style != VisualizerStyle.off))
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+              child:
+                  state.isLoading &&
+                      state.loadingStage != PlayerLoadingStage.none
+                  ? SizedBox(
+                      height: 32,
+                      child: Center(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: accent,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            state.loadingStage.displayLabel,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w600,
+                            const SizedBox(width: 8),
+                            Text(
+                              state.loadingStage.displayLabel,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
+                    )
+                  : AudioVisualizerWidget(
+                      isPlaying: state.status == PlayerStatus.playing,
+                      dominantColor: _dominantColor,
+                      height: 32,
                     ),
-                  )
-                : AudioVisualizerWidget(
-                    isPlaying: state.status == PlayerStatus.playing,
-                    dominantColor: _dominantColor,
-                    height: 32,
-                  ),
-          ),
+            ),
           const SizedBox(height: 4),
           const PlayerSliderWidget(),
+          const SizedBox(height: 6),
+          PlayerControlsSection(state: state, showModes: true),
           const SizedBox(height: 12),
-          PlayerControlsSection(state: state),
-          const SizedBox(height: 8),
-          PlayerActionBar(
+          _ModernActions(
             song: song,
             state: state,
             showLyrics: _showLyrics,
@@ -513,7 +600,20 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _buildHeader(BuildContext context, ThemeData theme, Song song) {
     final accent = _effectiveAccent(theme);
 
-    Widget buildTitle({CrossAxisAlignment alignment = CrossAxisAlignment.center}) {
+    final modern =
+        SettingsService.instance.playerUiStyle == PlayerUiStyle.modern &&
+        MediaQuery.orientationOf(context) == Orientation.portrait;
+    Widget buildTitle({
+      CrossAxisAlignment alignment = CrossAxisAlignment.center,
+    }) {
+      if (modern) {
+        return Text(
+          _showLyrics ? 'Lyrics' : 'Now playing',
+          style: theme.textTheme.titleSmall,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
+      }
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: alignment,
@@ -561,38 +661,40 @@ class _PlayerPageState extends State<PlayerPage> {
                   : null,
             ),
           ),
-          StreamBuilder<CastState>(
-            stream: CastService.instance.stateStream,
-            initialData: CastService.instance.state,
-            builder: (context, _) {
-              final isCasting = CastService.instance.isCasting;
-              return IconButton(
-                visualDensity: density,
-                onPressed: () => showCastDevicePickerDialog(context),
-                tooltip: isCasting
-                    ? 'Casting to ${CastService.instance.currentDevice?.name}'
-                    : 'Cast audio to speaker',
-                icon: Icon(
-                  isCasting
-                      ? Icons.cast_connected_rounded
-                      : Icons.cast_rounded,
-                  color: isCasting ? accent : null,
-                ),
-              );
-            },
-          ),
+          if (!modern)
+            StreamBuilder<CastState>(
+              stream: CastService.instance.stateStream,
+              initialData: CastService.instance.state,
+              builder: (context, _) {
+                final isCasting = CastService.instance.isCasting;
+                return IconButton(
+                  visualDensity: density,
+                  onPressed: () => showCastDevicePickerDialog(context),
+                  tooltip: isCasting
+                      ? 'Casting to ${CastService.instance.currentDevice?.name}'
+                      : 'Cast audio to speaker',
+                  icon: Icon(
+                    isCasting
+                        ? Icons.cast_connected_rounded
+                        : Icons.cast_rounded,
+                    color: isCasting ? accent : null,
+                  ),
+                );
+              },
+            ),
           IconButton(
             visualDensity: density,
             onPressed: () => showPlayerEqualizerSheet(context),
             tooltip: 'Equalizer',
             icon: const Icon(Icons.equalizer_rounded),
           ),
-          IconButton(
-            visualDensity: density,
-            onPressed: () => showPlayerOptionsMenu(context, song),
-            tooltip: 'More',
-            icon: const Icon(Icons.more_vert_rounded),
-          ),
+          if (!modern)
+            IconButton(
+              visualDensity: density,
+              onPressed: () => showPlayerOptionsMenu(context, song),
+              tooltip: 'Player options',
+              icon: const Icon(Icons.more_vert_rounded),
+            ),
         ],
       );
     }
@@ -643,19 +745,16 @@ class _PlayerPageState extends State<PlayerPage> {
                 );
                 final actions = buildActions(density);
 
-                if (width >= 520) {
+                if (width >= 520 ||
+                    (modern &&
+                        width >= 340 &&
+                        MediaQuery.textScalerOf(context).scale(14) <= 17)) {
                   return Stack(
                     alignment: Alignment.center,
                     children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: closeBtn,
-                      ),
+                      Align(alignment: Alignment.centerLeft, child: closeBtn),
                       buildTitle(),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: actions,
-                      ),
+                      Align(alignment: Alignment.centerRight, child: actions),
                     ],
                   );
                 }
@@ -687,13 +786,172 @@ class _PlayerPageState extends State<PlayerPage> {
       errorMessage: state.errorMessage!,
       onRetry: () {
         context.read<PlayerBloc>().add(
-              PlaySongEvent(
-                song: song,
-                queue: state.queue,
-                queueIndex: state.queueIndex,
-              ),
-            );
+          PlaySongEvent(
+            song: song,
+            queue: state.queue,
+            queueIndex: state.queueIndex,
+          ),
+        );
       },
+    );
+  }
+}
+
+class _TrackActions extends StatelessWidget {
+  const _TrackActions({required this.song});
+  final Song song;
+  @override
+  Widget build(BuildContext context) {
+    final liked = context.select<LibraryBloc, bool>(
+      (bloc) => bloc.state.isSongLiked(song.id),
+    );
+    final offline =
+        context.select<LibraryBloc, bool>(
+          (bloc) => bloc.state.isSongDownloaded(song.id),
+        ) ||
+        song.source == MusicSource.local;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PlayerActionBar.likeButton(context, song, liked),
+        IconButton(
+          tooltip: offline ? 'Available offline' : 'Download',
+          icon: Icon(
+            offline ? Icons.offline_pin_rounded : Icons.file_download_rounded,
+          ),
+          onPressed: offline
+              ? null
+              : () {
+                  context.read<PlayerBloc>().add(DownloadSongEvent(song));
+                  showPrismToast(context, 'Downloading “${song.title}”…');
+                },
+        ),
+      ],
+    );
+  }
+}
+
+class _ModernActions extends StatelessWidget {
+  const _ModernActions({
+    required this.song,
+    required this.state,
+    required this.showLyrics,
+    required this.onToggleLyrics,
+  });
+  final Song song;
+  final PlayerState state;
+  final bool showLyrics;
+  final VoidCallback onToggleLyrics;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    Widget tile(
+      String label,
+      IconData icon,
+      VoidCallback? tap, {
+      bool selected = false,
+    }) {
+      final color = tap == null
+          ? theme.disabledColor
+          : selected
+          ? scheme.primary
+          : scheme.onSurface;
+      return Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.xxs),
+          child: Material(
+            color: Color.alphaBlend(
+              scheme.primary.withValues(alpha: selected ? .16 : .055),
+              scheme.surface.withValues(alpha: .66),
+            ),
+            borderRadius: BorderRadius.circular(PrismRadius.md),
+            child: Tooltip(
+              message: label,
+              child: InkWell(
+                onTap: tap,
+                borderRadius: BorderRadius.circular(PrismRadius.md),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: PrismSpacing.sm,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, color: color, size: PrismIconSize.md),
+                      const SizedBox(height: PrismSpacing.xs),
+                      Text(
+                        label,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: color,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.md),
+      child: Row(
+        children: [
+          tile('Lyrics', Icons.lyrics_rounded, () {
+            if (state.isVideoMode) {
+              context.read<PlayerBloc>().add(const ToggleVideoModeEvent(false));
+            }
+            onToggleLyrics();
+          }, selected: showLyrics),
+          tile(
+            'Queue',
+            Icons.queue_music_rounded,
+            () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              builder: (_) => const PlayerQueueSheet(),
+            ),
+          ),
+          tile(
+            state.isVideoMode ? 'Audio' : 'Video',
+            state.isVideoMode
+                ? Icons.music_note_rounded
+                : Icons.ondemand_video_rounded,
+            state.hasVideoAvailable || state.isVideoMode
+                ? () {
+                    if (showLyrics) onToggleLyrics();
+                    context.read<PlayerBloc>().add(
+                      ToggleVideoModeEvent(!state.isVideoMode),
+                    );
+                  }
+                : null,
+            selected: state.isVideoMode,
+          ),
+          StreamBuilder<CastState>(
+            stream: CastService.instance.stateStream,
+            initialData: CastService.instance.state,
+            builder: (context, _) => tile(
+              'Cast',
+              CastService.instance.isCasting
+                  ? Icons.cast_connected_rounded
+                  : Icons.cast_rounded,
+              () => showCastDevicePickerDialog(context),
+              selected: CastService.instance.isCasting,
+            ),
+          ),
+          tile(
+            'More',
+            Icons.more_horiz_rounded,
+            () => showPlayerOptionsMenu(context, song),
+          ),
+        ],
+      ),
     );
   }
 }

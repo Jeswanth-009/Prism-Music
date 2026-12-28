@@ -7,10 +7,10 @@ import '../../blocs/player/player.dart';
 import '../../pages/player_page.dart';
 import '../../theme/prism_theme.dart';
 import '../prism/prism_artwork.dart';
-import '../prism/prism_glass_surface.dart';
+
 import 'crossfade_visualizer_badge.dart';
 
-/// Persistent compact player above the navigation pill. Tap opens the
+/// Persistent compact player above navigation. Tap opens the
 /// full player.
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
@@ -50,6 +50,7 @@ class MiniPlayer extends StatelessWidget {
       buildWhen: (prev, curr) =>
           prev.currentSong?.playableId != curr.currentSong?.playableId ||
           prev.status != curr.status ||
+          prev.duration != curr.duration ||
           prev.isPlaying != curr.isPlaying ||
           prev.isBuffering != curr.isBuffering ||
           prev.isCrossfading != curr.isCrossfading ||
@@ -70,7 +71,12 @@ class MiniPlayer extends StatelessWidget {
           label: 'Open player for ${song.title}',
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.md),
-            child: PrismGlassSurface(
+            child: Material(
+              clipBehavior: Clip.antiAlias,
+              color: Color.alphaBlend(
+                scheme.primary.withValues(alpha: .065),
+                scheme.surfaceContainerLow,
+              ),
               borderRadius: BorderRadius.circular(PrismRadius.md),
               child: GestureDetector(
                 onVerticalDragEnd: (details) {
@@ -91,7 +97,7 @@ class MiniPlayer extends StatelessWidget {
                   }
                 },
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 60),
+                  constraints: const BoxConstraints(minHeight: 52),
                   child: InkWell(
                     onTap: () => _openPlayer(context),
                     child: Column(
@@ -100,197 +106,221 @@ class MiniPlayer extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.fromLTRB(
                             PrismSpacing.sm + 2,
-                            PrismSpacing.sm,
+                            0,
                             PrismSpacing.xs + 2,
-                            PrismSpacing.sm - 2,
+                            0,
                           ),
                           child: Row(
-                          children: [
-                            Hero(
-                              tag:
-                                  'album_art_${song.youtubeId ?? song.id}',
-                              child: SizedBox.square(
-                                dimension: 44,
-                                child: PrismArtwork(
-                                  url: song.thumbnailUrl,
-                                  width: 44,
-                                  height: 44,
-                                  borderRadius: PrismRadius.sm - 2,
+                            children: [
+                              Hero(
+                                tag: 'album_art_${song.youtubeId ?? song.id}',
+                                child: SizedBox.square(
+                                  dimension: 36,
+                                  child: PrismArtwork(
+                                    url: song.thumbnailUrl,
+                                    width: 36,
+                                    height: 36,
+                                    borderRadius: PrismRadius.sm - 2,
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: PrismSpacing.md),
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          song.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.titleSmall,
-                                        ),
-                                      ),
-                                      if (state.repeatMode != RepeatMode.off ||
-                                          state.isShuffleEnabled) ...[
-                                        const SizedBox(width: 4),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 4,
-                                            vertical: 1.5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: scheme.primaryContainer
-                                                .withValues(alpha: 0.7),
-                                            borderRadius:
-                                                BorderRadius.circular(PrismRadius.xs),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              if (state.isShuffleEnabled) ...[
-                                                Icon(
-                                                  Icons.shuffle_rounded,
-                                                  size: PrismIconSize.xs,
-                                                  color: scheme
-                                                      .onPrimaryContainer,
-                                                ),
-                                                if (state.repeatMode !=
-                                                    RepeatMode.off)
-                                                  const SizedBox(width: 2),
-                                              ],
-                                              if (state.repeatMode ==
-                                                  RepeatMode.one)
-                                                Icon(
-                                                  Icons.repeat_one_rounded,
-                                                  size: PrismIconSize.xs,
-                                                  color: scheme
-                                                      .onPrimaryContainer,
-                                                )
-                                              else if (state.repeatMode ==
-                                                  RepeatMode.all)
-                                                Icon(
-                                                  Icons.repeat_rounded,
-                                                  size: PrismIconSize.xs,
-                                                  color: scheme
-                                                      .onPrimaryContainer,
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                  const SizedBox(height: 1),
-                                  if (state.status == PlayerStatus.error)
-                                    Text(
-                                      state.errorMessage != null
-                                          ? ErrorMessageMapper.map(state.errorMessage!)
-                                          : 'Playback error · Tap to retry',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: scheme.error,
-                                      ),
-                                    )
-                                  else if (state.status == PlayerStatus.completed)
-                                    Text(
-                                      'Queue finished · Tap to replay',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: scheme.primary,
-                                      ),
-                                    )
-                                  else if (state.isLoading &&
-                                      state.loadingStage != PlayerLoadingStage.none)
-                                    Row(
-                                      children: [
-                                        SizedBox.square(
-                                          dimension: 10,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 1.5,
-                                            color: scheme.primary,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Text(
-                                            state.loadingStage.displayLabel,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color: scheme.primary,
-                                                ),
-                                          ),
-                                        ),
-                                      ],
-                                    )
-                                  else
+                              const SizedBox(width: PrismSpacing.md),
+                              Expanded(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
                                     Row(
                                       children: [
                                         Expanded(
                                           child: Text(
-                                            song.artist,
+                                            song.title,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color: scheme.onSurfaceVariant,
-                                                ),
+                                            style: theme.textTheme.titleSmall,
                                           ),
                                         ),
-                                        if (state.isCrossfading) ...[
+                                        if (state.repeatMode !=
+                                                RepeatMode.off ||
+                                            state.isShuffleEnabled) ...[
                                           const SizedBox(width: 4),
-                                          const CrossfadeVisualizerBadge(
-                                            isCrossfading: true,
-                                            compact: true,
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 4,
+                                              vertical: 1.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: scheme.primaryContainer
+                                                  .withValues(alpha: 0.7),
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    PrismRadius.xs,
+                                                  ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (state.isShuffleEnabled) ...[
+                                                  Icon(
+                                                    Icons.shuffle_rounded,
+                                                    size: PrismIconSize.xs,
+                                                    color: scheme
+                                                        .onPrimaryContainer,
+                                                  ),
+                                                  if (state.repeatMode !=
+                                                      RepeatMode.off)
+                                                    const SizedBox(width: 2),
+                                                ],
+                                                if (state.repeatMode ==
+                                                    RepeatMode.one)
+                                                  Icon(
+                                                    Icons.repeat_one_rounded,
+                                                    size: PrismIconSize.xs,
+                                                    color: scheme
+                                                        .onPrimaryContainer,
+                                                  )
+                                                else if (state.repeatMode ==
+                                                    RepeatMode.all)
+                                                  Icon(
+                                                    Icons.repeat_rounded,
+                                                    size: PrismIconSize.xs,
+                                                    color: scheme
+                                                        .onPrimaryContainer,
+                                                  ),
+                                              ],
+                                            ),
                                           ),
                                         ],
                                       ],
                                     ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            _MiniAction(
-                              label: state.status == PlayerStatus.error
-                                  ? 'Retry'
-                                  : (state.status == PlayerStatus.completed
-                                      ? 'Replay'
-                                      : (state.isPlaying ? 'Pause' : 'Play')),
-                              icon: state.isBuffering
-                                  ? null
-                                  : state.status == PlayerStatus.error
-                                      ? Icons.refresh_rounded
-                                      : (state.status == PlayerStatus.completed
-                                          ? Icons.replay_rounded
-                                          : (state.isPlaying
-                                              ? Icons.pause_rounded
-                                              : Icons.play_arrow_rounded)),
-                              onPressed: () {
-                                if (state.status == PlayerStatus.completed) {
-                                  final replaySong = state.queue.isNotEmpty
-                                      ? state.queue.first
-                                      : state.currentSong;
-                                  if (replaySong != null) {
-                                    context.read<PlayerBloc>().add(
-                                          PlaySongEvent(
-                                            song: replaySong,
-                                            queue: state.queue,
-                                            queueIndex: 0,
+                                    const SizedBox(height: 1),
+                                    if (state.status == PlayerStatus.error)
+                                      Text(
+                                        state.errorMessage != null
+                                            ? ErrorMessageMapper.map(
+                                                state.errorMessage!,
+                                              )
+                                            : 'Playback error · Tap to retry',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(color: scheme.error),
+                                      )
+                                    else if (state.status ==
+                                        PlayerStatus.completed)
+                                      Text(
+                                        'Queue finished · Tap to replay',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(color: scheme.primary),
+                                      )
+                                    else if (state.isLoading &&
+                                        state.loadingStage !=
+                                            PlayerLoadingStage.none)
+                                      Row(
+                                        children: [
+                                          SizedBox.square(
+                                            dimension: 10,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 1.5,
+                                              color: scheme.primary,
+                                            ),
                                           ),
-                                        );
-                                  }
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              state.loadingStage.displayLabel,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color: scheme.primary,
+                                                  ),
+                                            ),
+                                          ),
+                                        ],
+                                      )
+                                    else
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              song.artist,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color:
+                                                        scheme.onSurfaceVariant,
+                                                  ),
+                                            ),
+                                          ),
+                                          if (state.isCrossfading) ...[
+                                            const SizedBox(width: 4),
+                                            const CrossfadeVisualizerBadge(
+                                              isCrossfading: true,
+                                              compact: true,
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              if ((song.duration.inSeconds > 0 ||
+                                      state.duration.inSeconds > 0) &&
+                                  MediaQuery.sizeOf(context).width >= 350 &&
+                                  MediaQuery.textScalerOf(context).scale(12) <
+                                      15)
+                                Text(
+                                  state.duration > Duration.zero
+                                      ? song
+                                            .copyWith(duration: state.duration)
+                                            .durationFormatted
+                                      : song.durationFormatted,
+                                  style: PrismText.tabular(
+                                    theme.textTheme.labelSmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              const SizedBox(width: 4),
+                              _MiniAction(
+                                label: state.status == PlayerStatus.error
+                                    ? 'Retry'
+                                    : (state.status == PlayerStatus.completed
+                                          ? 'Replay'
+                                          : (state.isPlaying ||
+                                                    state.isBuffering
+                                                ? 'Pause'
+                                                : 'Play')),
+                                icon: state.status == PlayerStatus.error
+                                    ? Icons.refresh_rounded
+                                    : (state.status == PlayerStatus.completed
+                                          ? Icons.replay_rounded
+                                          : (state.isPlaying ||
+                                                    state.isBuffering
+                                                ? Icons.pause_rounded
+                                                : Icons.play_arrow_rounded)),
+                                onPressed: () {
+                                  if (state.status == PlayerStatus.completed) {
+                                    final replaySong = state.queue.isNotEmpty
+                                        ? state.queue.first
+                                        : state.currentSong;
+                                    if (replaySong != null) {
+                                      context.read<PlayerBloc>().add(
+                                        PlaySongEvent(
+                                          song: replaySong,
+                                          queue: state.queue,
+                                          queueIndex: 0,
+                                        ),
+                                      );
+                                    }
                                   } else {
                                     context.read<PlayerBloc>().add(
-                                          const TogglePlayPauseEvent(),
-                                        );
+                                      const TogglePlayPauseEvent(),
+                                    );
                                   }
                                 },
                               ),
@@ -298,9 +328,9 @@ class MiniPlayer extends StatelessWidget {
                                 label: 'Next',
                                 icon: Icons.skip_next_rounded,
                                 onPressed: state.canSkipNext
-                                    ? () => context
-                                        .read<PlayerBloc>()
-                                        .add(const NextEvent())
+                                    ? () => context.read<PlayerBloc>().add(
+                                        const NextEvent(),
+                                      )
                                     : null,
                               ),
                             ],
@@ -324,6 +354,8 @@ class MiniPlayer extends StatelessWidget {
 
 class _MiniProgressBar extends StatelessWidget {
   const _MiniProgressBar({required this.color});
+  Color schemeTrack(BuildContext context) =>
+      Theme.of(context).colorScheme.onSurface.withValues(alpha: .12);
 
   final Color color;
 
@@ -336,14 +368,14 @@ class _MiniProgressBar extends StatelessWidget {
 
     Widget buildBar(double progress) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: PrismRadius.md),
+        padding: EdgeInsets.zero,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(PrismRadius.pill),
           child: LinearProgressIndicator(
             minHeight: 2,
             value: progress,
             color: color,
-            backgroundColor: Colors.transparent,
+            backgroundColor: schemeTrack(context),
           ),
         ),
       );
@@ -358,8 +390,10 @@ class _MiniProgressBar extends StatelessWidget {
 
     return BlocSelector<PlayerBloc, PlayerState, double>(
       selector: (s) => s.duration.inMilliseconds > 0
-          ? (s.position.inMilliseconds / s.duration.inMilliseconds)
-              .clamp(0.0, 1.0)
+          ? (s.position.inMilliseconds / s.duration.inMilliseconds).clamp(
+              0.0,
+              1.0,
+            )
           : 0.0,
       builder: (context, progress) => buildBar(progress),
     );
@@ -435,4 +469,3 @@ class PrismPersistentMiniPlayer extends StatelessWidget {
     );
   }
 }
-

@@ -15,6 +15,8 @@ class PlayerMetadataRow extends StatelessWidget {
     required this.onArtistTap,
     this.onProvenanceTap,
     this.isCrossfading = false,
+    this.editorial = false,
+    this.trailing,
   });
 
   final Song song;
@@ -22,37 +24,65 @@ class PlayerMetadataRow extends StatelessWidget {
   final void Function(String) onArtistTap;
   final VoidCallback? onProvenanceTap;
   final bool isCrossfading;
+  final bool editorial;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 28),
+      padding: EdgeInsets.symmetric(
+        horizontal: editorial ? PrismSpacing.gutter : 28,
+      ),
       child: Column(
+        crossAxisAlignment: editorial
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
         children: [
           if (isCrossfading) ...[
             CrossfadeVisualizerBadge(isCrossfading: isCrossfading),
             const SizedBox(height: 8),
           ],
-          Text(
-            song.title,
-            style: theme.textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.6,
-              height: 1.2,
-            ),
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 8),
-          PlayerClickableArtistText(
-            artistString: song.artist,
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: theme.colorScheme.onSurface.withValues(alpha: .75),
-              fontWeight: FontWeight.w500,
-            ),
-            onArtistTap: onArtistTap,
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: editorial
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.center,
+                  children: [
+                    Text(
+                      song.title,
+                      style:
+                          (editorial
+                                  ? theme.textTheme.headlineSmall
+                                  : theme.textTheme.headlineMedium)
+                              ?.copyWith(
+                                fontFamily: editorial ? 'serif' : null,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.6,
+                                height: 1.2,
+                              ),
+                      textAlign: editorial ? TextAlign.start : TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    PlayerClickableArtistText(
+                      artistString: song.artist,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: theme.colorScheme.onSurface.withValues(
+                          alpha: .75,
+                        ),
+                        fontWeight: FontWeight.w500,
+                      ),
+                      onArtistTap: onArtistTap,
+                    ),
+                  ],
+                ),
+              ),
+              ?trailing,
+            ],
           ),
           if (streamInfo != null || song.source == MusicSource.local) ...[
             const SizedBox(height: 8),
@@ -112,7 +142,9 @@ class PlayerAudioProvenanceBadge extends StatelessWidget {
           break;
         default:
           sourceIcon = Icons.music_note_rounded;
-          sourceName = song.source == MusicSource.spotify ? 'Spotify' : 'Direct';
+          sourceName = song.source == MusicSource.spotify
+              ? 'Spotify'
+              : 'Direct';
           break;
       }
     }
@@ -125,8 +157,9 @@ class PlayerAudioProvenanceBadge extends StatelessWidget {
     final matchConfidence = streamInfo?.matchConfidence;
     final hasMatchConfidence =
         matchConfidence != null && provenance == 'jiosaavn_matched';
-    final matchPercent =
-        matchConfidence != null ? (matchConfidence * 100).round() : null;
+    final matchPercent = matchConfidence != null
+        ? (matchConfidence * 100).round()
+        : null;
 
     return Semantics(
       button: true,
@@ -139,8 +172,9 @@ class PlayerAudioProvenanceBadge extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest
-                  .withValues(alpha: 0.5),
+              color: theme.colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.5,
+              ),
               borderRadius: BorderRadius.circular(PrismRadius.pill),
               border: Border.all(
                 color: theme.colorScheme.outlineVariant.withValues(alpha: 0.25),
@@ -152,11 +186,7 @@ class PlayerAudioProvenanceBadge extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    sourceIcon,
-                    size: 13,
-                    color: theme.colorScheme.primary,
-                  ),
+                  Icon(sourceIcon, size: 13, color: theme.colorScheme.primary),
                   const SizedBox(width: 5),
                   Text(
                     sourceName,
@@ -171,8 +201,9 @@ class PlayerAudioProvenanceBadge extends StatelessWidget {
                     Text(
                       ' · ',
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant
-                            .withValues(alpha: 0.6),
+                        color: theme.colorScheme.onSurfaceVariant.withValues(
+                          alpha: 0.6,
+                        ),
                         fontSize: 10,
                       ),
                     ),
@@ -189,7 +220,9 @@ class PlayerAudioProvenanceBadge extends StatelessWidget {
                     const SizedBox(width: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 5, vertical: 1),
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
                       decoration: BoxDecoration(
                         color: (matchPercent != null && matchPercent >= 85)
                             ? theme.colorScheme.primary.withValues(alpha: 0.15)
@@ -214,8 +247,8 @@ class PlayerAudioProvenanceBadge extends StatelessWidget {
                               fontWeight: FontWeight.w700,
                               color:
                                   (matchPercent != null && matchPercent >= 85)
-                                      ? theme.colorScheme.primary
-                                      : Colors.amber,
+                                  ? theme.colorScheme.primary
+                                  : Colors.amber,
                             ),
                           ),
                         ],
@@ -226,8 +259,9 @@ class PlayerAudioProvenanceBadge extends StatelessWidget {
                   Icon(
                     Icons.info_outline_rounded,
                     size: 11,
-                    color: theme.colorScheme.onSurfaceVariant
-                        .withValues(alpha: 0.5),
+                    color: theme.colorScheme.onSurfaceVariant.withValues(
+                      alpha: 0.5,
+                    ),
                   ),
                 ],
               ),
