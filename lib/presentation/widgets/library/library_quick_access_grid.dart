@@ -4,6 +4,7 @@ import '../../blocs/library/library_state.dart';
 import '../../pages/downloads_page.dart';
 import '../../pages/liked_songs_page.dart';
 import '../../pages/recently_played_page.dart';
+import '../../pages/stats_page.dart';
 import '../../theme/prism_theme.dart';
 import '../common/bouncing_tap_widget.dart';
 
@@ -28,9 +29,11 @@ class LibraryQuickAccessGrid extends StatelessWidget {
     return SliverPadding(
       padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter),
       sliver: SliverGrid(
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 220,
-          mainAxisExtent: 64,
+          mainAxisExtent: MediaQuery.textScalerOf(
+            context,
+          ).scale(56).clamp(56.0, 124.0),
           crossAxisSpacing: PrismSpacing.sm + 2,
           mainAxisSpacing: PrismSpacing.sm + 2,
         ),
@@ -38,18 +41,19 @@ class LibraryQuickAccessGrid extends StatelessWidget {
           _CompactLibraryShortcut(
             icon: Icons.favorite_rounded,
             label: 'Liked songs',
-            meta: '${state.likedSongs.length} ${state.likedSongs.length == 1 ? 'song' : 'songs'}',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const LikedSongsPage()),
-            ),
+            meta:
+                '${state.likedSongs.length} ${state.likedSongs.length == 1 ? 'song' : 'songs'}',
+            onTap: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const LikedSongsPage())),
           ),
           _CompactLibraryShortcut(
             icon: Icons.download_done_rounded,
             label: 'Downloads',
             meta: '${state.downloads.length} offline',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const DownloadsPage()),
-            ),
+            onTap: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const DownloadsPage())),
           ),
           _CompactLibraryShortcut(
             icon: Icons.history_rounded,
@@ -60,10 +64,12 @@ class LibraryQuickAccessGrid extends StatelessWidget {
             ),
           ),
           _CompactLibraryShortcut(
-            icon: Icons.playlist_add_rounded,
-            label: 'New playlist',
-            meta: 'Create list',
-            onTap: onCreatePlaylist,
+            icon: Icons.bar_chart_rounded,
+            label: 'Stats',
+            meta: 'This month',
+            onTap: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const StatsPage())),
           ),
         ]),
       ),
@@ -110,11 +116,7 @@ class _CompactLibraryShortcut extends StatelessWidget {
                 color: spec.accentSoft,
                 borderRadius: BorderRadius.circular(PrismRadius.sm),
               ),
-              child: Icon(
-                icon,
-                size: PrismIconSize.md,
-                color: scheme.primary,
-              ),
+              child: Icon(icon, size: PrismIconSize.md, color: scheme.primary),
             ),
             const SizedBox(width: PrismSpacing.sm + 2),
             Expanded(

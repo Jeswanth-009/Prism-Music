@@ -173,7 +173,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
           onPressed: () => Navigator.of(context).pop(),
           icon: const Icon(Icons.arrow_back_rounded),
         ),
-        title: const Text('Downloads & Offline Storage'),
+        title: const Text('Downloads'),
         actions: [
           if (_isVerifying)
             const Padding(

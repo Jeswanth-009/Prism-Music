@@ -1,3 +1,4 @@
+import '../widgets/prism/prism_collection_header.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -29,7 +30,11 @@ class RecentlyPlayedPage extends StatelessWidget {
     );
   }
 
-  void _playAll(BuildContext context, List<Song> songs, {bool shuffle = false}) {
+  void _playAll(
+    BuildContext context,
+    List<Song> songs, {
+    bool shuffle = false,
+  }) {
     if (songs.isEmpty) return;
     final queue = shuffle ? ([...songs]..shuffle()) : songs;
     context.read<PlayerBloc>().add(
@@ -54,7 +59,8 @@ class RecentlyPlayedPage extends StatelessWidget {
           BlocBuilder<LibraryBloc, LibraryState>(
             builder: (context, state) {
               final hasItems =
-                  state.historyEntries.isNotEmpty || state.recentlyPlayed.isNotEmpty;
+                  state.historyEntries.isNotEmpty ||
+                  state.recentlyPlayed.isNotEmpty;
               if (!hasItems) return const SizedBox.shrink();
               return IconButton(
                 tooltip: 'Clear history',
@@ -84,60 +90,27 @@ class RecentlyPlayedPage extends StatelessWidget {
           final entries = state.historyEntries.isNotEmpty
               ? state.historyEntries
               : songs
-                  .map((s) => HistoryEntry(song: s, playedAt: DateTime.now()))
-                  .toList();
+                    .map((s) => HistoryEntry(song: s, playedAt: DateTime.now()))
+                    .toList();
 
-          final grouped = DateGrouping.groupByPeriod(entries, (e) => e.playedAt);
+          final grouped = DateGrouping.groupByPeriod(
+            entries,
+            (e) => e.playedAt,
+          );
 
           return CustomScrollView(
             physics: const BouncingScrollPhysics(),
             slivers: [
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${Formatters.formatCount(songs.length, 'play')} in recent history',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton.tonalIcon(
-                            onPressed: () => _playAll(context, songs),
-                            icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                            label: const Text('Play all'),
-                            style: FilledButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          IconButton.filledTonal(
-                            tooltip: 'Shuffle history',
-                            onPressed: () => _playAll(context, songs, shuffle: true),
-                            icon: const Icon(Icons.shuffle_rounded, size: 18),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Stored privately on your device. Cleared history does not affect lifetime play statistics.',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.75),
-                        ),
-                      ),
-                    ],
-                  ),
+                child: PrismCollectionHeader(
+                  title: 'Listening history',
+                  artworkUrl: songs.first.thumbnailUrl,
+                  icon: Icons.history_rounded,
+                  metadata:
+                      "${Formatters.formatCount(songs.length, 'play')} in recent history",
+                  subtitle: 'Private to this device',
+                  onPlayAll: () => _playAll(context, songs),
+                  onShuffle: () => _playAll(context, songs, shuffle: true),
                 ),
               ),
               for (final group in grouped.entries) ...[
@@ -163,8 +136,10 @@ class RecentlyPlayedPage extends StatelessWidget {
                       final song = entry.song;
                       return BlocBuilder<PlayerBloc, PlayerState>(
                         buildWhen: (prev, curr) =>
-                            (prev.currentSong?.id == song.id) != (curr.currentSong?.id == song.id) ||
-                            (prev.isPlaying != curr.isPlaying && curr.currentSong?.id == song.id),
+                            (prev.currentSong?.id == song.id) !=
+                                (curr.currentSong?.id == song.id) ||
+                            (prev.isPlaying != curr.isPlaying &&
+                                curr.currentSong?.id == song.id),
                         builder: (context, playerState) => PrismSongTile(
                           song: song,
                           subtitle:
@@ -178,7 +153,9 @@ class RecentlyPlayedPage extends StatelessWidget {
                                 song.durationFormatted,
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: theme.colorScheme.onSurfaceVariant,
-                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                               const SizedBox(width: 4),
@@ -210,9 +187,7 @@ class RecentlyPlayedPage extends StatelessWidget {
                   ),
                 ),
               ],
-              const SliverToBoxAdapter(
-                child: SizedBox(height: 32),
-              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 32)),
             ],
           );
         },

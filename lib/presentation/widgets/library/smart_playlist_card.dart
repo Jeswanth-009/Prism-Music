@@ -16,91 +16,42 @@ class SmartPlaylistCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final spec = context.prismSpec;
     final hue = smartPlaylist.gradientColors.first;
 
-    return InkWell(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => SmartPlaylistPage(smartPlaylist: smartPlaylist),
-          ),
-        );
-      },
-      borderRadius: BorderRadius.circular(PrismRadius.lg),
-      child: Container(
-        width: 170,
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: PrismSpacing.xs),
+      leading: Container(
+        width: 42,
+        height: 42,
         decoration: BoxDecoration(
           color: Color.alphaBlend(
-            hue.withValues(alpha: 0.14),
+            hue.withValues(alpha: .16),
             theme.colorScheme.surfaceContainer,
           ),
-          borderRadius: BorderRadius.circular(PrismRadius.lg),
-          border: Border.all(color: spec.hairline),
+          borderRadius: BorderRadius.circular(PrismRadius.sm),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(PrismSpacing.md + 2),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(PrismSpacing.sm),
-                    decoration: BoxDecoration(
-                      color: hue.withValues(alpha: 0.16),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      smartPlaylist.icon,
-                      color: hue,
-                      size: PrismIconSize.md,
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: PrismSpacing.sm,
-                      vertical: PrismSpacing.xxs + 1,
-                    ),
-                    decoration: BoxDecoration(
-                      color: hue.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(PrismRadius.xs),
-                    ),
-                    child: Text(
-                      '${smartPlaylist.trackCount}',
-                      style: PrismText.tabular(
-                        theme.textTheme.labelSmall?.copyWith(color: hue),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: PrismSpacing.lg),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    smartPlaylist.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: PrismSpacing.xxs),
-                  Text(
-                    smartPlaylist.subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+        child: Icon(smartPlaylist.icon, color: theme.colorScheme.primary),
+      ),
+      title: Text(smartPlaylist.title, style: theme.textTheme.titleSmall),
+      subtitle: Text(
+        smartPlaylist.subtitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '${smartPlaylist.trackCount}',
+            style: theme.textTheme.labelSmall,
           ),
+          const Icon(Icons.chevron_right_rounded),
+        ],
+      ),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SmartPlaylistPage(smartPlaylist: smartPlaylist),
         ),
       ),
     );

@@ -26,13 +26,11 @@ class LibraryPlaylistCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final spec = context.prismSpec;
     return Material(
-      color: theme.colorScheme.surfaceContainer,
+      color: Colors.transparent,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PrismRadius.lg),
-        side: BorderSide(color: spec.hairline),
+        borderRadius: BorderRadius.circular(PrismRadius.md),
       ),
       child: InkWell(
         onTap: onTap,
@@ -46,6 +44,7 @@ class LibraryPlaylistCard extends StatelessWidget {
                   PrismArtwork(
                     url: playlist.thumbnailUrl ?? '',
                     fit: BoxFit.cover,
+                    borderRadius: PrismRadius.md,
                   ),
                   if (_sourceLabel != null)
                     Positioned(
@@ -57,32 +56,49 @@ class LibraryPlaylistCard extends StatelessWidget {
                         label: _sourceLabel!.$1,
                       ),
                     ),
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: LibraryCardMenuButton(
-                      playlist: playlist,
-                      onPlay: onPlay,
-                      onRename: onRename,
-                      onExport: onExport,
-                      onDelete: onDelete,
+                  if (playlist.trackCount > 0)
+                    Positioned(
+                      right: PrismSpacing.xs,
+                      bottom: PrismSpacing.xs,
+                      child: Material(
+                        color: PrismColors.scrimHeavy,
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          tooltip: 'Play playlist',
+                          icon: const Icon(
+                            Icons.play_arrow_rounded,
+                            color: PrismColors.onScrim,
+                          ),
+                          onPressed: onPlay,
+                        ),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              padding: const EdgeInsets.fromLTRB(2, 4, 2, 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    playlist.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          playlist.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall,
+                        ),
+                      ),
+                      LibraryCardMenuButton(
+                        playlist: playlist,
+                        onPlay: onPlay,
+                        onRename: onRename,
+                        onExport: onExport,
+                        onDelete: onDelete,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -163,12 +179,11 @@ class LibraryCardMenuButton extends StatelessWidget {
     final count = playlist.trackCount;
 
     return Theme(
-      data: theme.copyWith(
-        splashFactory: NoSplash.splashFactory,
-      ),
+      data: theme.copyWith(splashFactory: NoSplash.splashFactory),
       child: PopupMenuButton<String>(
         tooltip: 'Playlist options',
         padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
         icon: Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(

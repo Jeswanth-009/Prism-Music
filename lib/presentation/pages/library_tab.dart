@@ -24,6 +24,7 @@ import '../widgets/library/library_stats_card.dart';
 import '../widgets/library/smart_playlist_card.dart';
 import '../widgets/playlist/playlist_export_sheet.dart';
 import '../widgets/prism/prism_dialog.dart';
+import '../widgets/prism/prism_artwork.dart';
 import '../widgets/prism/prism_section_header.dart';
 import '../widgets/prism/prism_sheet.dart';
 import '../widgets/prism/prism_states.dart';
@@ -63,6 +64,7 @@ class _LibraryTabState extends State<LibraryTab>
   ImportCancellationToken? _activeCancelToken;
   final TextEditingController _playlistSearchCtrl = TextEditingController();
   bool _showPlaylistSearch = false;
+  bool _showAllSmart = false;
   Future<List<SmartPlaylist>>? _smartPlaylistsFuture;
 
   @override
@@ -73,8 +75,8 @@ class _LibraryTabState extends State<LibraryTab>
 
   void _refreshSmartPlaylists() {
     if (getIt.isRegistered<SmartPlaylistService>()) {
-      _smartPlaylistsFuture =
-          getIt<SmartPlaylistService>().generateSmartPlaylists();
+      _smartPlaylistsFuture = getIt<SmartPlaylistService>()
+          .generateSmartPlaylists();
     }
   }
 
@@ -105,277 +107,236 @@ class _LibraryTabState extends State<LibraryTab>
         },
         child: BlocBuilder<LibraryBloc, LibraryState>(
           builder: (context, state) {
-          if (state.status == LibraryStatus.error) {
-            return Center(
-              child: PrismErrorState(
-                title: 'Could not load library',
-                message: state.errorMessage,
-                onRetry: () =>
-                    context.read<LibraryBloc>().add(const LoadLibraryEvent()),
-              ),
-            );
-          }
-          return CustomScrollView(
-            key: const PageStorageKey('prism_library'),
-            physics: const BouncingScrollPhysics(),
-            slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                PrismSpacing.gutter,
-                PrismSpacing.lg,
-                PrismSpacing.md,
-                0,
-              ),
-              sliver: SliverToBoxAdapter(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+            if (state.status == LibraryStatus.error) {
+              return Center(
+                child: PrismErrorState(
+                  title: 'Could not load library',
+                  message: state.errorMessage,
+                  onRetry: () =>
+                      context.read<LibraryBloc>().add(const LoadLibraryEvent()),
+                ),
+              );
+            }
+            return CustomScrollView(
+              key: const PageStorageKey('prism_library'),
+              physics: const BouncingScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      PrismSpacing.gutter,
+                      PrismSpacing.xs,
+                      PrismSpacing.md,
+                      PrismSpacing.xs,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const PrismLogoMark(size: 24),
+                            const SizedBox(width: PrismSpacing.sm),
+                            Expanded(
+                              child: Text(
+                                'Prism Music',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontFamily: 'serif',
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const SettingsPage(),
+                                ),
+                              ),
+                              icon: const Icon(Icons.settings_rounded),
+                              tooltip: 'Settings',
+                            ),
+                          ],
+                        ),
+                        Text('Your Library', style: theme.textTheme.titleLarge),
+                        const SizedBox(height: PrismSpacing.xs),
+                      ],
+                    ),
+                  ),
+                ),
+                LibraryQuickAccessGrid(
+                  state: state,
+                  onCreatePlaylist: _createPlaylist,
+                ),
+                LibraryPlaylistsSection(
+                  playlists: state.playlists,
+                  showSearch: _showPlaylistSearch,
+                  searchController: _playlistSearchCtrl,
+                  onToggleSearch: () {
+                    setState(() {
+                      _showPlaylistSearch = !_showPlaylistSearch;
+                      if (!_showPlaylistSearch) {
+                        _playlistSearchCtrl.clear();
+                      }
+                    });
+                  },
+                  onSearchChanged: (_) => setState(() {}),
+                  onCreatePlaylist: _createPlaylist,
+                  onPlayPlaylist: _playPlaylist,
+                  onRenamePlaylist: _renamePlaylist,
+                  onExportPlaylist: _exportPlaylist,
+                  onDeletePlaylist: _deletePlaylist,
+                ),
+                SliverToBoxAdapter(
+                  child: FutureBuilder<List<SmartPlaylist>>(
+                    future: _smartPlaylistsFuture,
+                    builder: (context, snapshot) {
+                      final smartLists = snapshot.data ?? const [];
+                      if (smartLists.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Column(
                         children: [
-                          Text(
-                            'Library',
-                            style: theme.textTheme.headlineLarge,
+                          PrismSectionHeader(
+                            title: 'Smart Playlists',
+                            actionLabel: smartLists.length > 2
+                                ? (_showAllSmart ? 'Show less' : 'See all')
+                                : null,
+                            onAction: () =>
+                                setState(() => _showAllSmart = !_showAllSmart),
                           ),
-                          const SizedBox(height: PrismSpacing.xxs + 1),
-                          Text(
-                            'Your music, all in one place.',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: PrismSpacing.gutter,
+                            ),
+                            child: Column(
+                              children: [
+                                for (final smartPlaylist in smartLists.take(
+                                  _showAllSmart ? smartLists.length : 2,
+                                ))
+                                  SmartPlaylistCard(
+                                    smartPlaylist: smartPlaylist,
+                                  ),
+                              ],
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const SettingsPage(),
-                        ),
-                      ),
-                      icon: const Icon(Icons.settings_rounded),
-                      tooltip: 'Settings',
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SliverPadding(padding: EdgeInsets.only(top: PrismSpacing.xl)),
-            LibraryQuickAccessGrid(
-              state: state,
-              onCreatePlaylist: _createPlaylist,
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                PrismSpacing.gutter,
-                PrismSpacing.md,
-                PrismSpacing.gutter,
-                0,
-              ),
-              sliver: SliverToBoxAdapter(
-                child: BlocListener<LibraryBloc, LibraryState>(
-                  listenWhen: (prev, next) =>
-                      prev.status != next.status &&
-                      (next.status == LibraryStatus.importing ||
-                          prev.status == LibraryStatus.importing),
-                  listener: (context, importState) {
-                    if (importState.status == LibraryStatus.importing) {
-                      showPrismToast(
-                          context, 'Importing playlist in background…');
-                    }
-                  },
-                  child: LibraryImportTile(
-                    onTap: _importPlaylist,
-                    isImporting: state.status == LibraryStatus.importing,
-                    importProgress: state.importProgress,
-                    currentTrack: state.importCurrentTrack,
-                    totalTracks: state.importTotalTracks,
-                    onCancel: () {
-                      _activeCancelToken?.cancel();
-                      context
-                          .read<LibraryBloc>()
-                          .add(const CancelImportEvent());
+                      );
                     },
                   ),
                 ),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                PrismSpacing.gutter,
-                PrismSpacing.sm + 2,
-                PrismSpacing.gutter,
-                0,
-              ),
-              sliver: SliverToBoxAdapter(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(PrismRadius.lg),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const PodcastsPage(),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      PrismSpacing.gutter,
+                      PrismSpacing.sm,
+                      PrismSpacing.gutter,
+                      0,
+                    ),
+                    child: BlocListener<LibraryBloc, LibraryState>(
+                      listenWhen: (prev, next) =>
+                          prev.status != next.status &&
+                          next.status == LibraryStatus.importing,
+                      listener: (context, importState) => showPrismToast(
+                        context,
+                        'Importing playlist in background…',
                       ),
-                    );
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: PrismSpacing.lg,
-                      vertical: PrismSpacing.md + 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .surfaceContainerHigh
-                          .withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(PrismRadius.lg),
-                      border: Border.all(color: context.prismSpec.hairline),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(PrismSpacing.sm),
-                          decoration: BoxDecoration(
-                            color: context.prismSpec.accentSoft,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.podcasts_rounded,
-                            color: Theme.of(context).colorScheme.primary,
-                            size: PrismIconSize.lg,
-                          ),
-                        ),
-                        const SizedBox(width: PrismSpacing.md + 2),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Podcasts & Shows',
-                                style: theme.textTheme.titleMedium,
-                              ),
-                              Text(
-                                'Explore shows, subscribe & stream episodes',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color:
-                                      theme.colorScheme.onSurfaceVariant,
+                      child: state.status == LibraryStatus.importing
+                          ? LibraryImportTile(
+                              onTap: _importPlaylist,
+                              isImporting: true,
+                              importProgress: state.importProgress,
+                              currentTrack: state.importCurrentTrack,
+                              totalTracks: state.importTotalTracks,
+                              onCancel: () {
+                                _activeCancelToken?.cancel();
+                                context.read<LibraryBloc>().add(
+                                  const CancelImportEvent(),
+                                );
+                              },
+                            )
+                          : Row(
+                              children: [
+                                Expanded(
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: _importPlaylist,
+                                    icon: const Icon(Icons.download_rounded),
+                                    label: const Text('Import'),
+                                  ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: PrismSpacing.sm),
+                                Expanded(
+                                  child: FilledButton.icon(
+                                    onPressed: _createPlaylist,
+                                    icon: const Icon(Icons.add_rounded),
+                                    label: const Text('Create'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: PrismSpacing.gutter,
+                    ),
+                    leading: Icon(
+                      Icons.podcasts_rounded,
+                      color: theme.colorScheme.primary,
+                    ),
+                    title: const Text('Podcasts & Shows'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const PodcastsPage()),
+                    ),
+                  ),
+                ),
+                LibraryArtistsSection(artists: state.favoriteArtists),
+                const SliverToBoxAdapter(
+                  child: PrismSectionHeader(
+                    title: 'Listening overview',
+                    padding: EdgeInsets.fromLTRB(20, 28, 20, 6),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      children: [
+                        LibraryStatsCard(
+                          totalPlays: state.stats?.totalPlays ?? 0,
+                          uniqueSongs: state.stats?.uniqueSongs ?? 0,
+                          topArtist: state.stats?.topArtist,
+                          mostPlayed: state.stats?.mostPlayedSong?.title,
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const StatsPage(),
+                            ),
                           ),
                         ),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          color: theme.colorScheme.onSurfaceVariant,
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const StatsPage(),
+                            ),
+                          ),
+                          icon: const Icon(Icons.bar_chart_rounded, size: 18),
+                          label: const Text('Full listening stats'),
                         ),
                       ],
                     ),
                   ),
                 ),
-              ),
-            ),
-            LibraryArtistsSection(artists: state.favoriteArtists),
-            const SliverToBoxAdapter(
-              child: PrismSectionHeader(
-                title: 'Smart Playlists',
-                padding: EdgeInsets.fromLTRB(
-                  PrismSpacing.gutter,
-                  PrismSpacing.xl + 4,
-                  PrismSpacing.gutter,
-                  PrismSpacing.md + 2,
+                SliverPadding(
+                  padding: EdgeInsets.only(
+                    bottom: ShellInsets.mainShellBottomPadding(context),
+                  ),
                 ),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: FutureBuilder<List<SmartPlaylist>>(
-                future: _smartPlaylistsFuture,
-                builder: (context, snapshot) {
-                  final smartLists = snapshot.data ?? const [];
-                  if (smartLists.isEmpty) {
-                    return const SizedBox.shrink();
-                  }
-                  return SizedBox(
-                    height: 124,
-                    child: ListView.separated(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: PrismSpacing.gutter,
-                      ),
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
-                      itemCount: smartLists.length,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(width: PrismSpacing.railGap),
-                      itemBuilder: (context, index) =>
-                          SmartPlaylistCard(smartPlaylist: smartLists[index]),
-                    ),
-                  );
-                },
-              ),
-            ),
-            LibraryPlaylistsSection(
-              playlists: state.playlists,
-              showSearch: _showPlaylistSearch,
-              searchController: _playlistSearchCtrl,
-              onToggleSearch: () {
-                setState(() {
-                  _showPlaylistSearch = !_showPlaylistSearch;
-                  if (!_showPlaylistSearch) {
-                    _playlistSearchCtrl.clear();
-                  }
-                });
-              },
-              onSearchChanged: (_) => setState(() {}),
-              onCreatePlaylist: _createPlaylist,
-              onPlayPlaylist: _playPlaylist,
-              onRenamePlaylist: _renamePlaylist,
-              onExportPlaylist: _exportPlaylist,
-              onDeletePlaylist: _deletePlaylist,
-            ),
-            const SliverToBoxAdapter(
-              child: PrismSectionHeader(
-                title: 'Listening overview',
-                padding: EdgeInsets.fromLTRB(20, 28, 20, 6),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  children: [
-                    LibraryStatsCard(
-                      totalPlays: state.stats?.totalPlays ?? 0,
-                      uniqueSongs: state.stats?.uniqueSongs ?? 0,
-                      topArtist: state.stats?.topArtist,
-                      mostPlayed: state.stats?.mostPlayedSong?.title,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const StatsPage(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextButton.icon(
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const StatsPage(),
-                        ),
-                      ),
-                      icon: const Icon(Icons.bar_chart_rounded, size: 18),
-                      label: const Text('Full listening stats'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.only(
-                bottom: ShellInsets.mainShellBottomPadding(context),
-              ),
-            ),
-          ],
-        );
-      },
-    ),
-    ),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -383,10 +344,10 @@ class _LibraryTabState extends State<LibraryTab>
   Future<void> _importPlaylist() async {
     final params =
         await showPrismSheet<({PlaylistImportSource source, String url})>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => const LibraryImportSheet(),
-    );
+          context: context,
+          isScrollControlled: true,
+          builder: (sheetContext) => const LibraryImportSheet(),
+        );
     if (params == null || params.url.isEmpty || !mounted) return;
 
     final bloc = context.read<LibraryBloc>();
@@ -396,41 +357,41 @@ class _LibraryTabState extends State<LibraryTab>
 
     final LibraryEvent importEvent = switch (params.source) {
       PlaylistImportSource.spotify => ImportSpotifyPlaylistEvent(
-          params.url,
-          cancelToken: cancelToken,
-          onDone: (error) {
-            if (!done.isCompleted) done.complete(error);
-          },
-          onResult: (result) {
-            if (mounted) {
-              _showImportSummarySheet(result);
-            }
-          },
-        ),
+        params.url,
+        cancelToken: cancelToken,
+        onDone: (error) {
+          if (!done.isCompleted) done.complete(error);
+        },
+        onResult: (result) {
+          if (mounted) {
+            _showImportSummarySheet(result);
+          }
+        },
+      ),
       PlaylistImportSource.youtube => ImportYouTubePlaylistEvent(
-          params.url,
-          cancelToken: cancelToken,
-          onDone: (error) {
-            if (!done.isCompleted) done.complete(error);
-          },
-          onResult: (result) {
-            if (mounted) {
-              _showImportSummarySheet(result);
-            }
-          },
-        ),
+        params.url,
+        cancelToken: cancelToken,
+        onDone: (error) {
+          if (!done.isCompleted) done.complete(error);
+        },
+        onResult: (result) {
+          if (mounted) {
+            _showImportSummarySheet(result);
+          }
+        },
+      ),
       PlaylistImportSource.appleMusic => ImportAppleMusicPlaylistEvent(
-          params.url,
-          cancelToken: cancelToken,
-          onDone: (error) {
-            if (!done.isCompleted) done.complete(error);
-          },
-          onResult: (result) {
-            if (mounted) {
-              _showImportSummarySheet(result);
-            }
-          },
-        ),
+        params.url,
+        cancelToken: cancelToken,
+        onDone: (error) {
+          if (!done.isCompleted) done.complete(error);
+        },
+        onResult: (result) {
+          if (mounted) {
+            _showImportSummarySheet(result);
+          }
+        },
+      ),
     };
 
     bloc.add(importEvent);
@@ -538,8 +499,9 @@ class _LibraryTabState extends State<LibraryTab>
                     ),
                     const SizedBox(width: 8),
                     FilledButton(
-                      onPressed: () =>
-                          Navigator.of(sheetContext).pop(controller.text.trim()),
+                      onPressed: () => Navigator.of(
+                        sheetContext,
+                      ).pop(controller.text.trim()),
                       child: const Text('Create'),
                     ),
                   ],
@@ -575,8 +537,9 @@ class _LibraryTabState extends State<LibraryTab>
 
   Future<void> _renamePlaylist(Playlist playlist) async {
     final nameController = TextEditingController(text: playlist.name);
-    final descController =
-        TextEditingController(text: playlist.description ?? '');
+    final descController = TextEditingController(
+      text: playlist.description ?? '',
+    );
     try {
       final saved = await showDialog<bool>(
         context: context,
@@ -594,8 +557,9 @@ class _LibraryTabState extends State<LibraryTab>
                   labelText: 'Playlist name',
                   hintText: 'e.g. Chill Beats',
                   filled: true,
-                  fillColor:
-                      Theme.of(dialogCtx).colorScheme.surfaceContainerHigh,
+                  fillColor: Theme.of(
+                    dialogCtx,
+                  ).colorScheme.surfaceContainerHigh,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(PrismRadius.lg),
                     borderSide: BorderSide.none,
@@ -611,8 +575,9 @@ class _LibraryTabState extends State<LibraryTab>
                   labelText: 'Description (optional)',
                   hintText: 'Add an optional description',
                   filled: true,
-                  fillColor:
-                      Theme.of(dialogCtx).colorScheme.surfaceContainerHigh,
+                  fillColor: Theme.of(
+                    dialogCtx,
+                  ).colorScheme.surfaceContainerHigh,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(PrismRadius.lg),
                     borderSide: BorderSide.none,
@@ -639,12 +604,12 @@ class _LibraryTabState extends State<LibraryTab>
         final newDesc = descController.text.trim();
         if (newName.isNotEmpty) {
           context.read<LibraryBloc>().add(
-                RenamePlaylistEvent(
-                  playlistId: playlist.id,
-                  name: newName,
-                  description: newDesc.isEmpty ? null : newDesc,
-                ),
-              );
+            RenamePlaylistEvent(
+              playlistId: playlist.id,
+              name: newName,
+              description: newDesc.isEmpty ? null : newDesc,
+            ),
+          );
           showPrismToast(context, 'Playlist updated');
         }
       }
@@ -665,11 +630,7 @@ class _LibraryTabState extends State<LibraryTab>
       return;
     }
     context.read<PlayerBloc>().add(
-          PlaySongEvent(
-            song: songs.first,
-            queue: songs,
-            queueIndex: 0,
-          ),
-        );
+      PlaySongEvent(song: songs.first, queue: songs, queueIndex: 0),
+    );
   }
 }

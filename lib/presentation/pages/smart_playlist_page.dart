@@ -8,7 +8,7 @@ import '../blocs/library/library_bloc.dart';
 import '../blocs/library/library_event.dart';
 import '../blocs/player/player_bloc.dart';
 import '../blocs/player/player_event.dart';
-import '../theme/prism_theme.dart';
+import '../widgets/prism/prism_collection_header.dart';
 import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_sheet.dart';
 import '../widgets/prism/prism_song_tile.dart';
@@ -27,12 +27,13 @@ class SmartPlaylistPage extends StatefulWidget {
 class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
   bool _saving = false;
 
-  int get _totalDurationSeconds => widget.smartPlaylist.songs
-      .fold(0, (sum, song) => sum + song.duration.inSeconds);
+  int get _totalDurationSeconds => widget.smartPlaylist.songs.fold(
+    0,
+    (sum, song) => sum + song.duration.inSeconds,
+  );
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final playlist = widget.smartPlaylist;
 
     return Scaffold(
@@ -40,125 +41,23 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(),
         slivers: [
-          SliverAppBar(
-            expandedHeight: 268,
-            pinned: true,
-            title: Text(
-              playlist.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            leading: IconButton(
-              tooltip: 'Back',
-              icon: const Icon(Icons.arrow_back_rounded),
-              onPressed: () => Navigator.pop(context),
-            ),
-            flexibleSpace: FlexibleSpaceBar(
-              background: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Color.alphaBlend(
-                        playlist.gradientColors.first.withValues(alpha: 0.30),
-                        theme.colorScheme.surface,
-                      ),
-                      theme.colorScheme.surface,
-                    ],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                  ),
-                ),
-                child: SafeArea(
-                  child: SingleChildScrollView(
-                    physics: const NeverScrollableScrollPhysics(),
-                    reverse: true,
-                    padding: const EdgeInsets.fromLTRB(20, 56, 20, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(PrismSpacing.md),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.onSurface
-                                    .withValues(alpha: 0.12),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                playlist.icon,
-                                color: theme.colorScheme.onSurface,
-                                size: PrismIconSize.xl - 4,
-                              ),
-                            ),
-                            const SizedBox(width: PrismSpacing.md + 2),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.12),
-                                      borderRadius:
-                                          BorderRadius.circular(PrismRadius.xs),
-                                    ),
-                                    child: Text(
-                                      'SMART PLAYLIST',
-                                      style: PrismText.overline(context)
-                                          ?.copyWith(
-                                        color: theme.colorScheme.onSurface,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    playlist.title,
-                                    style: theme.textTheme.headlineSmall
-                                        ?.copyWith(
-                                      color: theme.colorScheme.onSurface,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          playlist.description,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _totalDurationSeconds > 0
-                              ? '${playlist.trackCount} tracks · ${Formatters.formatDuration(Duration(seconds: _totalDurationSeconds))} · ${playlist.ruleSummary}'
-                              : '${playlist.trackCount} tracks · ${playlist.ruleSummary}',
-                          style: PrismText.tabular(
-                            theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+          const SliverAppBar(pinned: true, title: Text('Smart Playlists')),
+          SliverToBoxAdapter(
+            child: PrismCollectionHeader(
+              title: playlist.title,
+              badge: 'Smart playlist',
+              subtitle: playlist.description,
+              icon: playlist.icon,
+              iconColor: playlist.gradientColors.first,
+              artworkUrl: playlist.songs.firstOrNull?.thumbnailUrl,
+              metadata: _totalDurationSeconds > 0
+                  ? '${playlist.trackCount} tracks · ${Formatters.formatDuration(Duration(seconds: _totalDurationSeconds))} · ${playlist.ruleSummary}'
+                  : '${playlist.trackCount} tracks · ${playlist.ruleSummary}',
             ),
           ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
               child: Row(
                 children: [
                   Expanded(
@@ -167,13 +66,13 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
                           ? null
                           : () {
                               context.read<PlayerBloc>().add(
-                                    PlaySongEvent(
-                                      song: playlist.songs.first,
-                                      queue: playlist.songs,
-                                      queueIndex: 0,
-                                      userInitiated: true,
-                                    ),
-                                  );
+                                PlaySongEvent(
+                                  song: playlist.songs.first,
+                                  queue: playlist.songs,
+                                  queueIndex: 0,
+                                  userInitiated: true,
+                                ),
+                              );
                             },
                       icon: const Icon(Icons.play_arrow_rounded),
                       label: const Text('Play All'),
@@ -186,16 +85,15 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
                     onPressed: playlist.songs.isEmpty
                         ? null
                         : () {
-                            final shuffled = List.of(playlist.songs)
-                              ..shuffle();
+                            final shuffled = List.of(playlist.songs)..shuffle();
                             context.read<PlayerBloc>().add(
-                                  PlaySongEvent(
-                                    song: shuffled.first,
-                                    queue: shuffled,
-                                    queueIndex: 0,
-                                    userInitiated: true,
-                                  ),
-                                );
+                              PlaySongEvent(
+                                song: shuffled.first,
+                                queue: shuffled,
+                                queueIndex: 0,
+                                userInitiated: true,
+                              ),
+                            );
                           },
                   ),
                   const SizedBox(width: 8),
@@ -221,7 +119,8 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
               hasScrollBody: false,
               child: PrismErrorState(
                 title: 'No tracks in ${playlist.title}',
-                message: 'Keep listening to more music to automatically populate this playlist.',
+                message:
+                    'Keep listening to more music to automatically populate this playlist.',
                 onRetry: () {
                   context.read<LibraryBloc>().add(const LoadLibraryEvent());
                   Navigator.maybePop(context);
@@ -232,26 +131,23 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
             SliverPadding(
               padding: const EdgeInsets.only(bottom: 120),
               sliver: SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    final song = playlist.songs[index];
-                    return PrismSongTile(
-                      song: song,
-                      index: index + 1,
-                      onTap: () {
-                        context.read<PlayerBloc>().add(
-                              PlaySongEvent(
-                                song: song,
-                                queue: playlist.songs,
-                                queueIndex: index,
-                                userInitiated: true,
-                              ),
-                            );
-                      },
-                    );
-                  },
-                  childCount: playlist.songs.length,
-                ),
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final song = playlist.songs[index];
+                  return PrismSongTile(
+                    song: song,
+                    index: index + 1,
+                    onTap: () {
+                      context.read<PlayerBloc>().add(
+                        PlaySongEvent(
+                          song: song,
+                          queue: playlist.songs,
+                          queueIndex: index,
+                          userInitiated: true,
+                        ),
+                      );
+                    },
+                  );
+                }, childCount: playlist.songs.length),
               ),
             ),
         ],
@@ -263,8 +159,9 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage> {
     setState(() => _saving = true);
     try {
       final service = getIt<SmartPlaylistService>();
-      final savedPlaylist =
-          await service.saveAsStaticPlaylist(widget.smartPlaylist);
+      final savedPlaylist = await service.saveAsStaticPlaylist(
+        widget.smartPlaylist,
+      );
       if (!mounted) return;
       context.read<LibraryBloc>().add(const LoadLibraryEvent());
       showPrismToast(

@@ -61,11 +61,7 @@ class _StatsPageState extends State<StatsPage> {
             onPressed: () {
               final stats = context.read<LibraryBloc>().state.stats;
               if (stats == null || stats.isEmpty) return;
-              ReplayStorySheet.show(
-                context,
-                stats: stats,
-                entries: _entries,
-              );
+              ReplayStorySheet.show(context, stats: stats, entries: _entries);
             },
           ),
           IconButton(
@@ -75,15 +71,13 @@ class _StatsPageState extends State<StatsPage> {
               final stats = context.read<LibraryBloc>().state.stats;
               if (stats == null || stats.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('No listening data to export yet.')),
+                  const SnackBar(
+                    content: Text('No listening data to export yet.'),
+                  ),
                 );
                 return;
               }
-              StatsExportSheet.show(
-                context,
-                stats: stats,
-                entries: _entries,
-              );
+              StatsExportSheet.show(context, stats: stats, entries: _entries);
             },
           ),
         ],
@@ -108,18 +102,9 @@ class _StatsPageState extends State<StatsPage> {
                   child: SegmentedButton<int>(
                     showSelectedIcon: false,
                     segments: const [
-                      ButtonSegment(
-                        value: 0,
-                        label: Text('Overview'),
-                      ),
-                      ButtonSegment(
-                        value: 1,
-                        label: Text('Weekly Recap'),
-                      ),
-                      ButtonSegment(
-                        value: 2,
-                        label: Text('Year in Music'),
-                      ),
+                      ButtonSegment(value: 0, label: Text('Overview')),
+                      ButtonSegment(value: 1, label: Text('Weekly Recap')),
+                      ButtonSegment(value: 2, label: Text('Year in Music')),
                     ],
                     selected: {_selectedTab},
                     onSelectionChanged: (set) =>
@@ -178,18 +163,12 @@ class _OverviewTab extends StatelessWidget {
         _HeadlineStats(stats: stats),
         const SizedBox(height: 24),
         if (!loadingHistory) ...[
-          Text(
-            'Last 14 days',
-            style: theme.textTheme.titleMedium,
-          ),
+          Text('Last 14 days', style: theme.textTheme.titleMedium),
           const SizedBox(height: 14),
           _PlaysChart(entries: entries),
           const SizedBox(height: 24),
         ],
-        Text(
-          'Top of your rotation',
-          style: theme.textTheme.titleMedium,
-        ),
+        Text('Top of your rotation', style: theme.textTheme.titleMedium),
         const SizedBox(height: 10),
         _TopRow(
           icon: Icons.person_rounded,
@@ -206,7 +185,7 @@ class _OverviewTab extends StatelessWidget {
           meta: stats.mostPlayedSong == null
               ? null
               : '${stats.mostPlayedCount} plays · '
-                  '${stats.mostPlayedSong!.artist}',
+                    '${stats.mostPlayedSong!.artist}',
         ),
         if (stats.topGenre != null)
           _TopRow(
@@ -267,8 +246,8 @@ class _WeeklyRecapTab extends StatelessWidget {
     final trendText = recap.trendPercentage > 0
         ? '+${recap.trendPercentage.toStringAsFixed(0)}% vs last week'
         : recap.trendPercentage < 0
-            ? '${recap.trendPercentage.toStringAsFixed(0)}% vs last week'
-            : 'Same as last week';
+        ? '${recap.trendPercentage.toStringAsFixed(0)}% vs last week'
+        : 'Same as last week';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
@@ -295,12 +274,15 @@ class _WeeklyRecapTab extends StatelessWidget {
                 children: [
                   Text(
                     'WEEKLY RECAP',
-                    style: PrismText.overline(context)?.copyWith(
-                      color: theme.colorScheme.primary,
-                    ),
+                    style: PrismText.overline(
+                      context,
+                    )?.copyWith(color: theme.colorScheme.primary),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: theme.colorScheme.surface.withValues(alpha: 0.5),
                       borderRadius: BorderRadius.circular(12),
@@ -332,10 +314,7 @@ class _WeeklyRecapTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 24),
-        Text(
-          'Top Songs This Week',
-          style: theme.textTheme.titleMedium,
-        ),
+        Text('Top Songs This Week', style: theme.textTheme.titleMedium),
         const SizedBox(height: 10),
         for (var i = 0; i < recap.topSongs.length; i++)
           _RankedSongRow(
@@ -344,10 +323,7 @@ class _WeeklyRecapTab extends StatelessWidget {
             playCount: recap.topSongs[i].value,
           ),
         const SizedBox(height: 20),
-        Text(
-          'Top Artists This Week',
-          style: theme.textTheme.titleMedium,
-        ),
+        Text('Top Artists This Week', style: theme.textTheme.titleMedium),
         const SizedBox(height: 10),
         Wrap(
           spacing: 8,
@@ -446,7 +422,10 @@ class _YearInReviewTab extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: theme.colorScheme.surface.withValues(alpha: 0.7),
                   borderRadius: BorderRadius.circular(16),
@@ -454,7 +433,11 @@ class _YearInReviewTab extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.auto_awesome_rounded, size: 18, color: theme.colorScheme.primary),
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 18,
+                      color: theme.colorScheme.primary,
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       review.personalityBadge,
@@ -485,23 +468,48 @@ class _YearInReviewTab extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Expanded(child: _StatTile(value: '$totalMins', label: 'Est. minutes')),
+                      Expanded(
+                        child: _StatTile(
+                          value: '$totalMins',
+                          label: 'Est. minutes',
+                        ),
+                      ),
                       const SizedBox(width: 10),
-                      Expanded(child: _StatTile(value: '${review.uniqueSongs}', label: 'Unique tracks')),
+                      Expanded(
+                        child: _StatTile(
+                          value: '${review.uniqueSongs}',
+                          label: 'Unique tracks',
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  _StatTile(value: '${review.uniqueArtists}', label: 'Artists discovered'),
+                  _StatTile(
+                    value: '${review.uniqueArtists}',
+                    label: 'Artists discovered',
+                  ),
                 ],
               );
             }
             return Row(
               children: [
-                Expanded(child: _StatTile(value: '$totalMins', label: 'Est. minutes')),
+                Expanded(
+                  child: _StatTile(value: '$totalMins', label: 'Est. minutes'),
+                ),
                 const SizedBox(width: 10),
-                Expanded(child: _StatTile(value: '${review.uniqueSongs}', label: 'Unique tracks')),
+                Expanded(
+                  child: _StatTile(
+                    value: '${review.uniqueSongs}',
+                    label: 'Unique tracks',
+                  ),
+                ),
                 const SizedBox(width: 10),
-                Expanded(child: _StatTile(value: '${review.uniqueArtists}', label: 'Artists discovered')),
+                Expanded(
+                  child: _StatTile(
+                    value: '${review.uniqueArtists}',
+                    label: 'Artists discovered',
+                  ),
+                ),
               ],
             );
           },
@@ -517,7 +525,10 @@ class _YearInReviewTab extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Icon(Icons.trending_up_rounded, color: theme.colorScheme.primary),
+                Icon(
+                  Icons.trending_up_rounded,
+                  color: theme.colorScheme.primary,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -581,9 +592,14 @@ class _YearInReviewTab extends StatelessWidget {
             icon: const Icon(Icons.share_rounded),
             label: const Text('Share Your Year in Music'),
             onPressed: () {
-              final topSong = review.topSongs.isNotEmpty ? review.topSongs.first.key.title : '—';
-              final topArtist = review.topArtists.isNotEmpty ? review.topArtists.first.key : '—';
-              final shareText = '''
+              final topSong = review.topSongs.isNotEmpty
+                  ? review.topSongs.first.key.title
+                  : '—';
+              final topArtist = review.topArtists.isNotEmpty
+                  ? review.topArtists.first.key
+                  : '—';
+              final shareText =
+                  '''
 🎵 My Prism Year in Music (${review.year})
 • Personality: ${review.personalityBadge}
 • Listening Time: $totalMins minutes
@@ -632,7 +648,9 @@ class _RankedSongRow extends StatelessWidget {
                 '$rank',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w800,
-                  color: rank <= 3 ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+                  color: rank <= 3
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             ),
@@ -736,35 +754,43 @@ class _HeadlineStats extends StatelessWidget {
     final minutes = stats.totalListeningTime.inMinutes % 60;
     final listeningTime = hours > 0 ? '$hours hr $minutes m' : '$minutes min';
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isNarrow = constraints.maxWidth < 340;
-        if (isNarrow) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(child: _StatTile(value: '${stats.totalPlays}', label: 'Plays')),
-                  const SizedBox(width: 10),
-                  Expanded(child: _StatTile(value: '${stats.uniqueSongs}', label: 'Unique songs')),
-                ],
-              ),
-              const SizedBox(height: 10),
-              _StatTile(value: listeningTime, label: 'Listening time'),
-            ],
-          );
-        }
-        return Row(
-          children: [
-            Expanded(child: _StatTile(value: '${stats.totalPlays}', label: 'Plays')),
-            const SizedBox(width: 10),
-            Expanded(child: _StatTile(value: '${stats.uniqueSongs}', label: 'Unique songs')),
-            const SizedBox(width: 10),
-            Expanded(child: _StatTile(value: listeningTime, label: 'Listening time')),
+    final theme = Theme.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(PrismRadius.lg),
+        gradient: LinearGradient(
+          colors: [
+            theme.colorScheme.primaryContainer,
+            theme.colorScheme.surfaceContainerLow,
           ],
-        );
-      },
+        ),
+      ),
+      padding: const EdgeInsets.all(PrismSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Listening time', style: theme.textTheme.labelLarge),
+          Text(
+            listeningTime,
+            style: theme.textTheme.headlineLarge?.copyWith(fontFamily: 'serif'),
+          ),
+          const SizedBox(height: PrismSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                child: _StatTile(value: '${stats.totalPlays}', label: 'Plays'),
+              ),
+              const SizedBox(width: PrismSpacing.sm),
+              Expanded(
+                child: _StatTile(
+                  value: '${stats.uniqueSongs}',
+                  label: 'Unique songs',
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -779,35 +805,35 @@ class _StatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainer,
-          borderRadius: BorderRadius.circular(PrismRadius.lg),
-          border: Border.all(color: context.prismSpec.hairline),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                value,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+      padding: const EdgeInsets.all(PrismSpacing.sm),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(PrismRadius.lg),
+        border: Border.all(color: context.prismSpec.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -823,10 +849,11 @@ class _PlaysChart extends StatelessWidget {
     final counts = List<int>.filled(14, 0);
     for (final entry in entries) {
       final played = entry.playedAt;
-      final dayDelta =
-          DateTime(today.year, today.month, today.day)
-              .difference(DateTime(played.year, played.month, played.day))
-              .inDays;
+      final dayDelta = DateTime(
+        today.year,
+        today.month,
+        today.day,
+      ).difference(DateTime(played.year, played.month, played.day)).inDays;
       if (dayDelta >= 0 && dayDelta < 14) {
         counts[13 - dayDelta]++;
       }
@@ -842,7 +869,8 @@ class _PlaysChart extends StatelessWidget {
     final spec = context.prismSpec;
 
     return Semantics(
-      label: 'Listening activity chart for the last 14 days. Today: ${counts.last} plays.',
+      label:
+          'Listening activity chart for the last 14 days. Today: ${counts.last} plays.',
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
         decoration: BoxDecoration(
@@ -886,10 +914,13 @@ class _PlaysChart extends StatelessWidget {
                                   color: counts[i] == 0
                                       ? theme.colorScheme.surfaceContainerHigh
                                       : (i == counts.length - 1
-                                          ? theme.colorScheme.primary
-                                          : spec.accentSoft.withValues(
-                                              alpha: .55 + .45 * (counts[i] / maxCount),
-                                            )),
+                                            ? theme.colorScheme.primary
+                                            : spec.accentSoft.withValues(
+                                                alpha:
+                                                    .55 +
+                                                    .45 *
+                                                        (counts[i] / maxCount),
+                                              )),
                                   borderRadius: const BorderRadius.vertical(
                                     top: Radius.circular(4),
                                   ),
@@ -908,7 +939,8 @@ class _PlaysChart extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             DefaultTextStyle(
-              style: theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11),
+              style:
+                  theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11),
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [Text('14 days ago'), Text('Today')],

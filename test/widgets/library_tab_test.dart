@@ -70,6 +70,25 @@ void main() {
     expect(find.text('YouTube'), findsOneWidget);
   });
 
+  testWidgets('playlist view switch keeps playlist actions accessible', (tester) async {
+    libraryRepo.playlists = [playlist('p1', 'My Playlist')];
+    final bloc = buildBloc()..add(const LoadLibraryEvent());
+    await pumpTestWidget(tester, const LibraryTab(),
+      size: const Size(360, 800), libraryBloc: bloc);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.ensureVisible(find.byTooltip('List view'));
+    await tester.tap(find.byTooltip('List view'));
+    await tester.pump();
+    expect(find.byTooltip('Grid view'), findsOneWidget);
+    expect(find.text('My Playlist'), findsOneWidget);
+    expect(find.byTooltip('Playlist options'), findsOneWidget);
+    await tester.tap(find.byTooltip('Grid view'));
+    await tester.pump();
+    expect(find.byTooltip('List view'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shows the empty state without playlists', (tester) async {
     final bloc = buildBloc()..add(const LoadLibraryEvent());
 

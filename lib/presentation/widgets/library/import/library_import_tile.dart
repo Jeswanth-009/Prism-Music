@@ -24,13 +24,14 @@ class LibraryImportTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final progressPercent =
-        importProgress != null ? (importProgress! * 100).toInt() : null;
+    final progressPercent = importProgress != null
+        ? (importProgress! * 100).toInt()
+        : null;
 
     final subtitle = isImporting
         ? (totalTracks != null && totalTracks! > 0
-            ? 'Matching track ${currentTrack ?? 0} of $totalTracks ($progressPercent%)'
-            : 'Extracting tracks and matching songs…')
+              ? 'Matching track ${currentTrack ?? 0} of $totalTracks ($progressPercent%)'
+              : 'Extracting tracks and matching songs…')
         : 'Bring a Spotify, YouTube Music, or Apple Music playlist into Prism';
 
     return Material(
@@ -58,8 +59,10 @@ class LibraryImportTile extends StatelessWidget {
                   ),
                 )
               else
-                Icon(Icons.download_for_offline_outlined,
-                    color: theme.colorScheme.primary),
+                Icon(
+                  Icons.download_for_offline_outlined,
+                  color: theme.colorScheme.primary,
+                ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -73,6 +76,8 @@ class LibraryImportTile extends StatelessWidget {
                     ),
                     Text(
                       subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
