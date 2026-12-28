@@ -216,6 +216,7 @@ void main() {
             "trackList": [
               {
                 "uri": "spotify:track:embed1",
+                "coverArt": {"sources": [{"url":"https://i.scdn.co/image/cover","height":640}]},
                 "title": "Embed Scraped Song",
                 "subtitle": "Independent Artist",
                 "duration": 210000
@@ -247,6 +248,7 @@ void main() {
       expect(details.isEmbedFallback, isTrue);
       expect(details.tracks.length, 1);
       expect(details.tracks.first.title, 'Embed Scraped Song');
+      expect(details.tracks.first.thumbnailUrl, 'https://i.scdn.co/image/cover');
       expect(details.tracks.first.artist, 'Independent Artist');
     });
 

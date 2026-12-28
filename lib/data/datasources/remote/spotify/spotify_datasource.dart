@@ -545,13 +545,18 @@ class SpotifyDataSourceImpl implements SpotifyDataSource {
         uri.startsWith('spotify:track:') ? uri.split(':').last : null;
     final artists = _splitArtists((track['subtitle'] ?? '').toString());
 
+    final album = track['album'];
+    final art = track['coverArt'] ?? (album is Map ? album['coverArt'] : null);
+    final images = album is Map ? album['images'] : null;
+    final cover = (art is Map<String, dynamic> ? _bestCoverUrl(art) : null) ??
+        (images is List ? _bestCoverUrlFromList(images) : null);
     return Song(
       id: uri.isNotEmpty ? uri : 'spotify_track_${title.hashCode}',
       title: title,
       artist: artists.isNotEmpty ? artists.first : 'Unknown Artist',
       artists: artists,
       duration: Duration(milliseconds: (track['duration'] as num?)?.toInt() ?? 0),
-      thumbnails: const Thumbnails(),
+      thumbnails: cover == null ? const Thumbnails() : Thumbnails.fromUrl(cover),
       source: MusicSource.spotify,
       spotifyId: spotifyId,
       isExplicit: track['isExplicit'] == true,
