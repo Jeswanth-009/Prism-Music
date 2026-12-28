@@ -8,6 +8,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.30] - 2026-12-28
+
+### Added
+
+- Redesign playlists, mixes, and genres with authentic loading and pagination
+- Redesign artist and album pages with adaptive stage and recording links
+
+### Fixed
+
+- Preserve album links, verify artist credits, and tune smart playlists
+- Resolve soundtrack audio and stop repeated HTTP 403 retries
+
 ## [1.1.29] - 2026-12-28
 
 ### Added
@@ -2324,3 +2336,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.27]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.27
 [1.1.28]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.28
 [1.1.29]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.29
+[1.1.30]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.30
