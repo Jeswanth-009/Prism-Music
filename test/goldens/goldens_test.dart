@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart' show Right;
 import 'package:prism_music/core/di/injection.dart';
@@ -23,9 +24,9 @@ import 'tolerant_golden_comparator.dart';
 /// Regenerate after intentional UI changes with:
 ///   flutter test --update-goldens test/goldens
 ///
-/// Determinism: GoogleFonts runtime fetching is disabled so text renders
-/// with the bundled FlutterTest font identically on every platform, and
-/// every fixture uses empty artwork (no network images).
+/// Runtime font fetching is disabled and fixtures use empty artwork.
+/// The lyrics fixture uses a private font family so loading it cannot
+/// change the other golden tests, even when their order is randomized.
 const phoneSmall = Size(360, 800);
 const phoneLarge = Size(412, 915);
 
@@ -43,6 +44,15 @@ Future<Lyrics> _syncedLyrics() async => Lyrics(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  const lyricsFont = 'PrismLyricsGolden';
+  setUpAll(() async {
+    final loader = FontLoader(lyricsFont);
+    for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+      loader.addFont(rootBundle.load('assets/fonts/Inter-$weight.ttf'));
+    }
+    await loader.load();
+  });
 
   // Cross-platform font rasterization differs by a fraction of a percent;
   // tolerate it while still catching real layout regressions. The basedir
@@ -169,13 +179,25 @@ void main() {
     );
   });
 
-  Widget lyricsFor() => const PlayerLyricsView(song: Song(
-        id: 'g1',
-        title: 'Golden Song',
-        artist: 'Golden Artist',
-        duration: Duration(seconds: 200),
-        thumbnails: Thumbnails(),
-      ));
+  Widget lyricsFor() => Builder(
+        builder: (context) {
+          final theme = Theme.of(context);
+          return Theme(
+            data: theme.copyWith(
+              textTheme: theme.textTheme.apply(fontFamily: lyricsFont),
+            ),
+            child: const PlayerLyricsView(
+              song: Song(
+                id: 'g1',
+                title: 'Golden Song',
+                artist: 'Golden Artist',
+                duration: Duration(seconds: 200),
+                thumbnails: Thumbnails(),
+              ),
+            ),
+          );
+        },
+      );
 
   testWidgets('synced lyrics, light', (tester) async {
     final bloc = buildTestPlayerBloc();
