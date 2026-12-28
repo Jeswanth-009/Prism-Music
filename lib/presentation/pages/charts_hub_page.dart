@@ -2,12 +2,16 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../blocs/player/player.dart';
+import '../widgets/prism/discovery_header.dart';
+import '../widgets/prism/record_landscape.dart';
+import '../widgets/prism/prism_artwork.dart';
 
 import '../../core/services/chart_cover_resolver.dart';
 import '../../core/services/chart_service.dart';
 import '../../core/services/settings_service.dart';
 import '../theme/prism_theme.dart';
-import '../widgets/common/bouncing_tap_widget.dart';
 import '../widgets/common/shell_insets.dart';
 import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_chart_chip.dart';
@@ -108,7 +112,12 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
     final featured = <ChartDefinition>[];
     if (_selectedPlatform == null) {
       for (final source in _featuredOrder) {
-        final match = charts.where((c) => c.source == source).firstOrNull;
+        final choices = charts.where((c) => c.source == source);
+        final match =
+            choices
+                .where((c) => c.region == _settings.countryCode.toUpperCase())
+                .firstOrNull ??
+            choices.firstOrNull;
         if (match != null) featured.add(match);
       }
     }
@@ -137,40 +146,44 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
           ),
           slivers: [
             // ── Header ──────────────────────────────────────────────
+            SliverToBoxAdapter(
+              child: DiscoveryHeader(
+                title: 'Charts',
+                variant: 2,
+                action: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width:
+                          MediaQuery.sizeOf(context).width < 345 ||
+                              MediaQuery.textScalerOf(context).scale(14) > 16
+                          ? 32
+                          : 114,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: _LiveSyncPill(spec: spec),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Refresh live charts',
+                      onPressed: _refreshAll,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(
                 PrismSpacing.gutter,
-                PrismSpacing.xs,
+                0,
                 PrismSpacing.gutter,
-                PrismSpacing.md,
+                PrismSpacing.sm,
               ),
               sliver: SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Streaming Charts',
-                            style: theme.textTheme.headlineSmall?.copyWith(
-                              fontFamily: 'serif',
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Refresh live charts',
-                          onPressed: _refreshAll,
-                          visualDensity: VisualDensity.compact,
-                          icon: Icon(
-                            Icons.refresh_rounded,
-                            size: PrismIconSize.md,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: PrismSpacing.xs),
                     Wrap(
                       spacing: PrismSpacing.sm,
                       runSpacing: PrismSpacing.xs + 2,
@@ -250,7 +263,6 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                             ),
                           ),
                         ),
-                        _LiveSyncPill(spec: spec),
                       ],
                     ),
                   ],
@@ -338,37 +350,44 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
             else ...[
               // ── Featured countdowns ───────────────────────────────
               if (featured.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: 176,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(
-                        PrismSpacing.gutter,
-                        PrismSpacing.lg,
-                        PrismSpacing.gutter,
-                        0,
-                      ),
-                      itemCount: featured.length,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(width: PrismSpacing.railGap),
-                      itemBuilder: (context, index) {
-                        final chart = featured[index];
-                        return _FeaturedChartCard(
-                          chart: chart,
-                          accent: _getPlatformAccent(chart.source),
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => ChartPage(chart: chart),
-                            ),
-                          ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(
+                    PrismSpacing.gutter,
+                    PrismSpacing.md,
+                    PrismSpacing.gutter,
+                    0,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final columns = box.maxWidth >= 740 ? 2 : 1;
+                        return Wrap(
+                          spacing: PrismSpacing.sm,
+                          runSpacing: PrismSpacing.sm,
+                          children: [
+                            for (final chart in featured)
+                              SizedBox(
+                                width:
+                                    (box.maxWidth -
+                                        (columns - 1) * PrismSpacing.sm) /
+                                    columns,
+                                child: _FeaturedChartCard(
+                                  key: ValueKey(chart.id),
+                                  chart: chart,
+                                  accent: _getPlatformAccent(chart.source),
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => ChartPage(chart: chart),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         );
                       },
                     ),
                   ),
                 ),
-
               // ── Leaderboard, grouped by provider ──────────────────
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
@@ -422,6 +441,7 @@ class _ChartsHubPageState extends State<ChartsHubPage> {
                         ),
                         for (final chart in entry.value)
                           _ChartRow(
+                            key: ValueKey(chart.id),
                             chart: chart,
                             accent: _getPlatformAccent(chart.source),
                             onTap: () => Navigator.of(context).push(
@@ -784,6 +804,13 @@ class _LiveSyncPill extends StatelessWidget {
           ),
         };
 
+        if (MediaQuery.textScalerOf(context).scale(14) > 16 ||
+            MediaQuery.sizeOf(context).width < 345) {
+          return Tooltip(
+            message: label,
+            child: Icon(icon, color: color, semanticLabel: label),
+          );
+        }
         return Container(
           padding: const EdgeInsets.symmetric(
             horizontal: PrismSpacing.sm + 2,
@@ -813,6 +840,7 @@ class _LiveSyncPill extends StatelessWidget {
 /// Flagship countdown card with live #1 artwork backdrop and live #1 preview.
 class _FeaturedChartCard extends StatefulWidget {
   const _FeaturedChartCard({
+    super.key,
     required this.chart,
     required this.accent,
     required this.onTap,
@@ -842,160 +870,157 @@ class _FeaturedChartCardState extends State<_FeaturedChartCard> {
     }
   }
 
+  bool _pending = false;
+  Future<void> _play() async {
+    if (_pending) return;
+    setState(() => _pending = true);
+    try {
+      final service = ChartService.instance;
+      final result =
+          service.peekCachedChart(widget.chart) ??
+          await service
+              .getChartResult(widget.chart)
+              .timeout(const Duration(seconds: 12));
+      if (!mounted) return;
+      if (result.songs.isEmpty) {
+        widget.onTap();
+        return;
+      }
+      context.read<PlayerBloc>().add(
+        PlaySongEvent(
+          song: result.songs.first,
+          queue: result.songs,
+          queueIndex: 0,
+        ),
+      );
+    } catch (_) {
+      if (mounted) widget.onTap();
+    } finally {
+      if (mounted) setState(() => _pending = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final spec = context.prismSpec;
-    final cached = ChartService.instance.peekCachedChart(widget.chart);
-    final topSong = cached != null && cached.songs.isNotEmpty
-        ? cached.songs.first
-        : null;
-
-    return Semantics(
-      button: true,
-      label:
-          '${widget.chart.name}, ${chartSourceLabel(widget.chart.source)}, ${widget.chart.description}',
-      child: BouncingTapWidget(
-        onTap: widget.onTap,
-        child: Container(
-          width: 268,
-          decoration: BoxDecoration(
-            color: Color.alphaBlend(
-              widget.accent.withValues(alpha: 0.16),
-              theme.colorScheme.surfaceContainer,
-            ),
-            borderRadius: BorderRadius.circular(PrismRadius.xl),
-            border: Border.all(color: spec.hairline),
+    final chart = widget.chart;
+    final cached = ChartService.instance.peekCachedChart(chart);
+    final lead = cached?.songs.firstOrNull;
+    final art = lead?.thumbnails.best ?? lead?.thumbnailUrl ?? _cover;
+    final accent = widget.accent;
+    final radius = BorderRadius.circular(PrismRadius.lg);
+    return Material(
+      color: PrismColors.ink,
+      clipBehavior: Clip.antiAlias,
+      borderRadius: radius,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: RecordLandscape(seed: chart.source.index, hue: accent),
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(PrismRadius.xl),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (_cover != null)
-                  CachedNetworkImage(
-                    imageUrl: _cover!,
-                    fit: BoxFit.cover,
-                    fadeInDuration: const Duration(milliseconds: 200),
-                    errorWidget: (_, __, ___) => const SizedBox.shrink(),
-                  )
-                else
-                  Align(
-                    alignment: Alignment.topRight,
-                    child: Padding(
-                      padding: const EdgeInsets.all(PrismSpacing.lg),
-                      child: PrismChartChip(
-                        type: widget.chart.iconType,
-                        size: 40,
-                      ),
-                    ),
-                  ),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomLeft,
-                      end: Alignment.topRight,
-                      colors: [
-                        PrismColors.scrimHeavy,
-                        PrismColors.scrim,
-                        Colors.transparent,
-                      ],
-                      stops: [0, 0.58, 1],
-                    ),
+          if (art != null && art.isNotEmpty)
+            Positioned(
+              top: 0,
+              bottom: 0,
+              right: 0,
+              width: 152,
+              child: IgnorePointer(
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (rect) => const LinearGradient(
+                    colors: [Colors.transparent, PrismColors.onScrim],
+                  ).createShader(rect),
+                  child: PrismArtwork(url: art, borderRadius: 0),
+                ),
+              ),
+            ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      PrismColors.ink.withValues(alpha: .72),
+                      PrismColors.ink.withValues(alpha: .64),
+                      Colors.transparent,
+                    ],
+                    stops: const [0, .58, 1],
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.all(PrismSpacing.lg),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+              ),
+            ),
+          ),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: widget.onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  PrismSpacing.lg,
+                  PrismSpacing.md,
+                  PrismSpacing.sm,
+                  PrismSpacing.md,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
+                          Text(
+                            chartSourceLabel(chart.source).toUpperCase() +
+                                (cached?.isStale == true ? ' · CACHED' : ''),
+                            style: PrismText.overline(
+                              context,
+                            )?.copyWith(color: PrismColors.onScrim),
+                          ),
+                          const SizedBox(height: PrismSpacing.xs),
+                          Text(
+                            chart.name,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: PrismColors.onScrim,
+                              fontFamily: 'serif',
                             ),
-                            decoration: BoxDecoration(
-                              color: PrismColors.scrim,
-                              borderRadius: BorderRadius.circular(
-                                PrismRadius.pill,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: BoxDecoration(
-                                    color: widget.accent,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  chartSourceLabel(
-                                    widget.chart.source,
-                                  ).toUpperCase(),
-                                  style: PrismText.overline(
-                                    context,
-                                  )?.copyWith(color: PrismColors.onScrim),
-                                ),
-                              ],
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: PrismSpacing.xs),
+                          Text(
+                            lead == null
+                                ? chart.description
+                                : '#1  ${lead.title} · ${lead.artist}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: PrismColors.onScrim,
                             ),
                           ),
-                          const Spacer(),
-                          if (cached != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: PrismColors.scrim,
-                                borderRadius: BorderRadius.circular(
-                                  PrismRadius.pill,
-                                ),
-                              ),
-                              child: Text(
-                                '${cached.songs.length} tracks',
-                                style: PrismText.tabular(
-                                  PrismText.overline(
-                                    context,
-                                  )?.copyWith(color: PrismColors.onScrim),
-                                ),
-                              ),
-                            ),
                         ],
                       ),
-                      const Spacer(),
-                      Text(
-                        widget.chart.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: PrismColors.onScrim,
-                        ),
+                    ),
+                    IconButton.filled(
+                      tooltip: 'Play ${chart.name}',
+                      style: IconButton.styleFrom(
+                        backgroundColor: PrismColors.scrimHeavy,
+                        foregroundColor: PrismColors.onScrim,
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        topSong != null
-                            ? '#1 · ${topSong.title} — ${topSong.artist}'
-                            : widget.chart.description,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: PrismColors.onScrim.withValues(alpha: 0.85),
-                        ),
-                      ),
-                    ],
-                  ),
+                      onPressed: _pending ? null : _play,
+                      icon: _pending
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: PrismColors.onScrim,
+                              ),
+                            )
+                          : const Icon(Icons.play_arrow_rounded),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -1004,6 +1029,7 @@ class _FeaturedChartCardState extends State<_FeaturedChartCard> {
 /// One chart in the leaderboard: live #1 artwork, title, #1 preview or info.
 class _ChartRow extends StatefulWidget {
   const _ChartRow({
+    super.key,
     required this.chart,
     required this.accent,
     required this.onTap,
