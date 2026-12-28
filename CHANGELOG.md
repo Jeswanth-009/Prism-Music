@@ -8,6 +8,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 _Nothing yet._
 
+## [1.1.28] - 2026-12-28
+
+### Added
+
+- Spotlight the top three tracks and simplify feed details
+- Add playable provider banners and compact feed controls
+- Feature recent tracks and rearrange empty collections
+- Play Smart Playlists directly from artwork cards
+- Pin search controls and illustrate genre discovery
+- Add adaptive discovery headers and offline landscape artwork
+
+### Changed
+
+- Finish queue I/O before tearing down search flow storage
+
 ## [1.1.27] - 2026-12-28
 
 ### Added
@@ -2285,3 +2300,4 @@ _Initial public alpha. ([release](https://github.com/Jeswanth-009/Prism-Music/re
 [1.1.25]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.25
 [1.1.26]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.26
 [1.1.27]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.27
+[1.1.28]: https://github.com/Jeswanth-009/Prism-Music/releases/tag/v1.1.28
