@@ -151,7 +151,10 @@ class PlayerRecoveryController {
     final is403 = is403OrForbidden(error);
     final hasAttemptedFresh = _attemptedFreshResolutions.contains(songId);
 
-    if ((canFailoverToAlternateResolver || is403) &&
+    // A resolver can keep reporting an available alternative even when
+    // repeated attempts lead back to the same broken stream.
+    if (_reliability.attemptsForSong(songId) < _reliability.maxRetriesPerSong &&
+        (canFailoverToAlternateResolver || is403) &&
         !isOffline &&
         (canFailoverToAlternateResolver || !hasAttemptedFresh) &&
         (!_reliability.isCircuitOpen || canFailoverToAlternateResolver)) {

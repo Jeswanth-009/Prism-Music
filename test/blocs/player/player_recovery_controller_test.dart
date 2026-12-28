@@ -80,6 +80,29 @@ void main() {
       expect(reliability.isCircuitOpen, isFalse);
     });
 
+    test('a provider reporting alternatives forever still exhausts the retry budget', () {
+      final s1 = _song('1');
+      final s2 = _song('2');
+      streamLoader.untried = true;
+      RecoveryAction fail() => controller.evaluateFailure(
+        failedSong: s1,
+        error: Exception('HTTP 403'),
+        queue: [s1, s2],
+        queueIndex: 0,
+        fallbackQueue: [s1, s2],
+        currentSongPlayableId: s1.playableId,
+        currentStreamProvenance: 'youtube_direct',
+        isOffline: false,
+        isStale: false,
+      );
+      for (var i = 0; i < reliability.maxRetriesPerSong; i++) {
+        expect(fail(), isA<RecoveryFailover>());
+      }
+      final action = fail();
+      expect(action, isA<RecoveryAutoAdvance>());
+      expect((action as RecoveryAutoAdvance).nextSong, s2);
+    });
+
     test('triggers RecoveryFailover when untried resolver exists', () {
       final s1 = _song('1');
       streamLoader.untried = true;

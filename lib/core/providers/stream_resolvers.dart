@@ -6,6 +6,7 @@ import '../../data/datasources/remote/youtube/piped_datasource.dart';
 import '../../data/datasources/remote/youtube/invidious_datasource.dart';
 import '../error/exceptions.dart';
 import '../services/instance_health_service.dart';
+import '../services/kids_mode_service.dart';
 import '../utils/link_validation.dart';
 import 'audio_stream_resolver.dart';
 
@@ -18,12 +19,62 @@ bool _canResolveYouTubeTrack(Song song) {
   return id.isNotEmpty && !id.contains(RegExp(r'[\s/?#\\]'));
 }
 
+// Video uploaders often credit cast members instead of the recording artist.
+// Only accept an unambiguous title AND soundtrack, never a title alone.
+(String, String)? _soundtrack(Song song) {
+  if (song.source != MusicSource.youtube &&
+      song.source != MusicSource.youtubeMusic) {
+    return null;
+  }
+  final parts = song.title.split('|');
+  if (parts.length < 2) return null;
+  final suffix = RegExp(
+    r'\s+(?:full\s+)?(?:video|lyrical|audio)\s+song\s*$',
+    caseSensitive: false,
+  );
+  if (!suffix.hasMatch(parts.first)) return null;
+  final title = parts.first.replaceFirst(suffix, '').trim();
+  final album = parts[1]
+      .replaceFirst(RegExp(r'\s+(?:movie|film)\s*$', caseSensitive: false), '')
+      .trim();
+  return title.isEmpty || album.isEmpty ? null : (title, album);
+}
+
+String? soundtrackQuery(Song song) {
+  final pair = _soundtrack(song);
+  return pair == null ? null : '${pair.$1} ${pair.$2}';
+}
+
+Song? soundtrackMatch(Song song, List<Song> candidates) {
+  final pair = _soundtrack(song);
+  if (pair == null) return null;
+  String key(String s) => s
+      .toLowerCase()
+      .split(RegExp(r'\s*\((?:from |original motion picture soundtrack)'))
+      .first
+      .trim();
+  final matches = candidates
+      .where(
+        (s) =>
+            s.source == MusicSource.jiosaavn &&
+            (s.jioSaavnId?.isNotEmpty ?? false) &&
+            key(s.title) == key(pair.$1) &&
+            key(s.album ?? '') == key(pair.$2) &&
+            !s.isExplicit &&
+            (song.duration == Duration.zero ||
+                s.duration == Duration.zero ||
+                (s.duration - song.duration).inSeconds.abs() <= 35),
+      )
+      .toList();
+  return matches.length == 1 ? matches.single : null;
+}
+
 /// Audio stream resolver backed by JioSaavn catalog with match confidence evaluation.
 class JioSaavnAudioStreamResolver implements AudioStreamResolver {
   final JioSaavnDataSource _dataSource;
 
   JioSaavnAudioStreamResolver({JioSaavnDataSource? dataSource})
-      : _dataSource = dataSource ?? JioSaavnDataSourceImpl();
+    : _dataSource = dataSource ?? JioSaavnDataSourceImpl();
 
   @override
   String get resolverName => 'jiosaavn';
@@ -36,7 +87,26 @@ class JioSaavnAudioStreamResolver implements AudioStreamResolver {
     Song song, {
     AudioQuality preferredQuality = AudioQuality.high,
   }) async {
-    return _dataSource.getStreamUrl(song, preferredQuality: preferredQuality);
+    final catalog = _dataSource;
+    final query = soundtrackQuery(song);
+    if (query != null && catalog is SongCatalog) {
+      try {
+        final hits = await (catalog as SongCatalog)
+            .searchCatalog(query)
+            .timeout(const Duration(seconds: 6));
+        final match = soundtrackMatch(song, hits);
+        if (match != null && KidsModeService.instance.isSongChildSafe(match)) {
+          final stream = await catalog.getStreamUrl(
+            match,
+            preferredQuality: preferredQuality,
+          );
+          if (stream != null) return stream;
+        }
+      } catch (_) {
+        // Keep the normal resolver path available on a catalog timeout.
+      }
+    }
+    return catalog.getStreamUrl(song, preferredQuality: preferredQuality);
   }
 }
 
@@ -44,8 +114,9 @@ class JioSaavnAudioStreamResolver implements AudioStreamResolver {
 class YouTubeExplodeAudioStreamResolver implements AudioStreamResolver {
   final YouTubeMusicDataSource _dataSource;
 
-  YouTubeExplodeAudioStreamResolver({required YouTubeMusicDataSource dataSource})
-      : _dataSource = dataSource;
+  YouTubeExplodeAudioStreamResolver({
+    required YouTubeMusicDataSource dataSource,
+  }) : _dataSource = dataSource;
 
   @override
   String get resolverName => 'youtube_explode';
@@ -96,8 +167,9 @@ class PipedAudioStreamResolver implements AudioStreamResolver {
   PipedAudioStreamResolver({
     PipedDataSource? dataSource,
     InstanceHealthService? healthService,
-  })  : _dataSource = dataSource ?? PipedDataSource(healthService: healthService),
-        _healthService = healthService ?? InstanceHealthService();
+  }) : _dataSource =
+           dataSource ?? PipedDataSource(healthService: healthService),
+       _healthService = healthService ?? InstanceHealthService();
 
   @override
   String get resolverName => 'piped';
@@ -146,9 +218,9 @@ class InvidiousAudioStreamResolver implements AudioStreamResolver {
   InvidiousAudioStreamResolver({
     InvidiousDataSource? dataSource,
     InstanceHealthService? healthService,
-  })  : _dataSource =
-            dataSource ?? InvidiousDataSource(healthService: healthService),
-        _healthService = healthService ?? InstanceHealthService();
+  }) : _dataSource =
+           dataSource ?? InvidiousDataSource(healthService: healthService),
+       _healthService = healthService ?? InstanceHealthService();
 
   @override
   String get resolverName => 'invidious';

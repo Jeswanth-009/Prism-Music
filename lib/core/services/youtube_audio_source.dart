@@ -358,6 +358,8 @@ class YouTubeAudioSource extends StreamAudioSource {
   DateTime? _cacheTime;
   int? _lastRequestPosition;
   final Set<http.Client> _activeClients = {};
+  final Set<String> _rejectedUrls = {};
+  Object? _fatal403Error;
 
   // YouTube stream URLs can expire, cache for 45 minutes (conservative)
   static const _cacheExpirationDuration = Duration(minutes: 45);
@@ -574,6 +576,9 @@ class YouTubeAudioSource extends StreamAudioSource {
   @override
   Future<StreamAudioResponse> request([int? start, int? end]) async {
     logDebug('YouTubeAudioSource: request(start: $start, end: $end)');
+    if (_fatal403Error != null) {
+      throw _fatal403Error!;
+    }
     start ??= 0;
 
     final isSeekingBackward = _lastRequestPosition != null &&
@@ -586,6 +591,7 @@ class YouTubeAudioSource extends StreamAudioSource {
     _lastRequestPosition = start;
 
     for (int attempt = 0; attempt < _maxRetries; attempt++) {
+      String? attemptedUrl;
       try {
         String streamUrl;
         int totalBytes;
@@ -595,6 +601,7 @@ class YouTubeAudioSource extends StreamAudioSource {
         final useInitialUrl = attempt == 0 &&
             initialStreamUrl != null &&
             initialStreamUrl!.isNotEmpty &&
+            !_rejectedUrls.contains(initialStreamUrl!) &&
             isSafePublicHttpsUrl(initialStreamUrl!) &&
             !StreamCacheService.isUrlExpired(initialStreamUrl!);
 
@@ -614,6 +621,7 @@ class YouTubeAudioSource extends StreamAudioSource {
           contentType = resolved.contentType;
           headers = resolved.headers;
         }
+        attemptedUrl = streamUrl;
 
         return await openHttpRangeAudioStream(
           streamUrl: streamUrl,
@@ -630,6 +638,17 @@ class YouTubeAudioSource extends StreamAudioSource {
           'YouTubeAudioSource: Stream error (attempt ${attempt + 1}/$_maxRetries): $e',
         );
 
+        final is403 = e.toString().contains('HTTP 403');
+        if (is403 && attemptedUrl != null) {
+          _rejectedUrls.add(attemptedUrl);
+        }
+        // The player owns provider failover. Avoid multiplying permanent
+        // HTTP failures by the media engine's range-request retries.
+        if (is403 && (attempt > 0 || _rejectedUrls.length > 1)) {
+          _fatal403Error = e;
+          clearCache();
+          rethrow;
+        }
         if (attempt < _maxRetries - 1) {
           await Future.delayed(Duration(milliseconds: 400 * (attempt + 1)));
           clearCache();

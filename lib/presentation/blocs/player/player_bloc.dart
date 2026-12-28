@@ -679,21 +679,19 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState>
 
     // Build initial queue immediately so UI reflects it
     final rawQueue = event.queue ?? [event.song];
-    List<Song> initialQueue;
-    int initialQueueIndex;
-    if (KidsModeService.instance.isEnabled) {
-      initialQueue = KidsModeService.instance.filterChildSafeSongs(rawQueue);
-      initialQueueIndex = initialQueue.indexWhere(
-        (s) => s.playableId == event.song.playableId,
-      );
-      if (initialQueueIndex < 0) {
-        initialQueue = [event.song, ...initialQueue];
-        initialQueueIndex = 0;
-      }
-    } else {
-      initialQueue = rawQueue;
-      initialQueueIndex = event.queueIndex ?? 0;
-    }
+    final requested = event.queueIndex ?? -1;
+    final validIndex = requested >= 0 && requested < rawQueue.length &&
+        rawQueue[requested].playableId == event.song.playableId;
+    final selected = validIndex ? requested :
+        rawQueue.indexWhere((s) => s.playableId == event.song.playableId);
+    final policy = KidsModeService.instance;
+    var initialQueue = policy.filterChildSafeSongs(
+      selected < 0 ? [event.song, ...rawQueue] : (List<Song>.of(rawQueue)..[selected] = event.song),
+    );
+    // Preserve the tapped occurrence after filtering earlier explicit tracks.
+    int initialQueueIndex = selected <= 0 ? 0 : policy.isEnabled
+        ? rawQueue.take(selected).where(policy.isSongChildSafe).length
+        : selected;
     Song songToPlay = event.song;
 
     // Offline check & fallback to downloaded tracks

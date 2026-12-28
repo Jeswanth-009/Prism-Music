@@ -189,5 +189,41 @@ void main() {
       expect(fallbackCalls, greaterThanOrEqualTo(1));
       expect(bytes, [9, 8, 7, 6]);
     });
+
+    test('latches permanent HTTP 403 so subsequent proxy retries do not hammer upstream', () async {
+      var httpCalls = 0;
+      http.Client factory() => MockClient.streaming((req, body) async {
+        httpCalls++;
+        return http.StreamedResponse(const Stream.empty(), 403);
+      });
+
+      final previousFallback = YouTubeAudioSource.streamFallbackResolver;
+      YouTubeAudioSource.streamFallbackResolver = (videoId, quality) async {
+        return const ResolvedExternalAudioStream(
+          url: '$baseUrl/also-broken',
+          contentLength: 4,
+          contentType: 'audio/mp4',
+        );
+      };
+      addTearDown(() {
+        YouTubeAudioSource.streamFallbackResolver = previousFallback;
+        YouTubeAudioSource.clearGlobalCache();
+      });
+
+      final source = YouTubeAudioSource(
+        videoId: 'test_fatal_403_vid',
+        initialStreamUrl: '$baseUrl/broken',
+        initialContentLength: 4,
+        initialContentType: 'audio/mp4',
+        httpClientFactory: factory,
+      );
+
+      await expectLater(source.request(0, 4), throwsException);
+      expect(httpCalls, 2);
+
+      // Simulate ExoPlayer retrying the local proxy URL for the same source.
+      await expectLater(source.request(0, 4), throwsException);
+      expect(httpCalls, 2);
+    });
   });
 }
