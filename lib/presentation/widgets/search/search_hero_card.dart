@@ -72,7 +72,10 @@ class SearchHeroCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      theme.colorScheme.primaryContainer,
+                      Color.alphaBlend(
+                        theme.colorScheme.primary.withValues(alpha: .25),
+                        theme.colorScheme.surface,
+                      ),
                       theme.colorScheme.surfaceContainerHigh,
                     ],
                     begin: Alignment.topLeft,
@@ -83,7 +86,9 @@ class SearchHeroCard extends StatelessWidget {
                 child: Row(
                   children: [
                     SizedBox.square(
-                      dimension: 52,
+                      dimension: MediaQuery.sizeOf(context).width < 350
+                          ? 58
+                          : 76,
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(
                           topResult.isArtist
@@ -133,9 +138,11 @@ class SearchHeroCard extends StatelessWidget {
                           const SizedBox(height: PrismSpacing.xxs),
                           Text(
                             topResult.title,
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontFamily: 'serif',
+                            ),
                           ),
                           const SizedBox(height: PrismSpacing.xxs),
                           Text(

@@ -47,7 +47,11 @@ class SearchHeaderBar extends StatelessWidget {
             decoration: BoxDecoration(
               color: scheme.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(PrismRadius.md),
-              border: Border.all(color: context.prismSpec.hairline),
+              border: Border.all(
+                color: focusNode.hasFocus
+                    ? scheme.primary
+                    : context.prismSpec.hairline,
+              ),
             ),
             child: Row(
               children: [
@@ -89,7 +93,7 @@ class SearchHeaderBar extends StatelessWidget {
                     tooltip: 'Clear',
                     visualDensity: VisualDensity.compact,
                   ),
-                IconButton(
+                IconButton.filledTonal(
                   onPressed: onRecognizeTap,
                   icon: const Icon(
                     Icons.graphic_eq_rounded,

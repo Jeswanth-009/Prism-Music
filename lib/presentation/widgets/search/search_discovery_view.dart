@@ -7,6 +7,7 @@ import '../../blocs/search/search_state.dart';
 import '../../pages/genre_browse_page.dart';
 import '../../theme/prism_theme.dart';
 import '../prism/prism_dialog.dart';
+import '../prism/record_landscape.dart';
 import '../prism/prism_section_header.dart';
 
 /// Discovery landing view rendered when search query is empty.
@@ -86,29 +87,38 @@ class SearchDiscoveryView extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(
                   horizontal: PrismSpacing.gutter,
                 ),
-                child: Wrap(
-                  spacing: PrismSpacing.sm,
-                  runSpacing: PrismSpacing.sm,
-                  children: entries.take(8).map((entry) {
-                    final query = entry['query'] ?? '';
-                    final id = entry['id'] ?? query;
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    spacing: PrismSpacing.sm,
+                    children: entries.take(8).map((entry) {
+                      final query = entry['query'] ?? '';
+                      final id = entry['id'] ?? query;
 
-                    return InputChip(
-                      avatar: Icon(
-                        Icons.history_rounded,
-                        size: PrismIconSize.sm,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                      label: Text(query),
-                      onPressed: () => onApplyQuery(query),
-                      onDeleted: () => context.read<SearchBloc>().add(
-                        RemoveFromHistoryEvent(id),
-                      ),
-                      deleteIconColor: Theme.of(
-                        context,
-                      ).colorScheme.onSurfaceVariant,
-                    );
-                  }).toList(),
+                      return InputChip(
+                        avatar: Icon(
+                          Icons.history_rounded,
+                          size: PrismIconSize.sm,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                        label: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 180),
+                          child: Text(
+                            query,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        onPressed: () => onApplyQuery(query),
+                        onDeleted: () => context.read<SearchBloc>().add(
+                          RemoveFromHistoryEvent(id),
+                        ),
+                        deleteIconColor: Theme.of(
+                          context,
+                        ).colorScheme.onSurfaceVariant,
+                      );
+                    }).toList(),
+                  ),
                 ),
               ),
             ],
@@ -122,7 +132,7 @@ class SearchDiscoveryView extends StatelessWidget {
               ),
               padding: const EdgeInsets.fromLTRB(
                 PrismSpacing.gutter,
-                PrismSpacing.xl + 2,
+                PrismSpacing.md,
                 PrismSpacing.gutter,
                 PrismSpacing.md + 2,
               ),
@@ -135,9 +145,12 @@ class SearchDiscoveryView extends StatelessWidget {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: genres.length,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  childAspectRatio: 2.3,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: MediaQuery.sizeOf(context).width >= 700
+                      ? 4
+                      : 2,
+                  mainAxisExtent:
+                      58 + MediaQuery.textScalerOf(context).scale(36),
                   crossAxisSpacing: PrismSpacing.railGap,
                   mainAxisSpacing: PrismSpacing.railGap,
                 ),
@@ -172,55 +185,69 @@ class _GenreCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final spec = context.prismSpec;
+    final index = SearchDiscoveryView._genreTitles.indexOf(title);
+    final radius = BorderRadius.circular(PrismRadius.md);
+    final tint = Color.alphaBlend(
+      hue.withValues(alpha: .38),
+      theme.colorScheme.surfaceContainer,
+    );
+    const ink = PrismColors.onScrim;
     return Material(
-      color: Colors.transparent,
+      color: tint,
+      borderRadius: radius,
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(PrismRadius.md),
-        child: Ink(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.bottomLeft,
-              end: Alignment.topRight,
-              colors: [
-                theme.colorScheme.surfaceContainer,
-                Color.alphaBlend(
-                  hue.withValues(alpha: .29),
-                  theme.colorScheme.surfaceContainer,
-                ),
-              ],
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: RecordLandscape(seed: index, hue: hue),
             ),
-            borderRadius: BorderRadius.circular(PrismRadius.md),
-            border: Border.all(color: spec.hairline),
-          ),
-          padding: const EdgeInsets.all(PrismSpacing.md),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall,
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      PrismColors.ink.withValues(alpha: .22),
+                      Colors.transparent,
+                      PrismColors.ink.withValues(alpha: .86),
+                    ],
+                  ),
                 ),
               ),
-              Icon(
-                switch (title) {
-                  'Telugu Hits' => Icons.music_note_rounded,
-                  'Bollywood' => Icons.movie_rounded,
-                  'Tamil Beats' => Icons.graphic_eq_rounded,
-                  'Global Pop' => Icons.public_rounded,
-                  'Lo-Fi & Chill' => Icons.nights_stay_rounded,
-                  'Hip-Hop' => Icons.headphones_rounded,
-                  'Rock & Metal' => Icons.bolt_rounded,
+            ),
+            Positioned(
+              left: PrismSpacing.md,
+              top: PrismSpacing.sm,
+              child: Icon(
+                switch (index) {
+                  0 => Icons.music_note_rounded,
+                  1 => Icons.movie_rounded,
+                  2 => Icons.graphic_eq_rounded,
+                  3 => Icons.public_rounded,
+                  4 => Icons.nights_stay_rounded,
+                  5 => Icons.headphones_rounded,
+                  6 => Icons.bolt_rounded,
                   _ => Icons.auto_awesome_rounded,
                 },
-                size: PrismIconSize.xl,
-                color: hue,
+                size: PrismIconSize.md,
+                color: ink,
               ),
-            ],
-          ),
+            ),
+            Positioned(
+              left: PrismSpacing.md,
+              right: PrismSpacing.sm,
+              bottom: PrismSpacing.sm,
+              child: Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleMedium?.copyWith(color: ink),
+              ),
+            ),
+          ],
         ),
       ),
     );

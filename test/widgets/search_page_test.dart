@@ -38,18 +38,46 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(find.byType(TextField), findsOneWidget);
-    // The chip row offers the per-type filters (no 'All' chip).
+    expect(find.text('All'), findsOneWidget);
     expect(find.text('Songs'), findsOneWidget);
     expect(find.text('Artists'), findsOneWidget);
     expect(find.text('Albums'), findsOneWidget);
   });
 
+  for (final mode in Brightness.values) {
+    testWidgets(
+      'search input stays reachable and clears stale one-letter results in $mode',
+      (tester) async {
+        await pumpTestWidget(
+          tester,
+          const SearchPage(embedded: true),
+          brightness: mode,
+          searchBloc: bloc,
+          size: const Size(320, 568),
+        );
+        await tester.pump();
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -320));
+        await tester.pumpAndSettle();
+        expect(find.byType(TextField).hitTestable(), findsOneWidget);
+        await tester.enterText(find.byType(TextField), 'x');
+        await tester.pump();
+        expect(find.textContaining('Type at least two'), findsOneWidget);
+        await tester.tap(find.byTooltip('Clear'));
+        await tester.pumpAndSettle();
+        expect(find.text('Browse categories'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('renders search results for an active query', (tester) async {
     musicRepo.searchResult = Right([song('s1', 'Fade To Black')]);
-    bloc.add(const SearchQueryEvent(
-      query: 'fade to black',
-      filter: SearchFilter.songs,
-    ));
+    bloc.add(
+      const SearchQueryEvent(
+        query: 'fade to black',
+        filter: SearchFilter.songs,
+      ),
+    );
 
     await pumpTestWidget(
       tester,
@@ -83,16 +111,20 @@ void main() {
     expect(bloc.state.filter, SearchFilter.artists);
   });
 
-  testWidgets('tapping a search result plays song with single seed queue', (tester) async {
+  testWidgets('tapping a search result plays song with single seed queue', (
+    tester,
+  ) async {
     final audio = FakeAudioPlayerService();
     final playerBloc = buildTestPlayerBloc(audioPlayerService: audio);
     addTearDown(playerBloc.close);
 
     musicRepo.searchResult = Right([song('s1', 'Fade To Black')]);
-    bloc.add(const SearchQueryEvent(
-      query: 'fade to black',
-      filter: SearchFilter.songs,
-    ));
+    bloc.add(
+      const SearchQueryEvent(
+        query: 'fade to black',
+        filter: SearchFilter.songs,
+      ),
+    );
 
     await pumpTestWidget(
       tester,
@@ -115,7 +147,9 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('renders complete multi-type sections when filter is all', (tester) async {
+  testWidgets('renders complete multi-type sections when filter is all', (
+    tester,
+  ) async {
     musicRepo.searchAllResult = Right(
       SearchResults(
         songs: [song('s1', 'Master of Puppets')],
@@ -126,16 +160,15 @@ void main() {
             title: 'Master of Puppets Album',
             artist: 'Metallica',
             thumbnails: Thumbnails(),
-          )
+          ),
         ],
         playlists: [playlist('p1', 'Heavy Metal Classics')],
       ),
     );
 
-    bloc.add(const SearchQueryEvent(
-      query: 'metallica',
-      filter: SearchFilter.all,
-    ));
+    bloc.add(
+      const SearchQueryEvent(query: 'metallica', filter: SearchFilter.all),
+    );
 
     await pumpTestWidget(
       tester,
@@ -161,73 +194,87 @@ void main() {
     expect(find.text('Heavy Metal Classics'), findsOneWidget);
   });
 
-  testWidgets('tapping song in search results seeds queue with selected song for recommendations', (tester) async {
-    final audio = FakeAudioPlayerService();
-    final playerBloc = buildTestPlayerBloc(audioPlayerService: audio);
-    addTearDown(playerBloc.close);
+  testWidgets(
+    'tapping song in search results seeds queue with selected song for recommendations',
+    (tester) async {
+      final audio = FakeAudioPlayerService();
+      final playerBloc = buildTestPlayerBloc(audioPlayerService: audio);
+      addTearDown(playerBloc.close);
 
-    musicRepo.searchResult = Right([
-      song('s1', 'Track 1'),
-      song('s2', 'Track 2'),
-      song('s3', 'Track 3'),
-    ]);
-    bloc.add(const SearchQueryEvent(
-      query: 'track',
-      filter: SearchFilter.songs,
-    ));
+      musicRepo.searchResult = Right([
+        song('s1', 'Track 1'),
+        song('s2', 'Track 2'),
+        song('s3', 'Track 3'),
+      ]);
+      bloc.add(
+        const SearchQueryEvent(query: 'track', filter: SearchFilter.songs),
+      );
 
-    await pumpTestWidget(
-      tester,
-      const SearchPage(embedded: true),
-      searchBloc: bloc,
-      playerBloc: playerBloc,
-    );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 500)),
-    );
-    await tester.pump();
+      await pumpTestWidget(
+        tester,
+        const SearchPage(embedded: true),
+        searchBloc: bloc,
+        playerBloc: playerBloc,
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 500)),
+      );
+      await tester.pump();
 
-    await tester.tap(find.text('Track 2'));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 4));
+      await tester.tap(find.text('Track 2'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
 
-    expect(playerBloc.state.currentSong?.id, 's2');
-    expect(playerBloc.state.queue.first.id, 's2');
-    playerBloc.add(const PauseEvent());
-    await tester.pump();
-  });
+      expect(playerBloc.state.currentSong?.id, 's2');
+      expect(playerBloc.state.queue.first.id, 's2');
+      playerBloc.add(const PauseEvent());
+      await tester.pump();
+    },
+  );
 
-  testWidgets('renders Top Match hero card with verified quality metadata when top result is present', (tester) async {
-    final topSong = song('top_1', 'Master of Puppets', artist: 'Metallica', source: MusicSource.jiosaavn);
-    musicRepo.searchAllResult = Right(
-      SearchResults(
-        songs: [topSong],
-        artists: const [Artist(id: 'a1', name: 'Metallica')],
-        albums: const [],
-        playlists: const [],
-      ),
-    );
+  testWidgets(
+    'renders Top Match hero card with verified quality metadata when top result is present',
+    (tester) async {
+      final topSong = song(
+        'top_1',
+        'Master of Puppets',
+        artist: 'Metallica',
+        source: MusicSource.jiosaavn,
+      );
+      musicRepo.searchAllResult = Right(
+        SearchResults(
+          songs: [topSong],
+          artists: const [Artist(id: 'a1', name: 'Metallica')],
+          albums: const [],
+          playlists: const [],
+        ),
+      );
 
-    bloc.add(const SearchQueryEvent(
-      query: 'Master of Puppets',
-      filter: SearchFilter.all,
-    ));
+      bloc.add(
+        const SearchQueryEvent(
+          query: 'Master of Puppets',
+          filter: SearchFilter.all,
+        ),
+      );
 
-    await pumpTestWidget(
-      tester,
-      const SearchPage(embedded: true),
-      searchBloc: bloc,
-    );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 500)),
-    );
-    await tester.pump();
+      await pumpTestWidget(
+        tester,
+        const SearchPage(embedded: true),
+        searchBloc: bloc,
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 500)),
+      );
+      await tester.pump();
 
-    expect(find.text('TOP MATCH'), findsOneWidget);
-    expect(find.text('JioSaavn'), findsOneWidget);
-  });
+      expect(find.text('TOP MATCH'), findsOneWidget);
+      expect(find.text('JioSaavn'), findsOneWidget);
+    },
+  );
 
-  testWidgets('tapping identify song icon opens ambient recognition sheet', (tester) async {
+  testWidgets('tapping identify song icon opens ambient recognition sheet', (
+    tester,
+  ) async {
     await pumpTestWidget(
       tester,
       const SearchPage(embedded: true),

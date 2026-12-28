@@ -39,11 +39,11 @@ class SearchCategoryBar extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    return Padding(
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter),
-      child: Wrap(
+      child: Row(
         spacing: PrismSpacing.xs,
-        runSpacing: PrismSpacing.xxs,
         children: [
           for (final filter in _filters)
             ChoiceChip(
@@ -78,7 +78,7 @@ class PinnedCategoryBarDelegate extends SliverPersistentHeaderDelegate {
 
   final double extent;
   const PinnedCategoryBarDelegate({
-    this.extent = 84,
+    this.extent = 48,
     required this.selected,
     required this.onSelect,
   });

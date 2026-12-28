@@ -10,6 +10,7 @@ import '../blocs/search/search_event.dart';
 import '../blocs/search/search_state.dart';
 import '../theme/prism_theme.dart';
 import '../widgets/common/shell_insets.dart';
+import '../widgets/prism/discovery_header.dart';
 import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_artwork.dart';
 import 'settings_page.dart';
@@ -79,6 +80,9 @@ class _SearchPageState extends State<SearchPage> {
 
   void _onSearch(String query, {SearchFilter? filter}) {
     final trimmed = query.trim();
+    if (_scrollController.hasClients && _scrollController.offset > 0) {
+      _scrollController.jumpTo(0);
+    }
     if (trimmed.length >= 2) {
       final activeFilter = filter ?? context.read<SearchBloc>().state.filter;
       context.read<SearchBloc>().add(
@@ -88,6 +92,7 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _onFilterChanged(SearchFilter filter) {
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
     final query = _searchController.text.trim();
     context.read<SearchBloc>().add(UpdateFilterEvent(filter, query: query));
   }
@@ -166,50 +171,42 @@ class _SearchPageState extends State<SearchPage> {
             return CustomScrollView(
               key: const PageStorageKey('prism_search'),
               controller: _scrollController,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               physics: const BouncingScrollPhysics(),
               slivers: [
-                if (widget.embedded)
+                if (widget.embedded && !_focusNode.hasFocus)
                   SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        PrismSpacing.gutter,
-                        PrismSpacing.xs,
-                        PrismSpacing.md,
-                        0,
-                      ),
-                      child: Row(
-                        children: [
-                          const PrismLogoMark(size: 24),
-                          const SizedBox(width: PrismSpacing.sm),
-                          Expanded(
-                            child: Text(
-                              'Prism Music',
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(fontFamily: 'serif'),
-                            ),
+                    child: DiscoveryHeader(
+                      title: 'Search',
+                      action: IconButton(
+                        tooltip: 'Settings',
+                        icon: const Icon(Icons.settings_rounded),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const SettingsPage(),
                           ),
-                          IconButton(
-                            tooltip: 'Settings',
-                            icon: const Icon(Icons.settings_rounded),
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const SettingsPage(),
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
-                // Search input
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    widget.embedded ? 4 : 8,
-                    16,
-                    6,
-                  ),
-                  sliver: SliverToBoxAdapter(
+                SliverAppBar(
+                  primary: false,
+                  automaticallyImplyLeading: false,
+                  pinned: true,
+                  backgroundColor: Theme.of(context).colorScheme.surface,
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 0,
+                  scrolledUnderElevation: 0,
+                  toolbarHeight:
+                      MediaQuery.textScalerOf(
+                        context,
+                      ).scale(52).clamp(52.0, 90.0) +
+                      12,
+                  titleSpacing: 0,
+                  title: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: PrismSpacing.gutter,
+                    ),
                     child: SearchHeaderBar(
                       controller: _searchController,
                       focusNode: _focusNode,
@@ -217,7 +214,7 @@ class _SearchPageState extends State<SearchPage> {
                       onChanged: (value) {
                         setState(() {});
                         final trimmed = value.trim();
-                        if (trimmed.isEmpty) {
+                        if (trimmed.length < 2) {
                           context.read<SearchBloc>().add(
                             const ClearSearchEvent(),
                           );
@@ -240,28 +237,11 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                 ),
 
-                if (!hasQuery)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        PrismSpacing.gutter,
-                        PrismSpacing.xs,
-                        PrismSpacing.gutter,
-                        0,
-                      ),
-                      child: Text(
-                        'Find a song',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                    ),
-                  ),
                 // Pinned Category Filter Bar
                 SliverPersistentHeader(
                   pinned: true,
                   delegate: PinnedCategoryBarDelegate(
-                    extent: MediaQuery.textScalerOf(context).scale(14) > 20
-                        ? 144
-                        : 84,
+                    extent: MediaQuery.textScalerOf(context).scale(20) + 28,
                     selected: state.filter,
                     onSelect: _onFilterChanged,
                   ),
@@ -271,6 +251,13 @@ class _SearchPageState extends State<SearchPage> {
                 if (!hasQuery)
                   SliverToBoxAdapter(
                     child: SearchDiscoveryView(onApplyQuery: _applyQuickQuery),
+                  )
+                else if (_searchController.text.trim().length == 1)
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.all(PrismSpacing.gutter),
+                      child: Text('Type at least two characters to search.'),
+                    ),
                   )
                 else
                   ..._resultsSlivers(state),
