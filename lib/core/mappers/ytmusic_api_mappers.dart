@@ -12,13 +12,10 @@ Song songFromYtMusicApi(Map<String, dynamic> item) {
       ? artists.first
       : _readString(item, const ['artist', 'author']);
 
-  final album = _readNestedString(
-    item,
-    const [
-      ['album', 'name'],
-      ['album', 'title'],
-    ],
-  );
+  final album = _readNestedString(item, const [
+    ['album', 'name'],
+    ['album', 'title'],
+  ]);
 
   final durationSeconds = _durationSeconds(item);
   final thumbnailUrl = _extractThumbnailUrl(item) ?? '';
@@ -29,6 +26,12 @@ Song songFromYtMusicApi(Map<String, dynamic> item) {
     artist: primaryArtist,
     artists: artists,
     album: album,
+    albumId: _readNestedString(item, const [
+      ['album', 'id'],
+      ['album', 'browseId'],
+      ['albumId'],
+    ]),
+    isExplicit: item['isExplicit'] == true || item['explicit'] == true,
     duration: Duration(seconds: durationSeconds),
     thumbnails: Thumbnails.fromUrl(thumbnailUrl),
     source: MusicSource.youtubeMusic,
@@ -43,6 +46,9 @@ Artist artistFromYtMusicApi(Map<String, dynamic> item) {
     name: _readString(item, const ['name', 'title']),
     thumbnails: Thumbnails.fromUrl(_extractThumbnailUrl(item) ?? ''),
     youtubeChannelId: id,
+    description: item['description'] is String
+        ? item['description'] as String
+        : null,
   );
 }
 
@@ -59,20 +65,38 @@ Album albumFromYtMusicApi(Map<String, dynamic> item) {
         .toList();
   }
 
-  final playlistId = _readString(
-      item, const ['playlistId', 'audioPlaylistId', 'youtubePlaylistId']);
+  final playlistId = _readString(item, const [
+    'playlistId',
+    'audioPlaylistId',
+    'youtubePlaylistId',
+  ]);
 
+  final credits = item['artists'] is List
+      ? item['artists'] as List
+      : [item['artist']];
   return Album(
+    artists: credits
+        .whereType<Map<String, dynamic>>()
+        .map(artistFromYtMusicApi)
+        .where((a) => a.name.isNotEmpty && a.id.isNotEmpty)
+        .toList(),
     id: id,
     title: _readString(item, const ['title', 'name']),
-    artist: _readString(item, const ['artist', 'author']),
+    artist:
+        _extractArtistNames(item).firstOrNull ??
+        _readString(item, const ['artist', 'author']),
     thumbnails: Thumbnails.fromUrl(_extractThumbnailUrl(item) ?? ''),
-    trackCount: int.tryParse(_readString(item, const ['trackCount', 'count'])) ??
+    trackCount:
+        int.tryParse(_readString(item, const ['trackCount', 'count'])) ??
         (songs.isNotEmpty ? songs.length : null),
     youtubePlaylistId: playlistId.isNotEmpty
         ? playlistId
         : (id.startsWith('MPREb_') ? null : (id.isNotEmpty ? id : null)),
-    type: type == 'single' ? AlbumType.single : AlbumType.album,
+    type: type == 'single'
+        ? AlbumType.single
+        : type == 'ep'
+        ? AlbumType.ep
+        : AlbumType.album,
     songs: songs.isNotEmpty ? songs : null,
     year: int.tryParse(_readString(item, const ['year'])),
   );
@@ -80,7 +104,7 @@ Album albumFromYtMusicApi(Map<String, dynamic> item) {
 
 Playlist playlistFromYtMusicApi(Map<String, dynamic> item) {
   final id = _readString(item, const ['playlistId', 'browseId', 'id']);
-  
+
   // Extract and map tracks if they exist
   final rawTracks = item['tracks'];
   List<Song> songs = [];
@@ -93,7 +117,9 @@ Playlist playlistFromYtMusicApi(Map<String, dynamic> item) {
   return Playlist(
     id: id,
     name: _readString(item, const ['title', 'name']),
-    trackCount: int.tryParse(_readString(item, const ['trackCount', 'count'])) ?? songs.length,
+    trackCount:
+        int.tryParse(_readString(item, const ['trackCount', 'count'])) ??
+        songs.length,
     thumbnails: Thumbnails.fromUrl(_extractThumbnailUrl(item) ?? ''),
     youtubePlaylistId: id,
     songs: songs, // Now passing the actual songs!
@@ -142,7 +168,14 @@ String? _readNestedString(
 List<String> _extractArtistNames(Map<String, dynamic> item) {
   final result = <String>[];
 
-  final rawArtists = item['artists'];
+  final rawArtists =
+      item['artists'] ??
+      [
+        if (item['artist'] is Map)
+          item['artist']
+        else if (item['author'] is Map)
+          item['author'],
+      ];
   if (rawArtists is List) {
     for (final entry in rawArtists) {
       if (entry is String && entry.trim().isNotEmpty) {
@@ -160,10 +193,7 @@ List<String> _extractArtistNames(Map<String, dynamic> item) {
     final artistText = _readString(item, const ['artist', 'author']);
     if (artistText.isNotEmpty) {
       result.addAll(
-        artistText
-            .split(',')
-            .map((s) => s.trim())
-            .where((s) => s.isNotEmpty),
+        artistText.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty),
       );
     }
   }
@@ -190,7 +220,10 @@ int _durationSeconds(Map<String, dynamic> item) {
     return 0;
   }
 
-  final parts = durationText.split(':').map((p) => int.tryParse(p) ?? 0).toList();
+  final parts = durationText
+      .split(':')
+      .map((p) => int.tryParse(p) ?? 0)
+      .toList();
   if (parts.length == 3) {
     return parts[0] * 3600 + parts[1] * 60 + parts[2];
   }

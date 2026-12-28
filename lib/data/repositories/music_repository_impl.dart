@@ -308,7 +308,8 @@ class MusicRepositoryImpl implements MusicRepository {
       final channelItems = await _ytMusicApiService.searchArtists(artistId);
       final channelSearch = channelItems
           .map((item) => artistFromYtMusicApi(item))
-          .where((artist) => artist.id.isNotEmpty)
+          .where((artist) => artist.id.isNotEmpty && (artist.id==artistId ||
+              artist.name.trim().toLowerCase()==artistId.trim().toLowerCase()))
           .take(1)
           .toList();
       if (channelSearch.isNotEmpty) {
@@ -316,11 +317,15 @@ class MusicRepositoryImpl implements MusicRepository {
         thumbnailUrl = channelSearch.first.thumbnailUrl;
       }
 
+      if (channelSearch.isEmpty && artistId.startsWith('UC')) {
+        return const Left(SearchFailure(message: 'Artist details unavailable'));
+      }
+      bool credited(String name)=> name.toLowerCase().split(RegExp(r', | & | feat\. ')).contains(artistName.toLowerCase()) || name.toLowerCase()==artistName.toLowerCase();
       // Now search for the artist's top songs using the resolved name.
       final topSongItems = await _ytMusicApiService.searchSongs('$artistName songs');
       final topSongs = topSongItems
           .map((item) => songFromYtMusicApi(item))
-          .where((song) => song.playableId.isNotEmpty)
+          .where((song) => song.playableId.isNotEmpty && (credited(song.artist)||song.artists.any(credited)))
           .take(20)
           .toList();
 
@@ -328,7 +333,7 @@ class MusicRepositoryImpl implements MusicRepository {
       final albumItems = await _ytMusicApiService.searchAlbums(artistName);
       final albums = albumItems
           .map((item) => albumFromYtMusicApi(item))
-          .where((album) => album.id.isNotEmpty)
+          .where((album) => album.id.isNotEmpty && credited(album.artist))
           .take(6)
           .toList();
 
@@ -350,6 +355,14 @@ class MusicRepositoryImpl implements MusicRepository {
   @override
   Future<Either<Failure, Album>> getAlbumDetails(String albumId) async {
     try {
+      if (albumId.startsWith('jiosaavn:')) {
+        final id = albumId.substring('jiosaavn:'.length);
+        final album = await _jioSaavnDataSource.getAlbumById(id);
+        if (album == null || album.id != id || (album.songs?.isEmpty ?? true)) {
+          return const Left(UnknownFailure(message: 'Album unavailable'));
+        }
+        return Right(album.copyWith(id:albumId));
+      }
       // 1. If it's a YouTube Music album browse ID (starts with MPREb_), or not a standard playlist ID (PL/OLAK/RD/VL),
       // fetch via native YtMusicApiService.getAlbum
       if (albumId.startsWith('MPREb_') ||

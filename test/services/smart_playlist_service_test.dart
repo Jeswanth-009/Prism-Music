@@ -57,6 +57,10 @@ void main() {
 
       final smartPlaylists = await service.generateSmartPlaylists();
       expect(smartPlaylists.length, equals(4));
+      final tuned = await service.generateSmartPlaylists(days: 90, limit: 1);
+      expect(tuned.every((p) => p.songs.length <= 1), isTrue);
+      expect(tuned.last.songs, isEmpty);
+      expect(tuned.first.ruleSummary, contains('90 days'));
 
       // 1. Heavy Rotation
       final heavyRotation = smartPlaylists.firstWhere((p) => p.id == 'smart_heavy_rotation');

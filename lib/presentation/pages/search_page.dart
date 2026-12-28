@@ -542,7 +542,9 @@ class _SearchPageState extends State<SearchPage> {
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
-                subtitle: Text('${playlist.trackCount} tracks'),
+                subtitle: Text(playlist.trackCount > 0
+                  ? '${playlist.trackCount} tracks'
+                  : 'Open playlist'),
               );
             },
           ),
@@ -780,7 +782,9 @@ class _SearchPageState extends State<SearchPage> {
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleSmall,
               ),
-              subtitle: Text('${playlist.trackCount} tracks'),
+              subtitle: Text(playlist.trackCount > 0
+                  ? '${playlist.trackCount} tracks'
+                  : 'Open playlist'),
             );
           },
         ),

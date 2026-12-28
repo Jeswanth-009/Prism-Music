@@ -41,18 +41,24 @@ class SmartPlaylistService {
   }) : _localDataSource = localDataSource;
 
   /// Generates the dynamic smart playlists based on stored history and favorites.
-  Future<List<SmartPlaylist>> generateSmartPlaylists() async {
+  Future<List<SmartPlaylist>> generateSmartPlaylists({
+    int? days,
+    int limit = 30,
+  }) async {
+    if (limit < 1 || (days != null && days < 1)) {
+      throw ArgumentError('Choose a positive limit and time window');
+    }
     final now = DateTime.now();
-    final thirtyDaysAgo = now.subtract(const Duration(days: 30));
-    final fourteenDaysAgo = now.subtract(const Duration(days: 14));
-    final fortyFiveDaysAgo = now.subtract(const Duration(days: 45));
+    final rotationStart = now.subtract(Duration(days: days ?? 30));
+    final discoveryStart = now.subtract(Duration(days: days ?? 14));
+    final inactiveBefore = now.subtract(Duration(days: days ?? 45));
 
     final historyEntries = await _localDataSource.getFullHistory();
     final likedSongs = await _localDataSource.getLikedSongs();
 
     // 1. Heavy Rotation (most played tracks in the last 30 days)
     final recentEntries = historyEntries
-        .where((e) => e.playedAt.isAfter(thirtyDaysAgo))
+        .where((e) => e.playedAt.isAfter(rotationStart))
         .toList();
     final playCounts = <String, int>{};
     final songLookup = <String, Song>{};
@@ -66,12 +72,12 @@ class SmartPlaylistService {
     final heavyRotationIds = playCounts.keys.toList()
       ..sort((a, b) => playCounts[b]!.compareTo(playCounts[a]!));
     final heavyRotationSongs = heavyRotationIds
-        .take(30)
+        .take(limit)
         .map((id) => songLookup[id]!)
         .toList();
 
     // 2. Recent Favorites (liked songs)
-    final recentFavorites = likedSongs.take(30).toList();
+    final recentFavorites = likedSongs.take(limit).toList();
 
     // 3. Fresh Additions (tracks first heard in the last 14 days)
     final firstPlayed = <String, DateTime>{};
@@ -87,10 +93,10 @@ class SmartPlaylistService {
     for (final entry in historyEntries) {
       final id = entry.song.playableId;
       final first = firstPlayed[id];
-      if (first != null && first.isAfter(fourteenDaysAgo)) {
+      if (first != null && first.isAfter(discoveryStart)) {
         if (seenFreshIds.add(id)) {
           freshSongs.add(entry.song);
-          if (freshSongs.length >= 30) break;
+          if (freshSongs.length >= limit) break;
         }
       }
     }
@@ -105,19 +111,24 @@ class SmartPlaylistService {
       }
     }
 
-    final forgottenGems = likedSongs.where((song) {
-      final last = lastPlayed[song.playableId];
-      return last == null || last.isBefore(fortyFiveDaysAgo);
-    }).take(30).toList();
+    final forgottenGems = likedSongs
+        .where((song) {
+          final last = lastPlayed[song.playableId];
+          return last == null || last.isBefore(inactiveBefore);
+        })
+        .take(limit)
+        .toList();
 
     return [
       SmartPlaylist(
         id: 'smart_heavy_rotation',
         title: 'Heavy Rotation',
-        subtitle: 'Most played this month',
+        subtitle: days == null
+            ? 'Most played this month'
+            : 'Most played in $days days',
         description:
             'Your soundtrack on repeat based on your recent listening sessions.',
-        ruleSummary: 'Top tracks played in the last 30 days',
+        ruleSummary: 'Top tracks played in the last ${days ?? 30} days',
         songs: heavyRotationSongs,
         icon: Icons.local_fire_department_rounded,
         gradientColors: const [Color(0xFFFF5722), Color(0xFFFF9800)],
@@ -137,8 +148,8 @@ class SmartPlaylistService {
         title: 'Fresh Additions',
         subtitle: 'New discoveries',
         description:
-            'Songs you listened to for the first time over the past two weeks.',
-        ruleSummary: 'First heard in the last 14 days',
+            'Songs you listened to for the first time over the past ${days ?? 14} days.',
+        ruleSummary: 'First heard in the last ${days ?? 14} days',
         songs: freshSongs,
         icon: Icons.auto_awesome_rounded,
         gradientColors: const [Color(0xFF00BCD4), Color(0xFF3F51B5)],
@@ -148,8 +159,8 @@ class SmartPlaylistService {
         title: 'Forgotten Gems',
         subtitle: 'Time to rediscover',
         description:
-            'Liked tracks in your library that you have not played in over 45 days.',
-        ruleSummary: 'Liked songs unplayed in 45+ days',
+            'Liked tracks in your library that you have not played in over ${days ?? 45} days.',
+        ruleSummary: 'Liked songs unplayed in ${days ?? 45}+ days',
         songs: forgottenGems,
         icon: Icons.replay_circle_filled_rounded,
         gradientColors: const [Color(0xFF9C27B0), Color(0xFF673AB7)],
