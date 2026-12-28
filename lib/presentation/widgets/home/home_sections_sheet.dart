@@ -91,7 +91,9 @@ class _HomeSectionsCustomizerSheetState
                     onPressed: () {
                       _settings.resetHomeSections();
                       setState(() {
-                        _order = List<HomeSectionId>.from(_settings.homeSectionsOrder);
+                        _order = List<HomeSectionId>.from(
+                          _settings.homeSectionsOrder,
+                        );
                       });
                       widget.onChanged();
                     },
@@ -117,7 +119,9 @@ class _HomeSectionsCustomizerSheetState
                     decoration: BoxDecoration(
                       border: Border(
                         bottom: BorderSide(
-                          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.2),
+                          color: theme.colorScheme.outlineVariant.withValues(
+                            alpha: 0.2,
+                          ),
                           width: 0.5,
                         ),
                       ),
@@ -130,7 +134,9 @@ class _HomeSectionsCustomizerSheetState
                           fontWeight: FontWeight.w600,
                           color: isEnabled
                               ? theme.colorScheme.onSurface
-                              : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
+                              : theme.colorScheme.onSurfaceVariant.withValues(
+                                  alpha: 0.6,
+                                ),
                         ),
                       ),
                       subtitle: Text(
@@ -155,10 +161,7 @@ class _HomeSectionsCustomizerSheetState
                             index: index,
                             child: const Padding(
                               padding: EdgeInsets.all(8.0),
-                              child: Icon(
-                                Icons.drag_handle_rounded,
-                                size: 22,
-                              ),
+                              child: Icon(Icons.drag_handle_rounded, size: 22),
                             ),
                           ),
                         ],

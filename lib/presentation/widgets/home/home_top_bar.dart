@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/services/living_time_service.dart';
 import '../../../core/services/user_profile_service.dart';
-import '../../../core/utils/palette_generator.dart';
+
 import '../../../domain/entities/user_profile.dart';
 import '../../theme/prism_theme.dart';
 import '../prism/prism_artwork.dart';
@@ -27,27 +27,17 @@ class HomeTopBar extends StatelessWidget {
 
     return Row(
       children: [
-        const PrismLogoMark(size: 34),
-        const SizedBox(width: PrismSpacing.md),
+        const PrismLogoMark(size: 24),
+        const SizedBox(width: PrismSpacing.sm),
         Expanded(
           child: Text(
-            'Prism',
+            'Prism Music',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.headlineSmall,
+            style: theme.textTheme.titleMedium?.copyWith(fontFamily: 'serif'),
           ),
         ),
         const SizedBox(width: PrismSpacing.xs),
-        IconButton(
-          onPressed: onCustomize,
-          tooltip: 'Customize Home',
-          icon: const Icon(Icons.tune_rounded, size: PrismIconSize.md),
-        ),
-        IconButton(
-          onPressed: onSettings,
-          tooltip: 'Settings',
-          icon: const Icon(Icons.settings_rounded, size: PrismIconSize.md),
-        ),
         StreamBuilder<UserProfile>(
           stream: UserProfileService.instance.activeProfileStream,
           initialData: initialProfile,
@@ -78,7 +68,9 @@ class HomeTopBar extends StatelessWidget {
                         child: Center(
                           child: Text(
                             profile.avatarEmoji,
-                            style: theme.textTheme.labelMedium,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.primary,
+                            ),
                           ),
                         ),
                       ),
@@ -89,128 +81,64 @@ class HomeTopBar extends StatelessWidget {
             );
           },
         ),
+        IconButton(
+          onPressed: onCustomize,
+          tooltip: 'Customize Home',
+          icon: const Icon(Icons.tune_rounded, size: PrismIconSize.md),
+        ),
+        IconButton(
+          onPressed: onSettings,
+          tooltip: 'Settings',
+          icon: const Icon(Icons.settings_rounded, size: PrismIconSize.md),
+        ),
       ],
     );
   }
 }
 
-/// Greeting block that opens the day: date overline, phase greeting and
-/// the soundscape tagline washed by its hue.
+/// Context line within the featured mix. Keep long phase text in the tooltip.
 class HomeGreetingHeader extends StatelessWidget {
-  const HomeGreetingHeader({super.key, required this.showPhase});
-
+  const HomeGreetingHeader({super.key, required this.showPhase, this.mixIndex});
   final bool showPhase;
-
-  static const _weekdays = [
-    'Monday',
-    'Tuesday',
-    'Wednesday',
-    'Thursday',
-    'Friday',
-    'Saturday',
-    'Sunday',
-  ];
-  static const _months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-
+  final int? mixIndex;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final soundscape = LivingTimeService.instance.getSoundscape();
-    final safePhaseAccent = PaletteColor.ensureAccessibleForeground(
-      soundscape.primaryAccent,
-      theme.colorScheme.surface,
-      minContrast: 4.5,
-    );
-    final now = DateTime.now();
-    final dateLabel = '${_weekdays[now.weekday - 1]}  ·  '
-        '${_months[now.month - 1]} ${now.day}';
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(0, PrismSpacing.lg, 0, 0),
-      padding: const EdgeInsets.fromLTRB(
-        PrismSpacing.gutter,
-        PrismSpacing.lg,
-        PrismSpacing.gutter,
-        PrismSpacing.lg,
-      ),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            soundscape.primaryAccent.withValues(alpha: 0.10),
-            Colors.transparent,
-          ],
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final phase = LivingTimeService.instance.getSoundscape();
+    final date = MaterialLocalizations.of(
+      context,
+    ).formatShortDate(DateTime.now());
+    return Tooltip(
+      message: showPhase
+          ? '${phase.greeting} · ${phase.uppercaseTagline} ${phase.subtitle}'
+          : date,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Flexible(
-                child: Text(
-                  dateLabel.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: PrismText.overline(context)?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
+          if (showPhase) ...[
+            Icon(
+              phase.icon,
+              size: PrismIconSize.sm,
+              color: theme.colorScheme.onSurface,
+            ),
+            const SizedBox(width: PrismSpacing.xs),
+          ],
+          Expanded(
+            child: Text(
+              [
+                if (mixIndex != null)
+                  'Daily Mix ${mixIndex! + 1}'
+                else if (showPhase)
+                  phase.greeting
+                else
+                  date,
+              ].join('  ·  '),
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurface,
               ),
-              if (showPhase) ...[
-                const SizedBox(width: PrismSpacing.sm),
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: safePhaseAccent,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: PrismSpacing.xs + 2),
-                Flexible(
-                  child: Text(
-                    soundscape.uppercaseTagline,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: PrismText.overline(context)?.copyWith(
-                      color: safePhaseAccent,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: PrismSpacing.xs + 2),
-          Text(
-            soundscape.greeting,
-            style: theme.textTheme.headlineMedium,
-          ),
-          if (showPhase && soundscape.subtitle.isNotEmpty) ...[
-            const SizedBox(height: PrismSpacing.xxs + 1),
-            Text(
-              soundscape.subtitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
             ),
-          ],
+          ),
         ],
       ),
     );

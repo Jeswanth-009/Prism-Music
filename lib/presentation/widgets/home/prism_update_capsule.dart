@@ -75,8 +75,8 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                                     isDownloading
                                         ? 'Downloading Prism ${widget.updateInfo.latestVersion}'
                                         : (isReady
-                                            ? 'Prism ${widget.updateInfo.latestVersion} Ready'
-                                            : 'Update Available'),
+                                              ? 'Prism ${widget.updateInfo.latestVersion} Ready'
+                                              : 'Update Available'),
                                     style: theme.textTheme.titleSmall?.copyWith(
                                       fontWeight: FontWeight.w700,
                                       color: scheme.onSurface,
@@ -94,16 +94,18 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: theme.colorScheme.primary.withValues(alpha: 0.15),
+                                      color: theme.colorScheme.primary
+                                          .withValues(alpha: 0.15),
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: Text(
                                       'v${widget.updateInfo.latestVersion}',
-                                      style: theme.textTheme.labelSmall?.copyWith(
-                                        color: theme.colorScheme.primary,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 10,
-                                      ),
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: theme.colorScheme.primary,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 10,
+                                          ),
                                     ),
                                   ),
                                 ],
@@ -114,16 +116,17 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                               isDownloading
                                   ? '${downloadState.receivedMb} / ${downloadState.totalMb} MB (${downloadState.percent}%)'
                                   : (isReady
-                                      ? 'Tap install to finish updating'
-                                      : (isFailed
-                                          ? (downloadState.errorMessage ?? 'Download failed. Tap to retry.')
-                                          : 'New features, lyrics & performance updates')),
+                                        ? 'Tap install to finish updating'
+                                        : (isFailed
+                                              ? (downloadState.errorMessage ??
+                                                    'Download failed. Tap to retry.')
+                                              : 'New features, lyrics & performance updates')),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: isFailed
                                     ? scheme.error
                                     : (isReady
-                                        ? spec.success
-                                        : scheme.onSurfaceVariant),
+                                          ? spec.success
+                                          : scheme.onSurfaceVariant),
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -152,17 +155,24 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                               vertical: 8,
                             ),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(PrismRadius.md),
+                              borderRadius: BorderRadius.circular(
+                                PrismRadius.md,
+                              ),
                             ),
                           ),
                           onPressed: () {
                             if (downloadState.localApkPath != null) {
-                              service.installDownloadedApk(downloadState.localApkPath!);
+                              service.installDownloadedApk(
+                                downloadState.localApkPath!,
+                              );
                             }
                           },
                           child: const Text(
                             'Install',
-                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
                           ),
                         )
                       else
@@ -179,7 +189,9 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                                   vertical: 6,
                                 ),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(PrismRadius.md),
+                                  borderRadius: BorderRadius.circular(
+                                    PrismRadius.md,
+                                  ),
                                 ),
                               ),
                               onPressed: () {
@@ -187,7 +199,8 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                                     (Platform.isWindows ||
                                         Platform.isLinux ||
                                         Platform.isMacOS)) {
-                                  final targetUrl = widget.updateInfo.desktopDownloadUrl ??
+                                  final targetUrl =
+                                      widget.updateInfo.desktopDownloadUrl ??
                                       widget.updateInfo.releaseUrl;
                                   launchUrl(
                                     Uri.parse(targetUrl),
@@ -199,7 +212,10 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                               },
                               child: const Text(
                                 'Update',
-                                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
                               ),
                             ),
                             IconButton(
@@ -207,7 +223,9 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                               icon: const Icon(Icons.close_rounded, size: 18),
                               color: scheme.onSurfaceVariant,
                               onPressed: () {
-                                service.dismissVersion(widget.updateInfo.latestVersion);
+                                service.dismissVersion(
+                                  widget.updateInfo.latestVersion,
+                                );
                                 widget.onDismiss?.call();
                               },
                             ),
@@ -218,7 +236,8 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                 ),
 
                 // Expandable changelog highlight
-                if (!isDownloading && widget.updateInfo.changelog.isNotEmpty) ...[
+                if (!isDownloading &&
+                    widget.updateInfo.changelog.isNotEmpty) ...[
                   InkWell(
                     onTap: () => setState(() => _expanded = !_expanded),
                     child: Padding(
@@ -264,7 +283,9 @@ class _PrismUpdateCapsuleState extends State<PrismUpdateCapsule> {
                 // Laser gradient hairline / progress bar
                 if (isDownloading)
                   LinearProgressIndicator(
-                    value: downloadState.progress > 0 ? downloadState.progress : null,
+                    value: downloadState.progress > 0
+                        ? downloadState.progress
+                        : null,
                     minHeight: 3,
                     backgroundColor: spec.hairline,
                     valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),

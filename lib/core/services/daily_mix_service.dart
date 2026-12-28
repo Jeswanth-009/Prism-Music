@@ -53,7 +53,7 @@ class DailyMixService {
 
     for (final s in [...history, ...likedSongs, ...seedTracks]) {
       // Keep unknown-duration tracks (Duration.zero) while filtering short clips (1..44s).
-      if (seenIds.add(s.id) &&
+      if (seenIds.add(s.playableId) &&
           (s.duration == Duration.zero || s.duration.inSeconds >= 45)) {
         allSongs.add(s);
       }
@@ -73,53 +73,33 @@ class DailyMixService {
 
     // Sort artists by song count descending
     final sortedArtists = artistBuckets.keys.toList()
-      ..sort((a, b) => artistBuckets[b]!.length.compareTo(artistBuckets[a]!.length));
+      ..sort(
+        (a, b) => artistBuckets[b]!.length.compareTo(artistBuckets[a]!.length),
+      );
 
     final mixes = <DailyMix>[];
-    final usedSongIds = <String>{};
+    // Keep an artist's songs together where possible. Distribute the
+    // leftovers across other mixes instead of replaying an exhausted pool.
+    final count = (allSongs.length ~/ 5).clamp(1, 6);
 
-    final maxMixes = (allSongs.length < 8) ? 2 : 6;
-
-    for (var i = 0; i < maxMixes; i++) {
+    final ordered = [
+      for (final artist in sortedArtists) ...artistBuckets[artist]!,
+      ...allSongs.where((s) => _extractPrimaryArtist(s.artist).isEmpty),
+    ];
+    final total = ordered.length.clamp(1, count * 15);
+    for (var i = 0; i < count; i++) {
       final mixNum = i + 1;
-      final palette = _mixPalettes[i % _mixPalettes.length];
-      final mixSongs = <Song>[];
-      final mixArtists = <String>[];
-
-      // Partition artists across mixes
-      if (sortedArtists.isNotEmpty) {
-        final startIdx = (i * 2) % sortedArtists.length;
-        for (var k = 0; k < 3; k++) {
-          final artIdx = (startIdx + k) % sortedArtists.length;
-          final artistName = sortedArtists[artIdx];
-          if (!mixArtists.contains(artistName)) {
-            mixArtists.add(artistName);
-          }
-          final bucket = artistBuckets[artistName] ?? [];
-          for (final s in bucket) {
-            if (usedSongIds.add(s.id)) {
-              mixSongs.add(s);
-            }
-          }
-        }
-      }
-
-      // If cluster is small, fill from remaining pool
-      for (final s in allSongs) {
-        if (mixSongs.length >= 15) break;
-        if (usedSongIds.add(s.id)) {
-          mixSongs.add(s);
-          final a = _extractPrimaryArtist(s.artist);
-          if (a.isNotEmpty && !mixArtists.contains(a) && mixArtists.length < 4) {
-            mixArtists.add(a);
-          }
-        }
-      }
-
-      // If pool was exhausted, recycle songs to ensure rich mix
-      if (mixSongs.isEmpty) {
-        mixSongs.addAll(allSongs.take(12));
-      }
+      final palette = _mixPalettes[i];
+      final mixSongs = ordered.sublist(
+        i * total ~/ count,
+        (i + 1) * total ~/ count,
+      );
+      final mixArtists = mixSongs
+          .map((s) => _extractPrimaryArtist(s.artist))
+          .where((a) => a.isNotEmpty)
+          .toSet()
+          .take(4)
+          .toList();
 
       // Extract up to 4 distinct artwork URLs for the 2x2 quad collage
       final quadArtworks = <String>[];
@@ -160,7 +140,7 @@ class DailyMixService {
   String _extractPrimaryArtist(String rawArtist) {
     if (rawArtist.isEmpty) return '';
     final cleaned = rawArtist
-        .split(RegExp(r',|&|ft\.|feat\.|with|;|\/'))
+        .split(RegExp(r',|&|ft\.|feat\.|\bwith\b|;|\/', caseSensitive: false))
         .first
         .trim();
     return cleaned;

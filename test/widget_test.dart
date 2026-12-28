@@ -13,6 +13,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(find.byType(HomeTab), findsOneWidget);
-    expect(find.text('Prism'), findsOneWidget);
+    expect(find.text('Prism Music'), findsOneWidget);
   });
 }

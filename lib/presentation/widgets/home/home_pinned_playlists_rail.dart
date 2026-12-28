@@ -14,10 +14,7 @@ import '../prism/prism_section_header.dart';
 /// Horizontal rail for user-pinned playlists on the Home feed.
 /// Features 1-tap playback and navigates directly to playlist details.
 class HomePinnedPlaylistsRail extends StatelessWidget {
-  const HomePinnedPlaylistsRail({
-    super.key,
-    required this.pinnedIds,
-  });
+  const HomePinnedPlaylistsRail({super.key, required this.pinnedIds});
 
   final List<String> pinnedIds;
 
@@ -43,7 +40,7 @@ class HomePinnedPlaylistsRail extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(20, 16, 20, 10),
             ),
             SizedBox(
-              height: 196,
+              height: MediaQuery.textScalerOf(context).scale(52) + 146,
               child: ListView.separated(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 scrollDirection: Axis.horizontal,
@@ -79,7 +76,7 @@ class _PinnedCard extends StatelessWidget {
           builder: (_) => PlaylistDetailPage(playlist: playlist),
         ),
       ),
-      borderRadius: BorderRadius.circular(PrismRadius.lg),
+      borderRadius: BorderRadius.circular(PrismRadius.md),
       child: SizedBox(
         width: 140,
         child: Column(
@@ -91,10 +88,10 @@ class _PinnedCard extends StatelessWidget {
                 children: [
                   Positioned.fill(
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(PrismRadius.lg),
+                      borderRadius: BorderRadius.circular(PrismRadius.md),
                       child: PrismArtwork(
                         url: playlist.thumbnailUrl ?? '',
-                        borderRadius: PrismRadius.lg,
+                        borderRadius: PrismRadius.md,
                         type: ArtworkType.album,
                       ),
                     ),
@@ -128,12 +125,12 @@ class _PinnedCard extends StatelessWidget {
                           onTap: () {
                             final songs = playlist.songs!;
                             context.read<PlayerBloc>().add(
-                                  PlaySongEvent(
-                                    song: songs.first,
-                                    queue: songs,
-                                    queueIndex: 0,
-                                  ),
-                                );
+                              PlaySongEvent(
+                                song: songs.first,
+                                queue: songs,
+                                queueIndex: 0,
+                              ),
+                            );
                           },
                           child: Padding(
                             padding: const EdgeInsets.all(8),

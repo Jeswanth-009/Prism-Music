@@ -10,8 +10,7 @@ import '../../theme/prism_theme.dart';
 import '../common/bouncing_tap_widget.dart';
 import '../prism/prism_chart_chip.dart';
 
-/// Charts teaser with the real cover: playlist artwork for Spotify,
-/// the #1 track's art elsewhere.
+/// Lead artwork with a provider-coloured chart behind it while loading or offline.
 class HomeChartCoverTile extends StatefulWidget {
   const HomeChartCoverTile({
     super.key,
@@ -100,10 +99,13 @@ class _HomeChartCoverTileState extends State<HomeChartCoverTile> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final spec = context.prismSpec;
+    final leader = _cached?.songs.firstOrNull;
+    final artwork = leader?.thumbnails.best ?? leader?.thumbnailUrl;
+    final cover = artwork != null && artwork.isNotEmpty ? artwork : _cover;
     return BouncingTapWidget(
       onTap: widget.onTap,
       child: Container(
-        width: 252,
+        width: (MediaQuery.sizeOf(context).width - 72).clamp(244.0, 360.0),
         decoration: BoxDecoration(
           color: Color.alphaBlend(
             widget.accent.withValues(alpha: 0.14),
@@ -117,31 +119,61 @@ class _HomeChartCoverTileState extends State<HomeChartCoverTile> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (_cover != null)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [widget.accent, PrismColors.ink],
+                  ),
+                ),
+              ),
+              Positioned(
+                top: PrismSpacing.md,
+                right: PrismSpacing.gutter,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    for (final bar in [
+                      22.0,
+                      38.0,
+                      30.0,
+                      48.0,
+                      62.0,
+                      52.0,
+                      74.0,
+                    ])
+                      Container(
+                        width: 14,
+                        height: bar,
+                        margin: const EdgeInsets.only(left: PrismSpacing.xs),
+                        decoration: BoxDecoration(
+                          color: PrismColors.onScrim.withValues(alpha: .42),
+                          borderRadius: BorderRadius.circular(PrismRadius.sm),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (cover != null)
                 CachedNetworkImage(
-                  imageUrl: _cover!,
+                  imageUrl: cover,
                   fit: BoxFit.cover,
                   memCacheWidth: 512,
                   fadeInDuration: PrismMotion.baseOf(context),
                   errorWidget: (_, __, ___) => const SizedBox.shrink(),
-                )
-              else
-                Icon(
-                  Icons.leaderboard_rounded,
-                  size: PrismIconSize.xxl + PrismSpacing.lg,
-                  color: widget.accent.withValues(alpha: 0.25),
                 ),
-              const DecoratedBox(
+              DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    begin: Alignment.bottomLeft,
-                    end: Alignment.topRight,
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
                     colors: [
-                      PrismColors.scrimHeavy,
-                      PrismColors.scrim,
+                      PrismColors.ink,
+                      PrismColors.ink.withValues(alpha: .94),
                       Colors.transparent,
                     ],
-                    stops: [0, .55, 1],
+                    stops: const [0, .39, .78],
                   ),
                 ),
               ),
@@ -174,25 +206,10 @@ class _HomeChartCoverTileState extends State<HomeChartCoverTile> {
                             ),
                           ),
                         ),
-                        if (_cached != null && _cached!.songs.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: PrismSpacing.xs + 2,
-                              vertical: PrismSpacing.xxs,
-                            ),
-                            decoration: BoxDecoration(
-                              color: PrismColors.scrim,
-                              borderRadius: BorderRadius.circular(PrismRadius.pill),
-                            ),
-                            child: Text(
-                              '${_cached!.songs.length}',
-                              style: PrismText.tabular(
-                                PrismText.overline(context)?.copyWith(
-                                  color: PrismColors.onScrim,
-                                ),
-                              ),
-                            ),
-                          ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: PrismColors.onScrim,
+                        ),
                       ],
                     ),
                     const SizedBox(height: PrismSpacing.xxs + 1),
@@ -240,79 +257,64 @@ class HomeCuratedMixTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final spec = context.prismSpec;
+    final scheme = theme.colorScheme;
+    final hue = playlist.gradient.first;
     return SizedBox(
-      width: 168,
+      width: 180,
       child: Material(
-        color: theme.colorScheme.surfaceContainer,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(PrismRadius.lg),
-          side: BorderSide(color: spec.hairline),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(PrismRadius.lg),
-          child: Padding(
-            padding: const EdgeInsets.all(PrismSpacing.md + 2),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        clipBehavior: Clip.antiAlias,
+        borderRadius: BorderRadius.circular(PrismRadius.md),
+        child: Ink(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                for (final c in playlist.gradient)
+                  Color.alphaBlend(
+                    c.withValues(alpha: .23),
+                    scheme.surfaceContainer,
+                  ),
+              ],
+            ),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            child: Stack(
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: spec.accentSoft,
-                        borderRadius: BorderRadius.circular(PrismRadius.sm),
-                      ),
-                      child: Icon(
-                        playlist.icon,
-                        size: PrismIconSize.sm + 2,
-                        color: theme.colorScheme.primary,
-                      ),
+                Positioned(
+                  right: -16,
+                  bottom: -18,
+                  child: Transform.rotate(
+                    angle: -.22,
+                    child: Icon(
+                      playlist.icon,
+                      size: 96,
+                      color: hue.withValues(alpha: .24),
                     ),
-                    if (playlist.seasonalTag != null) ...[
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(PrismSpacing.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        [playlist.category, ?playlist.seasonalTag].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall,
+                      ),
                       const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: PrismSpacing.xs + 2,
-                          vertical: PrismSpacing.xxs,
-                        ),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primary.withValues(
-                            alpha: 0.15,
-                          ),
-                          borderRadius: BorderRadius.circular(PrismRadius.xs),
-                          border: Border.all(
-                            color: theme.colorScheme.primary.withValues(
-                              alpha: 0.3,
-                            ),
-                            width: 1,
-                          ),
-                        ),
-                        child: Text(
-                          playlist.seasonalTag!,
-                          style: PrismText.overline(context)?.copyWith(
-                            color: theme.colorScheme.primary,
-                          ),
+                      Text(
+                        playlist.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontFamily: 'serif',
                         ),
                       ),
                     ],
-                  ],
-                ),
-                const Spacer(),
-                Text(
-                  playlist.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall,
-                ),
-                const SizedBox(height: PrismSpacing.xxs),
-                Text(
-                  playlist.category,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -338,41 +340,16 @@ class HomeHistoryPrompt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surfaceContainer,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PrismRadius.lg),
-        side: BorderSide(color: context.prismSpec.hairline),
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      onTap: onTap,
+      leading: Icon(Icons.history_rounded, color: theme.colorScheme.primary),
+      title: Text(
+        hasHistory
+            ? 'Listening history'
+            : 'Your listening history will appear here',
       ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(PrismRadius.lg),
-        child: Padding(
-          padding: const EdgeInsets.all(PrismSpacing.lg),
-          child: Row(
-            children: [
-              Icon(
-                Icons.history_rounded,
-                size: PrismIconSize.lg,
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(width: PrismSpacing.md),
-              Expanded(
-                child: Text(
-                  hasHistory
-                      ? 'Open your recently played songs'
-                      : 'Your listening history will appear here',
-                  style: theme.textTheme.titleSmall,
-                ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ],
-          ),
-        ),
-      ),
+      trailing: const Icon(Icons.chevron_right_rounded),
     );
   }
 }

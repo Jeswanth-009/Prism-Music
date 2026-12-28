@@ -1,20 +1,40 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../domain/entities/song.dart';
 import '../../theme/prism_theme.dart';
+import '../prism/prism_artwork.dart';
 
 /// Featured hero card on Home with high-contrast scrim controls.
 class HomeHeroCard extends StatelessWidget {
   const HomeHeroCard({
     super.key,
     required this.song,
-    required this.isLoading,
+    this.isLoading = false,
+    this.featureTitle,
+    this.masthead,
+    this.eyebrow,
+    this.onOpenMix,
+    this.featureSubtitle,
+    this.featureArtwork,
+    this.covers = const [],
+    this.mixCount = 1,
+    this.mixIndex = 0,
+    this.onMixChanged,
     required this.onPlay,
     required this.onShuffle,
   });
 
   final Song? song;
+  final Widget? masthead;
+  final Widget? eyebrow;
+  final VoidCallback? onOpenMix;
+  final String? featureTitle;
+  final String? featureSubtitle;
+  final String? featureArtwork;
+  final List<String> covers;
+  final int mixCount;
+  final int mixIndex;
+  final ValueChanged<int>? onMixChanged;
   final bool isLoading;
   final VoidCallback? onPlay;
   final VoidCallback? onShuffle;
@@ -34,167 +54,424 @@ class HomeHeroCard extends StatelessWidget {
     }
   }
 
-  Widget _placeholder(ThemeData theme) {
-    return Container(
-      color: theme.colorScheme.surfaceContainerHigh,
-      alignment: Alignment.center,
-      child: Icon(
-        Icons.music_note_rounded,
-        size: PrismIconSize.xl + PrismSpacing.sm,
-        color: theme.colorScheme.onSurfaceVariant.withValues(alpha: .4),
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final surface = scheme.surface;
+    final title = song == null
+        ? (isLoading ? 'Finding music…' : 'Discover music')
+        : featureTitle ?? song!.title;
+    final accent = Color.lerp(
+      scheme.primary,
+      dark ? PrismColors.accentDark : PrismColors.accentLight,
+      .45,
+    )!;
+    final art = covers.where((url) => url.isNotEmpty).toSet().take(3).toList();
+    if (art.isEmpty && (song?.thumbnailUrl.isNotEmpty ?? false)) {
+      art.add(song!.thumbnailUrl);
+    }
+    final showCovers =
+        art.isNotEmpty && MediaQuery.sizeOf(context).width >= 300;
+    return GestureDetector(
+      onHorizontalDragEnd: mixCount < 2
+          ? null
+          : (details) {
+              final velocity = details.primaryVelocity ?? 0;
+              if (velocity.abs() > 60) {
+                onMixChanged?.call(
+                  (mixIndex + (velocity < 0 ? 1 : -1)) % mixCount,
+                );
+              }
+            },
+      child: Stack(
+        children: [
+          Positioned.fill(child: ColoredBox(color: surface)),
+          if (featureArtwork != null)
+            Positioned.fill(
+              child: ExcludeSemantics(
+                child: Image.asset(
+                  featureArtwork!,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.centerRight,
+                ),
+              ),
+            ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    surface.withValues(alpha: dark ? .82 : .94),
+                    surface.withValues(alpha: dark ? .56 : .78),
+                    surface.withValues(alpha: .04),
+                  ],
+                  stops: const [0, .36, 1],
+                ),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(.62, -.08),
+                  radius: .88,
+                  colors: [accent.withValues(alpha: .18), Colors.transparent],
+                ),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    surface,
+                    surface.withValues(alpha: .42),
+                    Colors.transparent,
+                    Colors.transparent,
+                    surface,
+                  ],
+                  stops: const [0, .22, .4, .76, 1],
+                ),
+              ),
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ?masthead,
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onOpenMix ?? onPlay,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    PrismSpacing.gutter,
+                    PrismSpacing.xs,
+                    PrismSpacing.gutter,
+                    0,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (eyebrow != null)
+                              eyebrow!
+                            else if (song != null)
+                              Text(
+                                _authenticBadge(song!),
+                                style: theme.textTheme.labelMedium,
+                              ),
+                            const SizedBox(height: PrismSpacing.xs),
+                            AnimatedSwitcher(
+                              duration: PrismMotion.baseOf(context),
+                              child: FittedBox(
+                                key: ValueKey(title),
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: title.length > 16
+                                        ? 250
+                                        : double.infinity,
+                                  ),
+                                  child: Text(
+                                    title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.headlineLarge
+                                        ?.copyWith(
+                                          fontFamily: 'serif',
+                                          height: 1.04,
+                                          letterSpacing: -1,
+                                        ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: PrismSpacing.xs),
+                            Text(
+                              featureSubtitle ??
+                                  song?.artist ??
+                                  'Your music is loading',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurface,
+                                height: 1.32,
+                              ),
+                            ),
+                            const SizedBox(height: PrismSpacing.sm),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: FilledButton.icon(
+                                    onPressed: onPlay,
+                                    icon: const Icon(
+                                      Icons.play_arrow_rounded,
+                                      size: PrismIconSize.md,
+                                    ),
+                                    label: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        featureTitle == null
+                                            ? 'Play'
+                                            : 'Play mix',
+                                      ),
+                                    ),
+                                    style: FilledButton.styleFrom(
+                                      shape: const StadiumBorder(),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: PrismSpacing.md,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Shuffle all',
+                                  onPressed: onShuffle,
+                                  icon: const Icon(
+                                    Icons.shuffle_rounded,
+                                    size: PrismIconSize.md,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (showCovers) ...[
+                        const SizedBox(width: PrismSpacing.sm),
+                        SizedBox(
+                          width: (MediaQuery.sizeOf(context).width * .36).clamp(
+                            98.0,
+                            194.0,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AnimatedSwitcher(
+                                duration: PrismMotion.baseOf(context),
+                                child: _RecordCover(
+                                  key: ValueKey((mixIndex, art.first)),
+                                  url: art.first,
+                                ),
+                              ),
+                              if (mixCount > 1) _pager(context),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              if (!showCovers && mixCount > 1)
+                Align(alignment: Alignment.centerRight, child: _pager(context)),
+            ],
+          ),
+        ],
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return GestureDetector(
-      onTap: onPlay,
-      child: Container(
-        height: 240,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(PrismRadius.lg),
-          color: theme.colorScheme.surfaceContainerHigh,
-          border: Border.all(color: context.prismSpec.hairline),
-        ),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (song?.thumbnailUrl.isNotEmpty ?? false)
-              CachedNetworkImage(
-                imageUrl: song!.thumbnailUrl,
-                fit: BoxFit.cover,
-                memCacheWidth: 720,
-                errorWidget: (_, __, ___) => _placeholder(theme),
-              )
-            else
-              _placeholder(theme),
-            // Scrim: dark at the bottom-left where the text sits.
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomLeft,
-                  end: Alignment.topRight,
-                  colors: [
-                    PrismColors.scrimHeavy,
-                    PrismColors.scrim,
-                    Colors.transparent,
-                  ],
-                  stops: [0, .55, 1],
+  Widget _pager(BuildContext context) {
+    final ink = Theme.of(context).colorScheme.onSurface;
+    return Semantics(
+      button: true,
+      label: 'Featured mix ${mixIndex + 1} of $mixCount',
+      child: InkWell(
+        onTap: () => onMixChanged?.call((mixIndex + 1) % mixCount),
+        borderRadius: BorderRadius.circular(PrismRadius.pill),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            vertical: PrismSpacing.md,
+            horizontal: PrismSpacing.sm,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (int i = 0; i < mixCount; i++)
+                AnimatedContainer(
+                  duration: PrismMotion.baseOf(context),
+                  width: i == mixIndex ? 16 : 5,
+                  height: 5,
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  decoration: BoxDecoration(
+                    color: i == mixIndex ? ink : ink.withValues(alpha: .38),
+                    borderRadius: BorderRadius.circular(PrismRadius.pill),
+                  ),
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: PrismSpacing.lg,
-                vertical: PrismSpacing.md,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (song != null)
-                    Text(
-                      _authenticBadge(song!),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: PrismText.overline(context)?.copyWith(
-                        color: PrismColors.onScrim.withValues(alpha: 0.85),
-                      ),
-                    ),
-                  const Spacer(),
-                  Text(
-                    song == null
-                        ? (isLoading
-                            ? 'Finding music for you…'
-                            : 'Find your next favourite')
-                        : song!.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      color: PrismColors.onScrim,
-                    ),
-                  ),
-                  const SizedBox(height: PrismSpacing.xxs),
-                  Text(
-                    song?.artist ?? 'Search millions of songs',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: PrismColors.onScrim.withValues(alpha: .80),
-                    ),
-                  ),
-                  const SizedBox(height: PrismSpacing.sm + 2),
-                  Row(
-                    children: [
-                      FilledButton.icon(
-                        onPressed: onPlay,
-                        icon: const Icon(
-                          Icons.play_arrow_rounded,
-                          size: PrismIconSize.md,
-                        ),
-                        label: const Text('Play'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: PrismColors.onScrim,
-                          foregroundColor: PrismColors.ink,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: PrismSpacing.md + 2,
-                            vertical: PrismSpacing.xs + 2,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                      const SizedBox(width: PrismSpacing.sm),
-                      _HeroIconButton(
-                        icon: Icons.shuffle_rounded,
-                        tooltip: 'Shuffle all',
-                        onPressed: onShuffle,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Translucent white icon button used on the dark hero scrim.
-class _HeroIconButton extends StatelessWidget {
-  const _HeroIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onPressed;
+/// A printed sleeve and exposed vinyl share the mix's first cover.
+class _RecordCover extends StatelessWidget {
+  const _RecordCover({super.key, required this.url});
+  final String url;
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: PrismColors.onScrim.withValues(alpha: .18),
-        shape: CircleBorder(
-          side: BorderSide(color: PrismColors.onScrim.withValues(alpha: 0.24)),
+    final scheme = Theme.of(context).colorScheme;
+    return ExcludeSemantics(
+      child: AspectRatio(
+        aspectRatio: 1.08,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final side = box.maxWidth * .78;
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  right: -box.maxWidth * .08,
+                  top: side * .02,
+                  child: Container(
+                    width: side,
+                    height: side,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: PrismColors.onScrim.withValues(alpha: .25),
+                      ),
+                      gradient: const SweepGradient(
+                        colors: [
+                          PrismColors.ink,
+                          PrismColors.inkHighest,
+                          PrismColors.ink,
+                          PrismColors.inkLow,
+                          PrismColors.inkHighest,
+                          PrismColors.ink,
+                        ],
+                      ),
+                    ),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        for (final scale in [.55, .63, .71, .79, .87, .95])
+                          Container(
+                            width: side * scale,
+                            height: side * scale,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                width: .6,
+                                color: PrismColors.onScrim.withValues(
+                                  alpha: .14,
+                                ),
+                              ),
+                            ),
+                          ),
+                        Container(
+                          width: side * .43,
+                          height: side * .43,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: scheme.primary,
+                          ),
+                          child: Center(
+                            child: Container(
+                              width: 6,
+                              height: 6,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: PrismColors.ink,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  top: side * .09,
+                  child: Transform.rotate(
+                    angle: -.085,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(PrismRadius.sm),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: PrismColors.scrim,
+                            blurRadius: 12,
+                            offset: Offset(3, 6),
+                          ),
+                        ],
+                      ),
+                      child: PrismArtwork(
+                        url: url,
+                        width: side,
+                        height: side,
+                        borderRadius: PrismRadius.sm,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onPressed,
-          child: SizedBox.square(
-            dimension: 48,
-            child: Icon(
-              icon,
-              color: PrismColors.onScrim,
-              size: PrismIconSize.md,
-            ),
-          ),
+      ),
+    );
+  }
+}
+
+/// The leading sleeve always belongs to the first track in the mix.
+class MixSleeves extends StatelessWidget {
+  const MixSleeves({super.key, required this.urls});
+  final List<String> urls;
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: AspectRatio(
+        aspectRatio: 1.08,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final side = box.maxWidth * .79;
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (int i = urls.length - 1; i >= 0; i--)
+                  Positioned(
+                    left: box.maxWidth * (.02 + i * .09),
+                    top: box.maxHeight * (.115 - i * .05),
+                    child: Transform.rotate(
+                      angle: -.075 + i * .145,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(PrismRadius.md),
+                          boxShadow: [
+                            BoxShadow(
+                              color: PrismColors.scrim.withValues(alpha: .26),
+                              blurRadius: 12,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: PrismArtwork(
+                          url: urls[i],
+                          width: side,
+                          height: side,
+                          borderRadius: PrismRadius.md,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

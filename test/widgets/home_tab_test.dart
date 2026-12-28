@@ -2,6 +2,7 @@ import 'package:fpdart/fpdart.dart' show Right;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_music/core/di/injection.dart';
+import 'package:prism_music/core/services/settings_service.dart';
 import 'package:prism_music/presentation/pages/home_tab.dart';
 
 import '../helpers/fakes.dart';
@@ -12,6 +13,7 @@ void main() {
   setUp(() async {
     await getIt.reset();
     initTestHive('home');
+    await SettingsService.instance.initialize();
   });
 
   tearDown(() async {
@@ -41,6 +43,8 @@ void main() {
 
     // Header + section scaffolding render.
     expect(find.text('Trending now'), findsOneWidget);
+    expect(find.text('Quick picks'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
 }

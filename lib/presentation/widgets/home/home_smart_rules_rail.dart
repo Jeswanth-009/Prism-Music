@@ -7,7 +7,7 @@ import '../../blocs/library/library_bloc.dart';
 import '../../blocs/library/library_state.dart';
 import '../../blocs/player/player_bloc.dart';
 import '../../blocs/player/player_event.dart';
-import '../prism/prism_media_card.dart';
+import 'home_quick_picks_rail.dart';
 import '../prism/prism_section_header.dart';
 
 /// Rule-based smart rail: Liked this month (past 30 days).
@@ -33,31 +33,15 @@ class HomeLikedThisMonthRail extends StatelessWidget {
               title: 'Liked this month',
               padding: EdgeInsets.fromLTRB(20, 16, 20, 10),
             ),
-            SizedBox(
-              height: 194,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                itemCount: recentLikes.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 14),
-                itemBuilder: (context, index) {
-                  final song = recentLikes[index];
-                  return PrismMediaCard(
-                    url: song.thumbnailUrl,
-                    title: song.title,
-                    subtitle: song.artist,
-                    onTap: () {
-                      context.read<PlayerBloc>().add(
-                            PlaySongEvent(
-                              song: song,
-                              queue: recentLikes,
-                              queueIndex: index,
-                            ),
-                          );
-                    },
-                  );
-                },
+            HomeTrackColumns(
+              songs: recentLikes,
+              rows: 2,
+              onPlay: (index) => context.read<PlayerBloc>().add(
+                PlaySongEvent(
+                  song: recentLikes[index],
+                  queue: recentLikes,
+                  queueIndex: index,
+                ),
               ),
             ),
           ],
@@ -78,13 +62,18 @@ class HomeUnplayedDownloadsRail extends StatelessWidget {
           prev.downloads != curr.downloads ||
           prev.recentlyPlayed != curr.recentlyPlayed,
       builder: (context, libraryState) {
-        if (!getIt.isRegistered<DownloadService>()) return const SizedBox.shrink();
+        if (!getIt.isRegistered<DownloadService>()) {
+          return const SizedBox.shrink();
+        }
 
         final downloads = getIt<DownloadService>().getDownloadedSongsList();
         if (downloads.isEmpty) return const SizedBox.shrink();
 
         final playedIds = libraryState.recentlyPlayed.map((s) => s.id).toSet();
-        final unplayed = downloads.where((s) => !playedIds.contains(s.id)).take(10).toList();
+        final unplayed = downloads
+            .where((s) => !playedIds.contains(s.id))
+            .take(10)
+            .toList();
 
         if (unplayed.isEmpty) return const SizedBox.shrink();
 
@@ -96,31 +85,15 @@ class HomeUnplayedDownloadsRail extends StatelessWidget {
               title: 'Unplayed downloads',
               padding: EdgeInsets.fromLTRB(20, 16, 20, 10),
             ),
-            SizedBox(
-              height: 194,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                itemCount: unplayed.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 14),
-                itemBuilder: (context, index) {
-                  final song = unplayed[index];
-                  return PrismMediaCard(
-                    url: song.thumbnailUrl,
-                    title: song.title,
-                    subtitle: song.artist,
-                    onTap: () {
-                      context.read<PlayerBloc>().add(
-                            PlaySongEvent(
-                              song: song,
-                              queue: unplayed,
-                              queueIndex: index,
-                            ),
-                          );
-                    },
-                  );
-                },
+            HomeTrackColumns(
+              songs: unplayed,
+              rows: 2,
+              onPlay: (index) => context.read<PlayerBloc>().add(
+                PlaySongEvent(
+                  song: unplayed[index],
+                  queue: unplayed,
+                  queueIndex: index,
+                ),
               ),
             ),
           ],
