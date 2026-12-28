@@ -3,6 +3,8 @@ import 'package:fpdart/fpdart.dart' show Right;
 import 'package:dart_ytmusic_api/types.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:prism_music/core/mappers/ytmusic_api_mappers.dart';
+import 'package:prism_music/core/services/queue_persistence_service.dart';
+import 'package:prism_music/core/services/settings_service.dart';
 import 'package:prism_music/domain/entities/entities.dart';
 import 'package:prism_music/presentation/blocs/player/player_event.dart';
 import 'package:prism_music/presentation/blocs/player/player_state.dart';
@@ -17,16 +19,26 @@ import 'helpers/fakes.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  late _TestQueuePersistence persistence;
+
   setUpAll(() async {
-    // Use the same Hive directory as buildTestPlayerBloc. Open the queue
-    // before playback so teardown cannot race its asynchronous first open.
     ensureWidgetTestHive();
-    await Hive.openBox('prism_queue_session');
+    // PlayerBloc chains queue restoration onto settings initialization.
+    // Complete the initial disk open before creating the player.
+    await SettingsService.instance.initialize();
+    persistence = _TestQueuePersistence(
+      await Hive.openBox('prism_queue_session'),
+    );
+    QueuePersistenceService.setInstance(persistence);
   });
 
   tearDownAll(() async {
-    await Hive.box('prism_queue_session').flush();
-    await Hive.deleteFromDisk();
+    try {
+      await persistence.drain();
+    } finally {
+      QueuePersistenceService.setInstance(null);
+      await Hive.deleteFromDisk();
+    }
   });
 
   group('Search & Recommendation Flow Tests', () {
@@ -89,6 +101,8 @@ void main() {
         recommendationService: fakeRecService,
       );
 
+      addTearDown(playerBloc.close);
+
       const searchedSong = Song(
         id: 'seed_faded',
         title: 'Faded',
@@ -123,8 +137,6 @@ void main() {
 
       expect(fakeRecService.getRecommendationsCount, greaterThanOrEqualTo(1));
       expect(fakeRecService.lastCurrentSong?.id, 'seed_faded');
-
-      await playerBloc.close();
     });
 
     test('UpNextsDetails converts into valid Map and Song entity', () {
@@ -167,4 +179,35 @@ void main() {
       expect(song.thumbnailUrl, 'https://img.youtube.com/vi/vid123/0.jpg');
     });
   });
+}
+
+/// PlayerBloc saves without blocking playback. A box flush alone cannot wait
+/// for async saves that have not reached the box yet.
+class _TestQueuePersistence extends QueuePersistenceService {
+  _TestQueuePersistence(Box box) : super.forTest(box: box);
+
+  final _writes = <Future<void>>[];
+
+  @override
+  Future<void> saveSession({
+    required Song? currentSong,
+    required List<Song> queue,
+    required int queueIndex,
+    required Duration position,
+    bool isIncognito = false,
+  }) {
+    final write = super.saveSession(
+      currentSong: currentSong,
+      queue: queue,
+      queueIndex: queueIndex,
+      position: position,
+      isIncognito: isIncognito,
+    );
+    _writes.add(write);
+    return write;
+  }
+
+  Future<void> drain() async {
+    await Future.wait(_writes);
+  }
 }
