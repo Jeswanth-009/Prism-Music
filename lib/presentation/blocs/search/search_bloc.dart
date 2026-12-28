@@ -147,7 +147,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
             'SearchBloc: searchSongs filter=${event.filter}',
           );
           final result = await _musicRepository
-              .searchSongs(query, limit: 30)
+              .searchSongs(query, limit: 30, filter: 'songs')
               .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(
@@ -393,7 +393,9 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
       }
       emit(state.copyWith(
         status: SearchStatus.error,
-        errorMessage: e.toString(),
+        errorMessage: e is TimeoutException
+            ? 'Search took too long. Check your connection and try again.'
+            : 'Search is unavailable. Please try again.',
       ));
     }
   }
@@ -429,7 +431,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         case SearchFilter.songs:
           final offset = state.results.songs.length;
           final result = await _musicRepository
-              .searchSongs(query, limit: 30, offset: offset)
+              .searchSongs(query, limit: 30, offset: offset, filter: 'songs')
               .timeout(_searchTimeout);
           if (emit.isDone || generation != _searchGeneration) return;
           result.fold(

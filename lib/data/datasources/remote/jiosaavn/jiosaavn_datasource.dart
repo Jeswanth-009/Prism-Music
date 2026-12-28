@@ -44,8 +44,24 @@ abstract class JioSaavnDataSource {
   });
 }
 
+abstract interface class SongCatalog {
+  Future<List<Song>> searchCatalog(String query);
+}
+
 /// Implementation of JioSaavn data source using JioSaavn's official HTTP API
-class JioSaavnDataSourceImpl implements JioSaavnDataSource {
+class JioSaavnDataSourceImpl implements JioSaavnDataSource, SongCatalog {
+  @override
+  Future<List<Song>> searchCatalog(String query) async {
+    final data = await _makeOfficialRequest('search.getResults', params: {'q': query});
+    final rows = data?['results'];
+    if (rows is! List) return const [];
+    return rows.whereType<Map<String, dynamic>>()
+        .where((row) => row['type'] == 'song')
+        .map((row) => _parseSong(row, metadataOnly: true))
+        .whereType<Song>()
+        .toList();
+  }
+
   final http.Client _client;
 
   JioSaavnDataSourceImpl({http.Client? client}) : _client = client ?? http.Client();
@@ -279,12 +295,17 @@ class JioSaavnDataSourceImpl implements JioSaavnDataSource {
     AudioQuality preferredQuality = AudioQuality.high,
   }) async {
     try {
+      final exactId = song.source == MusicSource.jiosaavn ? song.jioSaavnId : null;
       final query = Uri.encodeComponent('${song.title} ${song.artist}');
       final searchUrl = 'https://www.jiosaavn.com/api.php?__call=search.getResults&q=$query&_format=json&_marker=0&api_version=4&ctx=web6dot0';
 
       debugPrint('JioSaavnDataSource: Searching for ${song.title} - ${song.artist}');
       final response = await _client
-          .get(Uri.parse(searchUrl))
+          .get(exactId == null ? Uri.parse(searchUrl) : Uri.https(
+            'www.jiosaavn.com', '/api.php', {
+              '__call': 'song.getDetails', 'pids': exactId, '_format': 'json',
+              '_marker': '0', 'api_version': '4', 'ctx': 'web6dot0',
+            }))
           .timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 451 ||
@@ -303,17 +324,29 @@ class JioSaavnDataSourceImpl implements JioSaavnDataSource {
           data = jsonDecode(data.trim());
         }
 
+        if (exactId != null && data is Map) {
+          data['results'] = data['songs'] ?? [data[exactId]];
+        }
         if (data['results'] != null && data['results'] is List) {
           final results = (data['results'] as List).whereType<Map<String, dynamic>>().toList();
 
           Map<String, dynamic>? bestCandidate;
           double bestScore = 0.0;
-          MatchResult? bestMatchResult;
+
 
           for (final item in results) {
             final moreInfo = item['more_info'];
             if (moreInfo == null || moreInfo['encrypted_media_url'] == null) continue;
 
+            if (song.source == MusicSource.jiosaavn &&
+                song.jioSaavnId != null && song.jioSaavnId != item['id']) {
+              continue;
+            }
+            if (exactId != null && item['id'] == exactId) {
+              bestCandidate = item;
+              bestScore = 1;
+              break;
+            }
             final matchResult = MatchConfidenceEngine.evaluateMap(
               target: song,
               candidateMap: item,
@@ -325,11 +358,11 @@ class JioSaavnDataSourceImpl implements JioSaavnDataSource {
             if (matchResult.isAcceptable && matchResult.score > bestScore) {
               bestScore = matchResult.score;
               bestCandidate = item;
-              bestMatchResult = matchResult;
+
             }
           }
 
-          if (bestCandidate == null || bestMatchResult == null) {
+          if (bestCandidate == null) {
             debugPrint('JioSaavnDataSource: No candidate passed confidence threshold for "${song.title}"');
             return null;
           }
@@ -544,7 +577,7 @@ class JioSaavnDataSourceImpl implements JioSaavnDataSource {
   // Parsing helpers - adapted for the working API's response format
   // ─────────────────────────────────────────────────────────────────────────────
 
-  Song? _parseSong(Map<String, dynamic> data) {
+  Song? _parseSong(Map<String, dynamic> data, {bool metadataOnly = false}) {
     try {
       final id = data['id']?.toString();
       if (id == null) return null;
@@ -596,7 +629,7 @@ class JioSaavnDataSourceImpl implements JioSaavnDataSource {
       // Get the best quality download URL
       String? downloadUrl;
       final downloadUrls = data['downloadUrl'] as List?;
-      if (downloadUrls != null && downloadUrls.isNotEmpty) {
+      if (!metadataOnly && downloadUrls != null && downloadUrls.isNotEmpty) {
         // Prefer highest quality (320kbps, then 160kbps, etc.)
         for (final quality in ['320kbps', '160kbps', '96kbps', '48kbps', '12kbps']) {
           final match = downloadUrls.firstWhere(
@@ -614,7 +647,7 @@ class JioSaavnDataSourceImpl implements JioSaavnDataSource {
             downloadUrl = last['link']?.toString();
           }
         }
-      } else if (moreInfo?['encrypted_media_url'] != null) {
+      } else if (!metadataOnly && moreInfo?['encrypted_media_url'] != null) {
         downloadUrl = _decryptUrl(moreInfo!['encrypted_media_url'].toString())
             .replaceAll('_96.mp4', '_320.mp4');
       }
@@ -637,7 +670,8 @@ class JioSaavnDataSourceImpl implements JioSaavnDataSource {
         thumbnails: thumbnails,
         source: MusicSource.jiosaavn,
         jioSaavnId: id,
-        isExplicit: data['explicitContent'] == 1 || data['explicitContent'] == true,
+        isExplicit: data['explicitContent'] == 1 || data['explicitContent'] == true ||
+            data['explicit_content']?.toString() == '1',
         year: year,
         playCount: int.tryParse(data['playCount']?.toString() ?? ''),
         streamUrl: downloadUrl,

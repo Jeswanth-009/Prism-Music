@@ -50,6 +50,26 @@ class MusicRepositoryImpl implements MusicRepository {
         _jioSaavnDataSource = jioSaavnDataSource,
         _ytMusicApiService = ytMusicApiService;
 
+  Future<List<Song>> _catalog(String query) async {
+    final catalog = _jioSaavnDataSource;
+    if (catalog is! SongCatalog) return const [];
+    try {
+      return await (catalog as SongCatalog).searchCatalog(query)
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  List<Song> _mergeRecordings(List<Song> songs, List<Song> catalog) {
+    if (catalog.isEmpty) return songs;
+    final seen = <String>{};
+    return [...catalog, ...songs].where((s) {
+      if (s.playableId.isEmpty || s.title.trim().isEmpty) return false;
+      return seen.add('${s.title.trim()}|${s.artist.trim()}'.toLowerCase());
+    }).toList();
+  }
+
   @override
   Future<Either<Failure, List<Song>>> searchSongs(
     String query, {
@@ -57,42 +77,26 @@ class MusicRepositoryImpl implements MusicRepository {
     String? filter,
     int offset = 0,
   }) async {
+    final catalog = filter == 'songs'
+        ? _catalog(query) : Future.value(const <Song>[]);
+    var songs = <Song>[];
     try {
-      final items = await _ytMusicApiService.searchSongs(query);
-      Logger.root.info(
-        'MusicRepository.searchSongs("$query"): raw items = ${items.length}',
-      );
-      final songs = items
-          .map((item) => songFromYtMusicApi(item))
-          .where((song) => song.playableId.isNotEmpty)
-          .skip(offset)
-          .take(limit)
-          .toList();
-      Logger.root.info(
-        'MusicRepository.searchSongs("$query"): mapped songs = ${songs.length}',
-      );
-      if (songs.isNotEmpty) {
-        return Right(songs);
-      }
-      Logger.root.warning(
-        'MusicRepository.searchSongs("$query"): 0 songs from ytMusicApi, falling back to YouTubeExplode',
-      );
-      final fallbackSongs = await _youtubeMusicDataSource.searchSongs(query, limit: limit + offset);
-      return Right(fallbackSongs.skip(offset).take(limit).toList());
-    } on NetworkException {
-      return const Left(NetworkFailure());
-    } catch (e) {
-      Logger.root.warning(
-        'MusicRepository.searchSongs("$query") failed ($e), falling back to YouTubeExplode',
-      );
-      try {
-        final fallbackSongs = await _youtubeMusicDataSource.searchSongs(query, limit: limit + offset);
-        if (fallbackSongs.isNotEmpty) {
-          return Right(fallbackSongs.skip(offset).take(limit).toList());
-        }
-      } catch (_) {}
-      return Left(UnknownFailure(message: e.toString()));
+      final items = await _ytMusicApiService.searchSongs(query)
+          .timeout(const Duration(seconds: 3));
+      songs = items.map(songFromYtMusicApi).where((s) => s.playableId.isNotEmpty).toList();
+    } catch (_) {
+      // Keep the other catalog available when a provider stalls.
     }
+    final recordings = await catalog;
+    if (songs.isEmpty && recordings.isEmpty) {
+      try {
+        songs = await _youtubeMusicDataSource.searchSongs(query, limit: limit + offset)
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {
+        return const Left(NetworkFailure());
+      }
+    }
+    return Right(_mergeRecordings(songs, recordings).skip(offset).take(limit).toList());
   }
 
   @override
@@ -168,7 +172,11 @@ class MusicRepositoryImpl implements MusicRepository {
     int offset = 0,
   }) async {
     try {
-      final items = await _ytMusicApiService.search(query);
+      final catalog = limit > 5
+          ? _catalog(query) : Future.value(const <Song>[]);
+      final items = await _ytMusicApiService.search(query)
+          .timeout(const Duration(seconds: 3))
+          .catchError((_) => <Map<String, dynamic>>[]);
       final songs = <Song>[];
       final artists = <Artist>[];
       final albums = <Album>[];
@@ -203,15 +211,17 @@ class MusicRepositoryImpl implements MusicRepository {
         }
       }
 
-      if (songs.isEmpty) {
+      final recordings = await catalog;
+      if (songs.isEmpty && recordings.isEmpty) {
         try {
-          final fallbackSongs = await _youtubeMusicDataSource.searchSongs(query, limit: limit + offset);
+          final fallbackSongs = await _youtubeMusicDataSource.searchSongs(query, limit: limit + offset)
+              .timeout(const Duration(seconds: 6));
           songs.addAll(fallbackSongs);
         } catch (_) {}
       }
 
       final primaryResults = SearchResults(
-        songs: songs.skip(offset).take(limit).toList(),
+        songs: _mergeRecordings(songs, recordings).skip(offset).take(limit).toList(),
         artists: artists.skip(offset).take(limit).toList(),
         albums: albums.skip(offset).take(limit).toList(),
         playlists: playlists.skip(offset).take(limit).toList(),

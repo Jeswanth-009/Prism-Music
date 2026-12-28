@@ -107,7 +107,7 @@ class SearchRankEngine {
     // 1. Evaluate top songs
     for (int i = 0; i < math.min(songs.length, 5); i++) {
       final song = songs[i];
-      final m = matchScore(query, song.title, extra: song.artist);
+      final m = matchScore(query, song.title, extra: '${song.artist} ${song.album ?? ''}');
       final weight = (song.source == MusicSource.jiosaavn) ? 0.92 : 0.88;
       final score = m * weight - (i * 0.04);
 
@@ -153,8 +153,8 @@ class SearchRankEngine {
     final ranked = List<Song>.from(songs);
 
     ranked.sort((a, b) {
-      final scoreA = matchScore(query, a.title, extra: a.artist);
-      final scoreB = matchScore(query, b.title, extra: b.artist);
+      final scoreA = matchScore(query, a.title, extra: '${a.artist} ${a.album ?? ''}');
+      final scoreB = matchScore(query, b.title, extra: '${b.artist} ${b.album ?? ''}');
 
       final isKnockoffA = hasKnockoffMarkers(a.title, q);
       final isKnockoffB = hasKnockoffMarkers(b.title, q);
