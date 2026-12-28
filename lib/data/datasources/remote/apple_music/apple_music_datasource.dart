@@ -220,8 +220,36 @@ class AppleMusicDataSourceImpl implements AppleMusicDataSource {
       String? description;
       final tracks = <Song>[];
 
+      final lockups = <Song>[];
       for (final root in items) {
         _searchServerData(root, (dataMap) {
+          // Apple's web player now embeds playlist rows as track lockups.
+          final prefix = 'track-lockup - $playlistId - ';
+          final rowId = dataMap['id']?.toString() ?? '';
+          if (rowId.startsWith(prefix)) {
+            final id = rowId.substring(prefix.length).trim();
+            final title = dataMap['title']?.toString().trim() ?? '';
+            final artist = dataMap['artistName']?.toString().trim() ?? '';
+            if (id.isEmpty || title.isEmpty || artist.isEmpty) return;
+            final artwork = dataMap['artwork'];
+            final dictionary = artwork is Map ? artwork['dictionary'] : null;
+            final template = dictionary is Map ? dictionary['url'] : null;
+            final albumLinks = dataMap['tertiaryLinks'];
+            lockups.add(Song(
+              id: 'am_$id',
+              title: title,
+              artist: artist,
+              album: albumLinks is List && albumLinks.isNotEmpty && albumLinks.first is Map
+                  ? albumLinks.first['title']?.toString() : null,
+              duration: Duration(milliseconds: int.tryParse('${dataMap['duration']}') ?? 0),
+              thumbnails: Thumbnails.fromUrl(template is String
+                  ? template.replaceAll('{w}', '600').replaceAll('{h}', '600').replaceAll('{f}', 'jpg')
+                  : ''),
+              isExplicit: dataMap['showExplicitBadge'] == true,
+              source: MusicSource.appleMusic,
+            ));
+            return;
+          }
           // Look for playlist attributes
           if (dataMap['type'] == 'playlists') {
             final attrs = dataMap['attributes'] as Map<String, dynamic>?;
@@ -281,14 +309,14 @@ class AppleMusicDataSourceImpl implements AppleMusicDataSource {
         });
       }
 
-      if (tracks.isNotEmpty) {
+      if (lockups.isNotEmpty || tracks.isNotEmpty) {
         return AppleMusicPlaylistDetails(
           id: playlistId,
           name: name ?? fallbackTitle?.replaceAll(' on Apple Music', '').trim() ?? 'Apple Music Playlist',
           curator: curator ?? 'Apple Music',
           coverUrl: coverUrl ?? fallbackImage,
           description: description ?? fallbackDescription,
-          tracks: tracks,
+          tracks: lockups.isNotEmpty ? lockups : tracks,
         );
       }
     } catch (e) {

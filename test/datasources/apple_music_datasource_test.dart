@@ -10,6 +10,26 @@ void main() {
       dataSource = AppleMusicDataSourceImpl();
     });
 
+    test('reads current playlist lockups and ignores unrelated recommendations', () {
+      final details = dataSource.parsePlaylistHtml(
+        '''<script id="serialized-server-data">[{"rows":[
+          {"id":"track-lockup - pl.other - 7","title":"Other","artistName":"Other"},
+          {"id":"track-lockup - pl.test - 123","artistName":"Singer",
+           "duration":130973,"title":"Song","showExplicitBadge":true,
+           "tertiaryLinks":[{"title":"Album"}],
+           "artwork":{"dictionary":{"url":"https://example.org/{w}x{h}bb.{f}"}}}
+        ]}]</script>''',
+        url: 'https://music.apple.com/us/playlist/pl.test',
+      );
+      final track = details!.tracks.single;
+      expect(track.id, 'am_123');
+      expect(track.artist, 'Singer');
+      expect(track.duration.inMilliseconds, 130973);
+      expect(track.album, 'Album');
+      expect(track.isExplicit, isTrue);
+      expect(track.thumbnailUrl, 'https://example.org/600x600bb.jpg');
+    });
+
     test('validates Apple Music playlist hosts correctly', () {
       expect(isAppleMusicPlaylistHost('music.apple.com'), isTrue);
       expect(isAppleMusicPlaylistHost('itunes.apple.com'), isTrue);
