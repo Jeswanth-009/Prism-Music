@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +25,8 @@ import 'tolerant_golden_comparator.dart';
 ///
 /// Regenerate after intentional UI changes with:
 ///   flutter test --update-goldens test/goldens
+/// Refresh the lyrics references on both Windows and Linux. Inter glyphs
+/// rasterize differently on Linux even at the same Flutter version and DPR.
 ///
 /// Runtime font fetching is disabled and fixtures use empty artwork.
 /// The lyrics fixture uses a private font family so loading it cannot
@@ -199,6 +203,8 @@ void main() {
         },
       );
 
+  final lyricsPrefix = Platform.isLinux ? 'linux/lyrics' : 'lyrics';
+
   testWidgets('synced lyrics, light', (tester) async {
     final bloc = buildTestPlayerBloc();
     addTearDown(bloc.close);
@@ -207,7 +213,7 @@ void main() {
       lyricsFor(),
       brightness: Brightness.light,
       size: phoneSmall,
-      goldenName: 'lyrics_light',
+      goldenName: '${lyricsPrefix}_light',
       playerBloc: bloc,
     );
   });
@@ -220,7 +226,7 @@ void main() {
       lyricsFor(),
       brightness: Brightness.dark,
       size: phoneSmall,
-      goldenName: 'lyrics_dark',
+      goldenName: '${lyricsPrefix}_dark',
       playerBloc: bloc,
     );
   });
