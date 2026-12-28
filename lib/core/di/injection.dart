@@ -133,8 +133,8 @@ Future<void> initializeDependencies() async {
   
   // Remote Data Sources
   getIt.registerLazySingleton<YouTubeMusicDataSource>(
+    // StreamLoader caches only after verifying the returned media URL.
     () => YouTubeMusicDataSourceImpl(
-      cache: getIt<StreamCacheService>(),
       healthService: getIt<InstanceHealthService>(),
     ),
   );
@@ -188,6 +188,10 @@ Future<void> initializeDependencies() async {
     () => StreamLoaderService(
       getIt<YouTubeMusicDataSource>(),
       getIt<StreamCacheService>(),
+      catalogSearch: (query) async {
+        final hits = await getIt<MusicRepository>().searchSongs(query, limit: 12, filter: 'videos');
+        return hits.fold((_) => const <Song>[], (songs) => songs);
+      },
       jioSaavn: getIt<JioSaavnDataSource>(),
       resolvers: [
         JioSaavnAudioStreamResolver(

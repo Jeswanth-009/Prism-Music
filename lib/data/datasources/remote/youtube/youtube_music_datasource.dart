@@ -511,7 +511,7 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
             channelName: (details['uploader'] ?? 'YouTube').toString(),
             duration: seconds != null && seconds > 0
                 ? Duration(seconds: seconds)
-                : const Duration(minutes: 3),
+                : Duration.zero,
             thumbnailUrl: details['thumbnailUrl']?.toString(),
           );
         }
@@ -787,7 +787,7 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
       id: videoId,
       title: songName,
       artist: artist,
-      duration: duration ?? const Duration(minutes: 3),
+      duration: duration ?? Duration.zero,
       thumbnails: safeThumbnail != null
           ? Thumbnails.fromUrl(safeThumbnail)
           : Thumbnails.empty(),
@@ -836,7 +836,7 @@ class YouTubeMusicDataSourceImpl implements YouTubeMusicDataSource {
       } else if (rawDuration is String) {
         duration = _parseDuration(rawDuration);
       } else {
-        duration = const Duration(minutes: 3);
+        duration = Duration.zero;
       }
     } catch (e) {
       throw Exception('Unsupported video structure: ${video.runtimeType} - $e');

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:prism_music/core/error/error_message_mapper.dart';
 import 'package:prism_music/core/error/exceptions.dart';
@@ -125,6 +126,18 @@ void main() {
       reliability = PlaybackReliabilityService();
     });
 
+    test('a rejected video URL never enters the stream cache', () async {
+      final loader = StreamLoaderService(
+        mockYt, cache, resolvers: [_FakeYtFallbackResolver()],
+      );
+      addTearDown(loader.dispose);
+      await http.runWithClient(
+        () => expectLater(loader.loadStream(testSong), throwsException),
+        () => MockClient((_) async => http.Response('', 403)),
+      );
+      expect(cache.isCached(testSong.playableId, AudioQuality.high), isFalse);
+    });
+
     test('emits onGeoRestrictionDetected and falls back to YouTubeExplode on GeoRestrictionException', () async {
       final geoBlockedResolver = _FakeGeoBlockedResolver();
       final ytFallbackResolver = _FakeYtFallbackResolver();
@@ -142,7 +155,15 @@ void main() {
         emittedException = ex;
       });
 
-      final result = await loader.loadStream(testSong, useCache: false);
+      final requests = <String?>[];
+      final result = await http.runWithClient(
+        () => loader.loadStream(testSong, useCache: false),
+        () => MockClient((request) async {
+          requests.add(request.headers['range']);
+          return http.Response.bytes([0], 206);
+        }),
+      );
+      expect(requests, ['bytes=0-0']);
 
       expect(emittedException, isNotNull);
       expect(emittedException!.provider, 'JioSaavn');

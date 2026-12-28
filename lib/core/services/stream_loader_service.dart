@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:collection';
+import 'package:http/http.dart' as http;
 import '../../domain/entities/stream_info.dart';
 import '../../domain/entities/song.dart';
 import '../../data/datasources/remote/youtube/youtube_music_datasource.dart';
 import '../../data/datasources/remote/jiosaavn/jiosaavn_datasource.dart';
 import '../providers/audio_stream_resolver.dart';
+import '../matching/match_confidence_engine.dart';
+import 'kids_mode_service.dart';
 import '../providers/innertube/innertube_stream_resolver.dart';
 import '../providers/stream_resolvers.dart';
 import '../error/exceptions.dart';
@@ -101,13 +104,17 @@ class StreamLoaderService {
   final LinkedHashMap<String, Set<String>> _excludedResolversBySong =
       LinkedHashMap();
 
+  final Future<List<Song>> Function(String)? _catalogSearch;
+
   StreamLoaderService._({
+    required Future<List<Song>> Function(String)? catalogSearch,
     required StreamCacheService cache,
     required List<AudioStreamResolver> resolvers,
     required PlaybackReliabilityService reliability,
     required InstanceHealthService healthService,
     required Duration hedgeDelay,
-  }) : _cache = cache,
+  }) : _catalogSearch = catalogSearch,
+       _cache = cache,
        _resolvers = resolvers,
        _reliability = reliability,
        _healthService = healthService,
@@ -116,6 +123,7 @@ class StreamLoaderService {
   factory StreamLoaderService(
     YouTubeMusicDataSource datasource,
     StreamCacheService cache, {
+    Future<List<Song>> Function(String)? catalogSearch,
     JioSaavnDataSource? jioSaavn,
     List<AudioStreamResolver>? resolvers,
     PlaybackReliabilityService? reliability,
@@ -124,6 +132,7 @@ class StreamLoaderService {
   }) {
     final resolvedHealth = healthService ?? InstanceHealthService();
     return StreamLoaderService._(
+      catalogSearch: catalogSearch,
       cache: cache,
       reliability: reliability ?? PlaybackReliabilityService(),
       healthService: resolvedHealth,
@@ -385,6 +394,54 @@ class StreamLoaderService {
     return streamInfo;
   }
 
+  Future<Song?> _matchVideo(Song target, {String? exclude}) async {
+    final search = _catalogSearch;
+    if (search == null || target.title.trim().isEmpty ||
+        target.artist.trim().isEmpty || target.artist == 'Unknown Artist') {
+      return null;
+    }
+    try {
+      final hits = await search('${target.artist} ${target.title}')
+          .timeout(const Duration(seconds: 5));
+      Song? best;
+      double score = 0;
+      for (final hit in hits) {
+        final id = hit.youtubeId ?? hit.id;
+        if (id == exclude || !RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(id) ||
+            !KidsModeService.instance.isSongChildSafe(hit)) {
+          continue;
+        }
+        final result = MatchConfidenceEngine.evaluateSong(
+          target: target, candidate: hit, provenance: 'youtube_matched',
+        );
+        if (result.isAcceptable && result.score > score) {
+          score = result.score;
+          best = target.copyWith(youtubeId: id);
+        }
+      }
+      return best;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // One lazy catalog search shared by every YouTube resolver in this race.
+  // JioSaavn can still resolve the original metadata immediately.
+  Future<Song?> Function(String) _resolverInput(Song song) {
+    Future<Song?>? lookup;
+    return (name) {
+      if (name == 'jiosaavn' || _catalogSearch == null ||
+          (song.youtubeId?.isNotEmpty ?? false) ||
+          ((song.source == MusicSource.youtube ||
+            song.source == MusicSource.youtubeMusic || song.source == MusicSource.unknown) &&
+            RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(song.id) &&
+            !song.id.startsWith('kworb_'))) {
+        return Future.value(song);
+      }
+      return lookup ??= _matchVideo(song);
+    };
+  }
+
   /// Resolves a stream for [song].
   ///
   /// Resolvers are ranked by priority. Normally they are raced with a stagger
@@ -397,9 +454,36 @@ class StreamLoaderService {
     String? preferredResolverName,
     Set<String> excludedResolvers = const {},
   }) async {
+    try {
+      return await _fetchOnce(song, preferredQuality,
+          preferredResolverName: preferredResolverName,
+          excludedResolvers: excludedResolvers);
+    } catch (_) {
+      // A search result can point at a removed or region-locked recording.
+      // Only retry a different, verified recording after direct attempts fail.
+      if (_catalogSearch == null || preferredResolverName != null ||
+          (song.source != MusicSource.youtubeMusic &&
+           song.source != MusicSource.youtube) ||
+          !RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(song.playableId)) {
+        rethrow;
+      }
+      final alternate = await _matchVideo(song, exclude: song.playableId);
+      if (alternate == null) rethrow;
+      return _fetchOnce(alternate, preferredQuality,
+          excludedResolvers: {...excludedResolvers, 'jiosaavn'});
+    }
+  }
+
+  Future<StreamInfo> _fetchOnce(
+    Song song,
+    AudioQuality preferredQuality, {
+    String? preferredResolverName,
+    Set<String> excludedResolvers = const {},
+  }) async {
     final videoId = song.playableId;
     final stopwatch = Stopwatch()..start();
 
+    final input = _resolverInput(song);
     final List<AudioStreamResolver> orderedResolvers;
     if (preferredResolverName != null) {
       final preferred = _resolvers.where((r) => r.resolverName == preferredResolverName);
@@ -436,6 +520,23 @@ class StreamLoaderService {
         eligible.add(resolver);
       }
       // With fewer than two usable resolvers there is nothing to race.
+      if (eligible.isEmpty && _catalogSearch != null) {
+        // A run of missing tracks must not silence an unrelated valid video.
+        // Allow just one direct probe if every available source is cooling down.
+        for (final resolver in candidateResolvers) {
+          if (!resolver.isAvailable || resolver.resolverName != 'youtube_explode') {
+            continue;
+          }
+          final video = await input(resolver.resolverName);
+          if (video == null) break;
+          final probe = await _attemptResolver(resolver, video, preferredQuality);
+          if (probe != null) {
+            _recordSourceSuccess(_mapResolverToSource(resolver.resolverName));
+            return probe;
+          }
+          break;
+        }
+      }
       if (eligible.length > 1) {
         return _raceResolvers(song, preferredQuality, eligible, stopwatch);
       }
@@ -452,7 +553,9 @@ class StreamLoaderService {
       }
 
       logDebug('StreamLoader: Trying ${resolver.resolverName} resolver...');
-      final stream = await _attemptResolver(resolver, song, preferredQuality);
+      final candidate = await input(resolver.resolverName);
+      if (candidate == null) continue;
+      final stream = await _attemptResolver(resolver, candidate, preferredQuality);
 
       if (stream != null) {
         logDebug(
@@ -477,6 +580,28 @@ class StreamLoaderService {
     throw Exception('All stream sources failed to fetch $videoId');
   }
 
+  // Some video manifests return a signed URL that immediately rejects playback.
+  // Check a single byte before caching or handing that URL to the local proxy.
+  Future<bool> _canStart(StreamInfo stream) async {
+    final uri = Uri.parse(stream.url);
+    if (!isHostOrSubdomain(uri.host, 'googlevideo.com')) return true;
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', uri)..followRedirects = false;
+      request.headers.addAll(stream.headers ?? const {});
+      request.headers['range'] = 'bytes=0-0';
+      final result = await client.send(request).timeout(const Duration(seconds: 2));
+      await result.stream.listen((_) {}).cancel();
+      return result.statusCode == 206 || result.statusCode == 200 ||
+          (result.statusCode >= 300 && result.statusCode < 400);
+    } catch (_) {
+      // A slow probe alone is inconclusive.
+      return true;
+    } finally {
+      client.close();
+    }
+  }
+
   /// Runs a single [resolver], bounded by [_streamFetchTimeout].
   ///
   /// Never throws: any failure (including a timeout) yields `null`, and a
@@ -490,7 +615,7 @@ class StreamLoaderService {
       final stream = await resolver
           .resolveStream(song, preferredQuality: preferredQuality)
           .timeout(_streamFetchTimeout);
-      if (stream != null && !_isUsableStream(stream)) {
+      if (stream != null && (!_isUsableStream(stream) || !await _canStart(stream))) {
         logDebug(
           'StreamLoader: ${resolver.resolverName} returned unsafe or expired URL; rejecting',
         );
@@ -518,6 +643,7 @@ class StreamLoaderService {
     List<AudioStreamResolver> candidates,
     Stopwatch stopwatch,
   ) {
+    final input = _resolverInput(song);
     final completer = Completer<StreamInfo>();
     Timer? hedgeTimer;
     Timer? budgetTimer;
@@ -544,15 +670,18 @@ class StreamLoaderService {
       logDebug('StreamLoader: Trying ${resolver.resolverName} resolver...');
 
       unawaited(
-        _attemptResolver(resolver, song, preferredQuality).then((stream) {
-          // Health tracking covers every resolver, winner or not.
+        input(resolver.resolverName).then((candidate) async {
+          if (completer.isCompleted) return;
+          final stream = candidate == null ? null :
+              await _attemptResolver(resolver, candidate, preferredQuality);
+          // Missing metadata is not a provider outage.
           if (stream != null) {
             _recordSourceSuccess(source);
-          } else {
+          } else if (candidate != null) {
             _recordSourceFailure(source);
           }
-          if (completer.isCompleted) return; // another resolver already won
 
+          if (completer.isCompleted) return;
           if (stream != null) {
             hedgeTimer?.cancel();
             budgetTimer?.cancel();
@@ -752,9 +881,11 @@ class StreamLoaderService {
 
     final stopwatch = Stopwatch()..start();
     final source = _mapResolverToSource(resolverName);
+    final candidate = await _resolverInput(song)(resolverName);
+    if (candidate == null) return null;
     try {
       final stream = await resolver
-          .resolveStream(song, preferredQuality: preferredQuality)
+          .resolveStream(candidate, preferredQuality: preferredQuality)
           .timeout(_streamFetchTimeout);
       stopwatch.stop();
 

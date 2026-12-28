@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_music/core/error/exceptions.dart';
 import 'package:prism_music/core/providers/audio_stream_resolver.dart';
 import 'package:prism_music/core/services/instance_health_service.dart';
+import 'package:prism_music/core/services/playback_reliability_service.dart';
 import 'package:prism_music/core/services/stream_cache_service.dart';
 import 'package:prism_music/core/services/stream_loader_service.dart';
 import 'package:prism_music/data/datasources/remote/youtube/youtube_music_datasource.dart';
@@ -53,6 +54,100 @@ void main() {
 
     setUp(() {
       cache = StreamCacheService();
+    });
+
+    const stream = StreamInfo(
+      url: 'https://cdn.example.com/audio.m4a',
+      codec: 'aac',
+      bitrate: 128000,
+      container: 'mp4',
+      quality: AudioQuality.high,
+    );
+    const external = Song(
+      id: 'spotify:track:example',
+      title: 'Last Christmas',
+      artist: 'Wham!',
+      duration: Duration.zero,
+      thumbnails: Thumbnails(),
+      source: MusicSource.spotify,
+    );
+    final hit = external.copyWith(
+      id: 'abcdefghijk',
+      youtubeId: 'abcdefghijk',
+      source: MusicSource.youtubeMusic,
+      duration: const Duration(minutes: 4),
+    );
+
+    test('metadata lookup shared by video resolvers keeps external cache ID', () async {
+      var searches = 0;
+      final ids = <String>[];
+      final loader = StreamLoaderService(
+        _FakeYouTubeMusicDataSource(), cache,
+        catalogSearch: (_) async {
+          searches++;
+          return [hit.copyWith(artist: 'Unrelated artist', youtubeId: '11111111111'), hit];
+        },
+        resolvers: [
+          _StubResolver('youtube_explode', onResolve: (s, _) async {
+            ids.add(s.playableId);
+            return null;
+          }),
+          _StubResolver('innertube_ladder', onResolve: (s, _) async {
+            ids.add(s.playableId);
+            return stream;
+          }),
+        ],
+      );
+      await loader.loadStream(external);
+      await loader.loadStream(external);
+      expect(ids, [hit.id, hit.id]);
+      expect(searches, 1);
+      loader.dispose();
+    });
+
+    test('unmatched metadata never reaches a video provider', () async {
+      final video = _StubResolver('youtube_explode');
+      final loader = StreamLoaderService(
+        _FakeYouTubeMusicDataSource(), cache,
+        catalogSearch: (_) async => [hit.copyWith(title: 'Unrelated Song')],
+        resolvers: [video],
+      );
+      await expectLater(loader.loadStream(external), throwsException);
+      expect(video.calls, 0);
+      loader.dispose();
+    });
+
+    test('a direct result recovers when all available providers are cooling down', () async {
+      final reliability = PlaybackReliabilityService(sourceCircuitErrorThreshold: 1);
+      reliability.recordSourceFailure(StreamSource.youtubeExplode);
+      final video = _StubResolver('youtube_explode', onResolve: (s, _) async => stream);
+      final loader = StreamLoaderService(
+        _FakeYouTubeMusicDataSource(), cache,
+        reliability: reliability,
+        catalogSearch: (_) async => [],
+        resolvers: [video],
+      );
+      await loader.loadStream(hit);
+      expect(video.calls, 1);
+      expect(reliability.isSourceCircuitOpen(StreamSource.youtubeExplode), isFalse);
+      loader.dispose();
+    });
+
+    test('unavailable search video retries one verified alternative', () async {
+      final ids = <String>[];
+      final loader = StreamLoaderService(
+        _FakeYouTubeMusicDataSource(), cache,
+        catalogSearch: (_) async => [hit, hit.copyWith(youtubeId: '22222222222')],
+        resolvers: [
+          _StubResolver('youtube_explode', onResolve: (s, _) async {
+            ids.add(s.playableId);
+            return s.playableId == hit.id ? null : stream;
+          }),
+        ],
+      );
+      await loader.loadStream(hit);
+      expect(ids, [hit.id, '22222222222']);
+      loader.dispose();
     });
 
     test('concurrent loadStream calls coalesce to 1 resolver invocation', () async {
