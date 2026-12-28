@@ -81,10 +81,10 @@ const baseline = <String, int>{
   'Color(0x…)': 0,
   'Colors.* (except transparent)': 88,
   'fontSize: <number>': 54,
-  'circular(<number>)': 116,
-  'fontWeight: FontWeight.*': 174,
+  'circular(<number>)': 115,
+  'fontWeight: FontWeight.*': 166,
   'TextStyle(': 43,
-  'Icons.*_outlined / _sharp': 59,
+  'Icons.*_outlined / _sharp': 58,
 };
 
 final _patterns = <String, RegExp>{

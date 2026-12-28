@@ -3,20 +3,18 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/di/injection.dart';
 import '../../core/services/curated_playlists.dart';
-import '../../core/utils/formatters.dart';
+
 import '../../domain/entities/playlist.dart';
 import '../../domain/entities/song.dart';
 import '../../domain/repositories/music_repository.dart';
 import '../blocs/library/library.dart';
-import '../blocs/player/player_bloc.dart';
-import '../blocs/player/player_event.dart';
-import '../blocs/player/player_state.dart';
+
 import '../theme/prism_theme.dart';
 import '../widgets/player/mini_player.dart';
-import '../widgets/prism/prism_collection_header.dart';
+import '../widgets/prism/collection_stage.dart';
 import '../widgets/prism/prism_sheet.dart';
 import '../widgets/prism/prism_skeleton.dart';
-import '../widgets/prism/prism_song_tile.dart';
+
 import '../widgets/prism/prism_states.dart';
 
 /// Page that displays songs from a curated YouTube playlist.
@@ -42,48 +40,48 @@ class _CuratedPlaylistPageState extends State<CuratedPlaylistPage> {
     _loadPlaylist();
   }
 
+  bool _canSuggest = false;
   Future<void> _loadPlaylist() async {
-    if (!mounted) return;
     setState(() {
       _isLoading = true;
-      _isFallback = false;
       _error = null;
+      _canSuggest = false;
     });
-
     try {
-      final repo = getIt<MusicRepository>();
-      final result = await repo.getPlaylistDetails(widget.playlist.playlistId);
-
+      final result = await getIt<MusicRepository>()
+          .getPlaylistDetails(widget.playlist.playlistId)
+          .timeout(const Duration(seconds: 12));
       if (!mounted) return;
-      result.fold(
-        // If official fetch fails (RD/OLAK IDs), go to fallback.
-        (failure) => _fallbackSearch(),
-        (playlist) {
-          // Even if it "succeeds", check if the list is actually empty.
-          if (playlist.songs == null || playlist.songs!.isEmpty) {
-            _fallbackSearch();
-          } else {
-            setState(() {
-              _songs = playlist.songs!;
-              _totalDuration = playlist.totalDuration;
-              _isLoading = false;
-            });
-          }
-        },
-      );
-    } catch (_) {
-      if (!mounted) return;
-      _fallbackSearch();
-    }
+      final playlist = result.fold<Playlist?>((_) => null, (p) => p);
+      if (playlist != null && playlist.songs?.isNotEmpty == true) {
+        setState(() {
+          _songs = playlist.songs!;
+          _totalDuration = playlist.totalDuration;
+          _isLoading = false;
+          _isFallback = false;
+        });
+        return;
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+      _canSuggest = true;
+      _error = 'The original playlist is currently unavailable.';
+    });
   }
 
   Future<void> _fallbackSearch() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+      _canSuggest = false;
+      _totalDuration = null;
+    });
     try {
       final repo = getIt<MusicRepository>();
 
-      // Adding "official playlist" prevents showing random user-uploaded
-      // videos for the same name.
-      final query = '"${widget.playlist.name}" official playlist';
+      final query = widget.playlist.name;
 
       final result = await repo.searchSongs(query, limit: 30);
 
@@ -98,7 +96,7 @@ class _CuratedPlaylistPageState extends State<CuratedPlaylistPage> {
           // them; 1-2 results are probably unrelated.
           if (songs.length < 3) {
             setState(() {
-              _error = 'Official playlist tracks are currently unavailable.';
+              _error = 'No suggestions available.';
               _isLoading = false;
             });
           } else {
@@ -119,21 +117,6 @@ class _CuratedPlaylistPageState extends State<CuratedPlaylistPage> {
     }
   }
 
-  void _playAll() {
-    if (_songs.isEmpty) return;
-    context.read<PlayerBloc>().add(
-      PlaySongEvent(song: _songs.first, queue: _songs, queueIndex: 0),
-    );
-  }
-
-  void _shufflePlay() {
-    if (_songs.isEmpty) return;
-    final shuffled = List<Song>.from(_songs)..shuffle();
-    context.read<PlayerBloc>().add(
-      PlaySongEvent(song: shuffled.first, queue: shuffled, queueIndex: 0),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -141,29 +124,32 @@ class _CuratedPlaylistPageState extends State<CuratedPlaylistPage> {
     return Scaffold(
       bottomNavigationBar: const PrismPersistentMiniPlayer(),
       appBar: AppBar(
-        title: Text(
-          widget.playlist.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: const Text('Curated playlist'),
         actions: [
-          if (_songs.isNotEmpty) ...[
+          if (!_isLoading && _error == null && _songs.isNotEmpty) ...[
             BlocBuilder<LibraryBloc, LibraryState>(
               builder: (context, libState) {
-                final playlistId = 'curated_${widget.playlist.playlistId}';
-                final isSaved =
-                    libState.playlists.any((p) => p.id == playlistId);
+                final playlistId = _isFallback
+                    ? 'suggested_${widget.playlist.id}'
+                    : 'curated_${widget.playlist.playlistId}';
+                final isSaved = libState.playlists.any(
+                  (p) => p.id == playlistId,
+                );
                 return IconButton(
                   tooltip: isSaved ? 'Saved in library' : 'Save to library',
-                  icon: Icon(isSaved
-                      ? Icons.bookmark_added_rounded
-                      : Icons.bookmark_add_outlined),
+                  icon: Icon(
+                    isSaved
+                        ? Icons.bookmark_added_rounded
+                        : Icons.bookmark_add_outlined,
+                  ),
                   onPressed: isSaved
                       ? null
                       : () {
                           final toSave = Playlist(
                             id: playlistId,
-                            name: widget.playlist.name,
+                            name: _isFallback
+                                ? 'Suggestions for ${widget.playlist.name}'
+                                : widget.playlist.name,
                             description: widget.playlist.category,
                             author: 'Prism Discovery',
                             isUserCreated: true,
@@ -171,19 +157,16 @@ class _CuratedPlaylistPageState extends State<CuratedPlaylistPage> {
                             trackCount: _songs.length,
                             totalDuration: _totalDuration,
                           );
-                          context
-                              .read<LibraryBloc>()
-                              .add(SavePlaylistEvent(toSave));
+                          context.read<LibraryBloc>().add(
+                            SavePlaylistEvent(toSave),
+                          );
                           showPrismToast(
-                              context, 'Saved "${widget.playlist.name}" to library');
+                            context,
+                            'Saved "${widget.playlist.name}" to library',
+                          );
                         },
                 );
               },
-            ),
-            IconButton(
-              tooltip: 'Shuffle',
-              onPressed: _shufflePlay,
-              icon: const Icon(Icons.shuffle_rounded),
             ),
           ],
         ],
@@ -194,175 +177,144 @@ class _CuratedPlaylistPageState extends State<CuratedPlaylistPage> {
               child: PrismListSkeleton(count: 8),
             )
           : _error != null
-              ? PrismErrorState(message: _error, onRetry: _loadPlaylist)
-              : _songs.isEmpty
-                  ? const PrismEmptyState(
-                      icon: Icons.music_note_rounded,
-                      message: 'No songs found',
-                    )
-                  : RefreshIndicator(
-                      onRefresh: _loadPlaylist,
-                      color: theme.colorScheme.primary,
-                      child: CustomScrollView(
-                        physics: const AlwaysScrollableScrollPhysics(
-                          parent: BouncingScrollPhysics(),
-                        ),
-                        slivers: [
-                          SliverToBoxAdapter(
-                            child: PrismCollectionHeader(
-                              title: widget.playlist.name,
-                              badge: widget.playlist.category,
-                              icon: widget.playlist.icon,
-                              headerBadge: _isFallback
-                                  ? Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: theme.colorScheme.tertiaryContainer
-                                            .withValues(alpha: 0.4),
-                                        borderRadius:
-                                            BorderRadius.circular(PrismRadius.xs),
-                                      ),
-                                      child: Text(
-                                        'Generated suggestions · Official feed unavailable',
-                                        style: theme.textTheme.labelSmall?.copyWith(
-                                          color: theme.colorScheme.tertiary,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    )
-                                  : null,
-                              metadata: _totalDuration != null
-                                  ? '${Formatters.formatCount(_songs.length, 'song')} · ${Formatters.formatDuration(_totalDuration!)}'
-                                  : Formatters.formatCount(_songs.length, 'song'),
-                              onPlayAll: _songs.isEmpty ? null : _playAll,
+          ? ListView(
+              children: [
+                PrismErrorState(message: _error, onRetry: _loadPlaylist),
+                if (_canSuggest)
+                  TextButton(
+                    onPressed: _fallbackSearch,
+                    child: const Text('Explore suggested songs instead'),
+                  ),
+              ],
+            )
+          : _songs.isEmpty
+          ? const PrismEmptyState(
+              icon: Icons.music_note_rounded,
+              message: 'No songs found',
+            )
+          : RefreshIndicator(
+              onRefresh: _loadPlaylist,
+              color: theme.colorScheme.primary,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: CollectionStage(
+                      title: widget.playlist.name,
+                      label: _isFallback
+                          ? 'Suggested songs'
+                          : widget.playlist.category,
+                      tint: widget.playlist.gradient.first,
+                      songs: _songs,
+                      covers: _songs
+                          .take(12)
+                          .map((s) => s.thumbnailUrl)
+                          .toList(),
+                      subtitle: _isFallback
+                          ? 'Generated suggestions · Official feed unavailable'
+                          : null,
+                    ),
+                  ),
+                  if (!_isFallback)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerHighest
+                                .withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(PrismRadius.md),
+                            border: Border.all(
+                              color: theme.colorScheme.outlineVariant
+                                  .withValues(alpha: 0.3),
+                              width: 1,
                             ),
                           ),
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 14, vertical: 10),
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.surfaceContainerHighest
-                                      .withValues(alpha: 0.45),
-                                  borderRadius:
-                                      BorderRadius.circular(PrismRadius.md),
-                                  border: Border.all(
-                                    color: theme.colorScheme.outlineVariant
-                                        .withValues(alpha: 0.3),
-                                    width: 1,
-                                  ),
-                                ),
-                                child: Row(
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.verified_outlined,
+                                size: 18,
+                                color: theme.colorScheme.primary,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Icon(
-                                      Icons.verified_outlined,
-                                      size: 18,
-                                      color: theme.colorScheme.primary,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  widget.playlist.provenance,
-                                                  style: theme
-                                                      .textTheme.bodySmall
-                                                      ?.copyWith(
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
-                                                ),
-                                              ),
-                                              if (widget.playlist.seasonalTag !=
-                                                  null)
-                                                Container(
-                                                  margin:
-                                                      const EdgeInsets.only(left: 6),
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                          horizontal: 6,
-                                                          vertical: 2),
-                                                  decoration: BoxDecoration(
-                                                    color: theme
-                                                        .colorScheme.primary
-                                                        .withValues(alpha: 0.15),
-                                                    borderRadius:
-                                                        BorderRadius.circular(6),
-                                                  ),
-                                                  child: Text(
-                                                    widget.playlist.seasonalTag!,
-                                                    style: PrismText.overline(
-                                                            context)
-                                                        ?.copyWith(
-                                                      color: theme
-                                                          .colorScheme.primary,
-                                                    ),
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            widget.playlist.maintenance,
-                                            style: theme.textTheme.labelSmall
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            widget.playlist.provenance,
+                                            style: theme.textTheme.bodySmall
                                                 ?.copyWith(
-                                              color: theme
-                                                  .colorScheme.onSurfaceVariant,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                          ),
+                                        ),
+                                        if (widget.playlist.seasonalTag != null)
+                                          Container(
+                                            margin: const EdgeInsets.only(
+                                              left: 6,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: theme.colorScheme.primary
+                                                  .withValues(alpha: 0.15),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              widget.playlist.seasonalTag!,
+                                              style: PrismText.overline(context)
+                                                  ?.copyWith(
+                                                    color: theme
+                                                        .colorScheme
+                                                        .primary,
+                                                  ),
                                             ),
                                           ),
-                                        ],
-                                      ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      widget.playlist.maintenance,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                          ),
                                     ),
                                   ],
                                 ),
                               ),
-                            ),
+                            ],
                           ),
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(8, 4, 8, 32),
-                            sliver: SliverList.builder(
-                              itemCount: _songs.length,
-                              itemBuilder: (context, index) {
-                                final song = _songs[index];
-                                return BlocBuilder<PlayerBloc, PlayerState>(
-                                  buildWhen: (prev, curr) =>
-                                      (prev.currentSong?.id == song.id) != (curr.currentSong?.id == song.id) ||
-                                      (prev.isPlaying != curr.isPlaying && curr.currentSong?.id == song.id),
-                                  builder: (context, playerState) =>
-                                      PrismSongTile(
-                                    song: song,
-                                    index: index,
-                                    numbered: true,
-                                    showOverflowAction: true,
-                                    isPlaying:
-                                        playerState.currentSong?.id == song.id,
-                                    isPlayingPaused: !playerState.isPlaying,
-                                    onTap: () {
-                                      context.read<PlayerBloc>().add(
-                                        PlaySongEvent(
-                                          song: song,
-                                          queue: _songs,
-                                          queueIndex: index,
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 32),
+                    sliver: SliverList.builder(
+                      itemCount: _songs.length,
+                      itemBuilder: (_, i) =>
+                          CollectionTrack(songs: _songs, index: i),
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 }

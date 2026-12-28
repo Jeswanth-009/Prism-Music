@@ -1,21 +1,22 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/utils/formatters.dart';
 import '../../domain/entities/playlist.dart';
 import '../../domain/entities/song.dart';
 import '../blocs/library/library.dart';
 import '../blocs/player/player_bloc.dart';
-import '../blocs/player/player_event.dart';
+import '../blocs/player/player_event.dart' hide DownloadSongEvent;
 import '../blocs/player/player_state.dart';
 import '../theme/prism_theme.dart';
 import '../widgets/library/import/playlist_sync_sheet.dart';
+import '../widgets/library/cover_maker_sheet.dart';
 import '../widgets/player/mini_player.dart';
-import '../widgets/playlist/playlist_collage_artwork.dart';
+
 import '../widgets/playlist/playlist_share_sheet.dart';
 import '../../core/services/settings_service.dart';
 import '../widgets/prism/prism_artwork.dart';
-import '../widgets/prism/prism_collection_header.dart';
+import '../widgets/prism/collection_stage.dart';
 import '../widgets/prism/prism_dialog.dart';
 import '../widgets/prism/prism_sheet.dart';
 import '../widgets/prism/prism_song_actions.dart';
@@ -33,7 +34,10 @@ class PlaylistDetailPage extends StatefulWidget {
 
 class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   final TextEditingController _searchCtrl = TextEditingController();
-  final Set<String> _optimisticallyRemovedIds = {};
+  List<Song>? _pending;
+  String _order = 'Playlist order';
+  final _selected = <int>{};
+  bool _selecting = false;
   bool _isReordering = false;
   bool _showSearch = false;
 
@@ -45,8 +49,9 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
   void _showRenameDialog(BuildContext context, Playlist playlist) {
     final nameController = TextEditingController(text: playlist.name);
-    final descController =
-        TextEditingController(text: playlist.description ?? '');
+    final descController = TextEditingController(
+      text: playlist.description ?? '',
+    );
     showPrismDialog(
       context: context,
       title: 'Edit Playlist Details',
@@ -98,12 +103,12 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
             final newDesc = descController.text.trim();
             if (newName.isNotEmpty) {
               context.read<LibraryBloc>().add(
-                    RenamePlaylistEvent(
-                      playlistId: playlist.id,
-                      name: newName,
-                      description: newDesc.isEmpty ? null : newDesc,
-                    ),
-                  );
+                RenamePlaylistEvent(
+                  playlistId: playlist.id,
+                  name: newName,
+                  description: newDesc.isEmpty ? null : newDesc,
+                ),
+              );
               Navigator.of(context).pop();
             }
           },
@@ -120,7 +125,8 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     showPrismConfirmDialog(
       context: context,
       title: 'Delete "${playlist.name}"?',
-      message: 'This cannot be undone. All songs will be removed from this playlist.',
+      message:
+          'This cannot be undone. All songs will be removed from this playlist.',
       confirmLabel: 'Delete playlist',
       isDestructive: true,
       onConfirm: () {
@@ -137,162 +143,382 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   Widget build(BuildContext context) {
     return BlocConsumer<LibraryBloc, LibraryState>(
       listenWhen: (previous, current) {
-        final existedBefore =
-            previous.playlists.any((p) => p.id == widget.playlist.id);
-        final existsNow =
-            current.playlists.any((p) => p.id == widget.playlist.id);
-        return existedBefore && !existsNow;
+        final before = previous.playlists
+            .where((p) => p.id == widget.playlist.id)
+            .firstOrNull;
+        final after = current.playlists
+            .where((p) => p.id == widget.playlist.id)
+            .firstOrNull;
+        return before != null && after == null ||
+            !listEquals(before?.songs, after?.songs);
       },
       listener: (context, state) {
-        // Gracefully exit when playlist was deleted
-        Navigator.of(context).maybePop();
+        if (!state.playlists.any((p) => p.id == widget.playlist.id)) {
+          Navigator.of(context).maybePop();
+        } else if (_selecting) {
+          setState(() {
+            _selecting = false;
+            _selected.clear();
+          });
+          showPrismToast(context, 'Playlist changed. Select tracks again.');
+        }
       },
       builder: (context, libraryState) {
-        final current = libraryState.playlists
+        final current =
+            libraryState.playlists
                 .where((p) => p.id == widget.playlist.id)
                 .firstOrNull ??
             widget.playlist;
-        final isPinned = SettingsService.instance.isPlaylistPinned(current.id) || current.isPinned;
+        final isPinned =
+            SettingsService.instance.isPlaylistPinned(current.id) ||
+            current.isPinned;
 
-        final songs = (current.songs ?? const [])
-            .where((s) => !_optimisticallyRemovedIds.contains(s.id))
-            .toList();
+        final songs = _pending ?? current.songs ?? const <Song>[];
         final query = _searchCtrl.text.trim().toLowerCase();
-        final displaySongs = query.isEmpty
-            ? songs
-            : songs.where((s) {
-                return s.title.toLowerCase().contains(query) ||
-                    s.artist.toLowerCase().contains(query);
-              }).toList();
-
+        final indices = songs
+            .asMap()
+            .keys
+            .where(
+              (i) =>
+                  songs[i].title.toLowerCase().contains(query) ||
+                  songs[i].artist.toLowerCase().contains(query),
+            )
+            .toList();
+        if (_order != 'Playlist order') {
+          String key(Song s) => switch (_order) {
+            'Artist' => s.artist,
+            'Duration' => s.duration.inMilliseconds.toString().padLeft(12, '0'),
+            _ => s.title,
+          };
+          indices.sort((a, b) {
+            final diff = key(
+              songs[a],
+            ).toLowerCase().compareTo(key(songs[b]).toLowerCase());
+            return diff == 0 ? a.compareTo(b) : diff;
+          });
+        }
+        final displaySongs = [for (final i in indices) songs[i]];
         return Scaffold(
           bottomNavigationBar: const PrismPersistentMiniPlayer(),
-          appBar: AppBar(
-            leading: IconButton(
-              tooltip: 'Back',
-              onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(Icons.arrow_back_rounded),
-            ),
-            actions: [
-              if (songs.isNotEmpty)
-                IconButton(
-                  tooltip: _showSearch ? 'Close search' : 'Search in playlist',
-                  icon: Icon(_showSearch
-                      ? Icons.close_rounded
-                      : Icons.search_rounded),
-                  onPressed: () {
-                    setState(() {
-                      _showSearch = !_showSearch;
-                      if (!_showSearch) _searchCtrl.clear();
-                    });
-                  },
-                ),
-              IconButton(
-                tooltip: isPinned ? 'Unpin from Home' : 'Pin to Home',
-                icon: Icon(
-                  isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                  color: isPinned ? Theme.of(context).colorScheme.primary : null,
-                ),
-                onPressed: () {
-                  final willPin = !isPinned;
-                  context.read<LibraryBloc>().add(TogglePinPlaylistEvent(current.id));
-                  showPrismToast(
-                    context,
-                    willPin ? 'Pinned to Home feed' : 'Unpinned from Home feed',
-                  );
-                },
-              ),
-              IconButton(
-                tooltip: 'Share playlist',
-                icon: const Icon(Icons.share_rounded),
-                onPressed: () => PlaylistShareSheet.show(context, current),
-              ),
-              if (current.spotifyPlaylistId != null ||
-                  current.youtubePlaylistId != null)
-                IconButton(
-                  tooltip: 'Refresh from source',
-                  icon: const Icon(Icons.sync_rounded),
-                  onPressed: () => _refreshFromSource(context, current),
-                ),
-              if (current.isUserCreated && songs.length > 1)
-                IconButton(
-                  tooltip: _isReordering ? 'Done reordering' : 'Reorder songs',
-                  icon: Icon(_isReordering
-                      ? Icons.check_rounded
-                      : Icons.reorder_rounded),
-                  onPressed: () {
-                    setState(() {
-                      _isReordering = !_isReordering;
-                    });
-                  },
-                ),
-              PopupMenuButton<String>(
-                tooltip: 'Playlist options',
-                icon: const Icon(Icons.more_vert_rounded),
-                onSelected: (val) {
-                  if (val == 'share' || val == 'export') {
-                    PlaylistShareSheet.show(context, current);
-                  } else if (val == 'rename') {
-                    _showRenameDialog(context, current);
-                  } else if (val == 'delete') {
-                    _confirmDelete(context, current);
-                  } else if (val == 'refresh') {
-                    _refreshFromSource(context, current);
-                  }
-                },
-                itemBuilder: (_) => [
-                  if (songs.isNotEmpty)
-                    const PopupMenuItem(
-                      value: 'share',
-                      child: Row(
-                        children: [
-                          Icon(Icons.share_rounded, size: 18),
-                          SizedBox(width: 12),
-                          Text('Share & Export'),
-                        ],
+          appBar: _selecting
+              ? AppBar(
+                  leading: IconButton(
+                    tooltip: 'Cancel selection',
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => setState(() {
+                      _selecting = false;
+                      _selected.clear();
+                    }),
+                  ),
+                  title: Text('${_selected.length} selected'),
+                  actions: [
+                    IconButton(
+                      tooltip: 'Select all',
+                      icon: const Icon(Icons.select_all_rounded),
+                      onPressed: () => setState(
+                        () => _selected.addAll(displaySongs.asMap().keys),
                       ),
                     ),
-                  if (current.spotifyPlaylistId != null ||
-                      current.youtubePlaylistId != null)
-                    const PopupMenuItem(
-                      value: 'refresh',
-                      child: Row(
-                        children: [
-                          Icon(Icons.sync_rounded, size: 18),
-                          SizedBox(width: 12),
-                          Text('Refresh from source'),
-                        ],
-                      ),
+                    IconButton(
+                      tooltip: 'Download selected',
+                      icon: const Icon(Icons.download_rounded),
+                      onPressed: _selected.isEmpty
+                          ? null
+                          : () {
+                              for (final i in _selected.where(
+                                (i) => i < displaySongs.length,
+                              )) {
+                                context.read<LibraryBloc>().add(
+                                  DownloadSongEvent(displaySongs[i]),
+                                );
+                              }
+                              setState(() {
+                                _selecting = false;
+                                _selected.clear();
+                              });
+                            },
                     ),
-                  if (current.isUserCreated)
-                    const PopupMenuItem(
-                      value: 'rename',
-                      child: Row(
-                        children: [
-                          Icon(Icons.edit_outlined, size: 18),
-                          SizedBox(width: 12),
-                          Text('Edit details'),
-                        ],
+                    if (current.isUserCreated)
+                      IconButton(
+                        tooltip: 'Remove selected',
+                        icon: const Icon(Icons.delete_rounded),
+                        onPressed: _selected.isEmpty
+                            ? null
+                            : () async {
+                                final chosen = _selected
+                                    .where((i) => i < displaySongs.length)
+                                    .map((i) => indices[i])
+                                    .toList();
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: Text(
+                                      'Remove ${chosen.length} tracks?',
+                                    ),
+                                    content: Text(current.name),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      FilledButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, true),
+                                        child: const Text('Remove'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok != true || !context.mounted) return;
+                                final latest = context
+                                    .read<LibraryBloc>()
+                                    .state
+                                    .playlists
+                                    .where((pl) => pl.id == current.id)
+                                    .firstOrNull;
+                                if (latest == null || !listEquals(latest.songs,current.songs)) {
+                                  showPrismToast(
+                                    context,
+                                    'Playlist changed. Select tracks again.',
+                                  );
+                                  setState(() {
+                                    _selecting = false;
+                                    _selected.clear();
+                                  });
+                                  return;
+                                }
+                                final kept = List<Song>.of(current.songs ?? []);
+                                for (final i
+                                    in (chosen
+                                      ..sort((a, b) => b.compareTo(a)))) {
+                                  kept.removeAt(i);
+                                }
+                                context.read<LibraryBloc>().add(
+                                  SyncPlaylistSongsEvent(
+                                    playlistId: current.id,
+                                    songs: kept,
+                                  ),
+                                );
+                                setState(() {
+                                  _selecting = false;
+                                  _selected.clear();
+                                });
+                              },
                       ),
-                    ),
-                  if (current.isUserCreated)
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: Row(
-                        children: [
-                          Icon(Icons.delete_outline_rounded, size: 18),
-                          SizedBox(width: 12),
-                          Text('Delete playlist'),
-                        ],
+                  ],
+                )
+              : AppBar(
+                  leading: IconButton(
+                    tooltip: 'Back',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.arrow_back_rounded),
+                  ),
+                  actions: [
+                    if (songs.isNotEmpty)
+                      IconButton(
+                        tooltip: _showSearch
+                            ? 'Close search'
+                            : 'Search in playlist',
+                        icon: Icon(
+                          _showSearch
+                              ? Icons.close_rounded
+                              : Icons.search_rounded,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _showSearch = !_showSearch;
+                            if (!_showSearch) _searchCtrl.clear();
+                          });
+                        },
                       ),
+                    IconButton(
+                      tooltip: isPinned ? 'Unpin from Home' : 'Pin to Home',
+                      icon: Icon(
+                        isPinned
+                            ? Icons.push_pin_rounded
+                            : Icons.push_pin_outlined,
+                        color: isPinned
+                            ? Theme.of(context).colorScheme.primary
+                            : null,
+                      ),
+                      onPressed: () {
+                        final willPin = !isPinned;
+                        context.read<LibraryBloc>().add(
+                          TogglePinPlaylistEvent(current.id),
+                        );
+                        showPrismToast(
+                          context,
+                          willPin
+                              ? 'Pinned to Home feed'
+                              : 'Unpinned from Home feed',
+                        );
+                      },
                     ),
-                ],
-              ),
-            ],
-          ),
+                    IconButton(
+                      tooltip: 'Share playlist',
+                      icon: const Icon(Icons.share_rounded),
+                      onPressed: () =>
+                          PlaylistShareSheet.show(context, current),
+                    ),
+                    if (current.spotifyPlaylistId != null ||
+                        current.youtubePlaylistId != null ||
+                        current.appleMusicPlaylistId != null)
+                      IconButton(
+                        tooltip: 'Refresh from source',
+                        icon: const Icon(Icons.sync_rounded),
+                        onPressed: () => _refreshFromSource(context, current),
+                      ),
+                    if (current.isUserCreated &&
+                        songs.length > 1 &&
+                        MediaQuery.sizeOf(context).width >= 370)
+                      IconButton(
+                        tooltip: _isReordering
+                            ? 'Done reordering'
+                            : 'Reorder songs',
+                        icon: Icon(
+                          _isReordering
+                              ? Icons.check_rounded
+                              : Icons.reorder_rounded,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _isReordering = !_isReordering;
+                            _order = 'Playlist order';
+                          });
+                        },
+                      ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Playlist options',
+                      icon: const Icon(Icons.more_vert_rounded),
+                      onSelected: (val) {
+                        if (val == 'cover') {
+                          CoverMakerSheet.show(context, current);
+                        } else if (val == 'reorder') {
+                          setState(() {
+                            _isReordering = !_isReordering;
+                            _order = 'Playlist order';
+                          });
+                        } else if (val == 'select') {
+                          setState(() {
+                            _selected.clear();
+                            _selecting = true;
+                          });
+                        } else if (val == 'sort') {
+                          showPrismSheet(
+                            context: context,
+                            builder: (ctx) => Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final order in [
+                                  'Playlist order',
+                                  'Title',
+                                  'Artist',
+                                  'Duration',
+                                ])
+                                  ListTile(
+                                    title: Text(order),
+                                    trailing: order == _order
+                                        ? const Icon(Icons.check_rounded)
+                                        : null,
+                                    onTap: () {
+                                      Navigator.pop(ctx);
+                                      setState(() => _order = order);
+                                    },
+                                  ),
+                              ],
+                            ),
+                          );
+                        } else if (val == 'share' || val == 'export') {
+                          PlaylistShareSheet.show(context, current);
+                        } else if (val == 'rename') {
+                          _showRenameDialog(context, current);
+                        } else if (val == 'delete') {
+                          _confirmDelete(context, current);
+                        } else if (val == 'refresh') {
+                          _refreshFromSource(context, current);
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        if (current.isUserCreated)
+                          const PopupMenuItem(
+                            value: 'cover',
+                            child: Text('Edit cover'),
+                          ),
+                        if (displaySongs.isNotEmpty && !_isReordering && _pending == null)
+                          const PopupMenuItem(
+                            value: 'select',
+                            child: Text('Select tracks'),
+                          ),
+                        if (songs.length > 1)
+                          const PopupMenuItem(
+                            value: 'sort',
+                            child: Text('Sort tracks'),
+                          ),
+                        if (current.isUserCreated &&
+                            songs.length > 1 &&
+                            MediaQuery.sizeOf(context).width < 370)
+                          PopupMenuItem(
+                            value: 'reorder',
+                            child: Text(
+                              _isReordering
+                                  ? 'Done reordering'
+                                  : 'Reorder songs',
+                            ),
+                          ),
+                        if (songs.isNotEmpty)
+                          const PopupMenuItem(
+                            value: 'share',
+                            child: Row(
+                              children: [
+                                Icon(Icons.share_rounded, size: 18),
+                                SizedBox(width: 12),
+                                Text('Share & Export'),
+                              ],
+                            ),
+                          ),
+                        if (current.spotifyPlaylistId != null ||
+                            current.youtubePlaylistId != null ||
+                            current.appleMusicPlaylistId != null)
+                          const PopupMenuItem(
+                            value: 'refresh',
+                            child: Row(
+                              children: [
+                                Icon(Icons.sync_rounded, size: 18),
+                                SizedBox(width: 12),
+                                Text('Refresh from source'),
+                              ],
+                            ),
+                          ),
+                        if (current.isUserCreated)
+                          const PopupMenuItem(
+                            value: 'rename',
+                            child: Row(
+                              children: [
+                                Icon(Icons.edit_outlined, size: 18),
+                                SizedBox(width: 12),
+                                Text('Edit details'),
+                              ],
+                            ),
+                          ),
+                        if (current.isUserCreated)
+                          const PopupMenuItem(
+                            value: 'delete',
+                            child: Row(
+                              children: [
+                                Icon(Icons.delete_outline_rounded, size: 18),
+                                SizedBox(width: 12),
+                                Text('Delete playlist'),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
           body: _isReordering
               ? _buildReorderList(context, current, songs)
-              : _buildPlaylistView(context, current, displaySongs),
+              : _buildPlaylistView(context, current, displaySongs, indices),
         );
       },
     );
@@ -324,12 +550,12 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
             onReorder: (oldIndex, newIndex) {
               if (oldIndex < newIndex) newIndex -= 1;
               context.read<LibraryBloc>().add(
-                    ReorderPlaylistSongsEvent(
-                      playlistId: playlist.id,
-                      oldIndex: oldIndex,
-                      newIndex: newIndex,
-                    ),
-                  );
+                ReorderPlaylistSongsEvent(
+                  playlistId: playlist.id,
+                  oldIndex: oldIndex,
+                  newIndex: newIndex,
+                ),
+              );
             },
             itemBuilder: (context, index) {
               final song = songs[index];
@@ -366,6 +592,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     BuildContext context,
     Playlist playlist,
     List<Song> displaySongs,
+    List<int> indices,
   ) {
     final theme = Theme.of(context);
     final allSongs = playlist.songs ?? const [];
@@ -377,43 +604,31 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              PrismCollectionHeader(
+              CollectionStage(
                 title: playlist.name,
-                badge: playlist.spotifyPlaylistId != null
+                label: playlist.appleMusicPlaylistId != null
+                    ? 'Apple Music Import'
+                    : playlist.spotifyPlaylistId != null
                     ? 'Spotify Import'
-                    : (playlist.youtubePlaylistId != null
-                        ? 'YouTube Import'
-                        : (playlist.isUserCreated ? 'Playlist' : 'Featured')),
-                subtitle: playlist.author,
-                artworkUrl: playlist.thumbnailUrl,
-                customMedia: (playlist.customCoverUrl == null &&
-                        playlist.thumbnails?.best == null &&
-                        playlist.collageThumbnails.length >= 4)
-                    ? PlaylistCollageArtwork(
-                        thumbnailUrls: playlist.collageThumbnails,
-                        size: 80,
-                      )
-                    : null,
-                icon: Icons.queue_music_rounded,
-                metadata: '${Formatters.formatCount(allSongs.length, 'song')}'
-                    '${playlist.totalDurationFormatted.isEmpty ? '' : ' · ${playlist.totalDurationFormatted}'}',
-                onPlayAll: allSongs.isEmpty
-                    ? null
-                    : () => _play(context, displaySongs, 0),
-                onShuffle: allSongs.isEmpty
-                    ? null
-                    : () {
-                        final shuffled = [...displaySongs]..shuffle();
-                        context.read<PlayerBloc>().add(
-                              PlaySongEvent(
-                                song: shuffled.first,
-                                queue: shuffled,
-                                queueIndex: 0,
-                              ),
-                            );
-                      },
+                    : playlist.youtubePlaylistId != null
+                    ? 'YouTube Import'
+                    : playlist.id.startsWith('album_')
+                    ? 'Saved album'
+                    : playlist.isUserCreated
+                    ? 'Playlist'
+                    : 'Featured',
+                subtitle: [
+                  playlist.author,
+                  playlist.description,
+                ].whereType<String>().where((v) => v.isNotEmpty).join(' · '),
+                artwork: playlist.thumbnailUrl,
+                covers: playlist.customCoverUrl == null
+                    ? playlist.collageThumbnails
+                    : const [],
+                songs: displaySongs,
+                meta: trackSummary(displaySongs),
               ),
-              if (_showSearch)
+              if (_showSearch && !_selecting)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                   child: Column(
@@ -428,7 +643,10 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                           suffixIcon: _searchCtrl.text.isNotEmpty
                               ? IconButton(
                                   tooltip: 'Clear search',
-                                  icon: const Icon(Icons.close_rounded, size: 18),
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                  ),
                                   onPressed: () {
                                     _searchCtrl.clear();
                                     setState(() {});
@@ -442,8 +660,9 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                             borderRadius: BorderRadius.circular(PrismRadius.lg),
                             borderSide: BorderSide.none,
                           ),
-                          contentPadding:
-                              const EdgeInsets.symmetric(vertical: 10),
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                          ),
                         ),
                         onChanged: (_) => setState(() {}),
                       ),
@@ -492,10 +711,26 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
               itemCount: displaySongs.length,
               itemBuilder: (context, index) {
                 final song = displaySongs[index];
+                if (_selecting) {
+                  return CheckboxListTile(
+                    value: _selected.contains(index),
+                    title: Text(song.title),
+                    subtitle: Text(song.artist),
+                    onChanged: (checked) => setState(() {
+                      if (checked == true) {
+                        _selected.add(index);
+                      } else {
+                        _selected.remove(index);
+                      }
+                    }),
+                  );
+                }
                 final tile = BlocBuilder<PlayerBloc, PlayerState>(
                   buildWhen: (prev, curr) =>
-                      (prev.currentSong?.id == song.id) != (curr.currentSong?.id == song.id) ||
-                      (prev.isPlaying != curr.isPlaying && curr.currentSong?.id == song.id),
+                      (prev.currentSong?.id == song.id) !=
+                          (curr.currentSong?.id == song.id) ||
+                      (prev.isPlaying != curr.isPlaying &&
+                          curr.currentSong?.id == song.id),
                   builder: (context, playerState) => PrismSongTile(
                     song: song,
                     isPlaying: playerState.currentSong?.id == song.id,
@@ -505,9 +740,12 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (playlist.isUserCreated)
-                          _RemoveSongButton(
-                            playlistId: playlist.id,
-                            songId: song.id,
+                          IconButton(
+                            tooltip: 'Remove from playlist',
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: _pending != null
+                                ? null
+                                : () => _remove(playlist, indices[index]),
                           ),
                         IconButton(
                           icon: const Icon(Icons.more_vert_rounded, size: 18),
@@ -522,7 +760,9 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                 if (playlist.isUserCreated) {
                   return Dismissible(
                     key: ValueKey('dismiss_${song.id}_$index'),
-                    direction: DismissDirection.endToStart,
+                    direction: _pending == null
+                        ? DismissDirection.endToStart
+                        : DismissDirection.none,
                     background: Container(
                       alignment: Alignment.centerRight,
                       padding: const EdgeInsets.only(right: 20),
@@ -532,35 +772,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                         color: theme.colorScheme.onErrorContainer,
                       ),
                     ),
-                    onDismissed: (_) {
-                      setState(() => _optimisticallyRemovedIds.add(song.id));
-                      context.read<LibraryBloc>().add(
-                            RemoveFromPlaylistEvent(
-                              playlistId: playlist.id,
-                              songId: song.id,
-                            ),
-                          );
-                      ScaffoldMessenger.of(context).clearSnackBars();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Removed "${song.title}"'),
-                          action: SnackBarAction(
-                            label: 'Undo',
-                            onPressed: () {
-                              if (mounted) {
-                                setState(() => _optimisticallyRemovedIds.remove(song.id));
-                              }
-                              context.read<LibraryBloc>().add(
-                                    AddToPlaylistEvent(
-                                      playlistId: playlist.id,
-                                      song: song,
-                                    ),
-                                  );
-                            },
-                          ),
-                        ),
-                      );
-                    },
+                    onDismissed: (_) => _remove(playlist, indices[index]),
                     child: tile,
                   );
                 }
@@ -576,40 +788,58 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   void _play(BuildContext context, List<Song> queue, int index) {
     if (queue.isEmpty) return;
     context.read<PlayerBloc>().add(
-          PlaySongEvent(
-            song: queue[index],
-            queue: queue,
-            queueIndex: index,
-          ),
-        );
+      PlaySongEvent(song: queue[index], queue: queue, queueIndex: index),
+    );
   }
-}
 
-/// Accessible remove affordance for a song inside a user playlist.
-class _RemoveSongButton extends StatelessWidget {
-  const _RemoveSongButton({
-    required this.playlistId,
-    required this.songId,
-  });
-
-  final String playlistId;
-  final String songId;
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: 'Remove from playlist',
-      icon: Icon(
-        Icons.close_rounded,
-        size: 18,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
-      onPressed: () {
-        context.read<LibraryBloc>().add(
-              RemoveFromPlaylistEvent(playlistId: playlistId, songId: songId),
+  void _remove(Playlist playlist, int index) {
+    if (_pending != null) return;
+    final bloc = context.read<LibraryBloc>();
+    final kept = List<Song>.of(playlist.songs!);
+    final removed = kept.removeAt(index);
+    setState(() => _pending = kept);
+    bloc.add(
+      SyncPlaylistSongsEvent(
+        playlistId: playlist.id,
+        songs: kept,
+        onDone: (error) {
+          if (!mounted) return;
+          setState(() => _pending = null);
+          if (error != null) {
+            showPrismToast(context, error);
+            return;
+          }
+          ScaffoldMessenger.of(context)
+            ..clearSnackBars()
+            ..showSnackBar(
+              SnackBar(
+                content: Text('Removed "${removed.title}"'),
+                action: SnackBarAction(
+                  label: 'Undo',
+                  onPressed: () {
+                    if (!mounted) return;
+                    final latest = bloc.state.playlists
+                        .where((p) => p.id == playlist.id)
+                        .firstOrNull;
+                    if (!listEquals(latest?.songs, kept) || _pending != null) {
+                      showPrismToast(
+                        context,
+                        'Playlist changed. Cannot undo safely.',
+                      );
+                      return;
+                    }
+                    bloc.add(
+                      SyncPlaylistSongsEvent(
+                        playlistId: playlist.id,
+                        songs: [...kept]..insert(index, removed),
+                      ),
+                    );
+                  },
+                ),
+              ),
             );
-        showPrismToast(context, 'Removed from playlist');
-      },
+        },
+      ),
     );
   }
 }

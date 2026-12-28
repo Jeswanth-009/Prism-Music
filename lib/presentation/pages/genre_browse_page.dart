@@ -4,6 +4,7 @@ import '../theme/prism_theme.dart';
 import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_states.dart';
 import 'genre_detail_page.dart';
+import '../widgets/prism/record_landscape.dart';
 
 /// Full-page browser for musical genres and mood playlists.
 class GenreBrowsePage extends StatefulWidget {
@@ -203,74 +204,53 @@ class _GenreCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final spec = context.prismSpec;
-    final hue = genre.gradient.first;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Color.alphaBlend(
-            hue.withValues(alpha: 0.14),
-            theme.colorScheme.surfaceContainer,
-          ),
-          borderRadius: BorderRadius.circular(PrismRadius.lg),
-          border: Border.all(color: spec.hairline),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(PrismRadius.lg),
-          child: Stack(
-            children: [
-              Positioned(
-                right: -10,
-                bottom: -10,
-                child: Icon(
-                  genre.icon,
-                  size: 78,
-                  color: hue.withValues(alpha: 0.14),
+    return Semantics(
+      button: true,
+      child: Material(
+        clipBehavior: Clip.antiAlias,
+        borderRadius: BorderRadius.circular(PrismRadius.lg),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            RecordLandscape(seed: genre.id.hashCode, hue: genre.gradient.first),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [PrismColors.scrim, PrismColors.scrimHeavy],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.all(PrismSpacing.md + 2),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      genre.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium,
+            ),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(genre.icon, color: PrismColors.onScrim),
+                  const Spacer(),
+                  Text(
+                    genre.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: PrismColors.onScrim,
                     ),
-                    const SizedBox(height: PrismSpacing.xs),
-                    Text(
-                      '${genre.playlistCount} ${genre.playlistCount == 1 ? 'playlist' : 'playlists'}',
-                      style: PrismText.tabular(
-                        theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
+                  ),
+                  Text(
+                    '${genre.playlistCount} ${genre.playlistCount == 1 ? 'playlist' : 'playlists'}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: PrismColors.onScrim,
                     ),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: PrismSpacing.sm,
-                        vertical: PrismSpacing.xxs + 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: hue.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(PrismRadius.xs),
-                      ),
-                      child: Text(
-                        genre.isMood ? 'MOOD' : 'GENRE',
-                        style: PrismText.overline(
-                          context,
-                        )?.copyWith(color: theme.colorScheme.onSurface),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(onTap: onTap),
+            ),
+          ],
         ),
       ),
     );

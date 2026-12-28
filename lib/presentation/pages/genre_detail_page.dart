@@ -4,196 +4,169 @@ import '../theme/prism_theme.dart';
 import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_states.dart';
 import 'curated_playlist_page.dart';
+import '../widgets/prism/record_landscape.dart';
+import '../../core/di/injection.dart';
+import '../../domain/entities/song.dart';
+import '../../domain/repositories/music_repository.dart';
+import '../widgets/prism/collection_stage.dart';
 
 /// Page displaying curated playlists and tracks for a selected music genre or mood.
-class GenreDetailPage extends StatelessWidget {
+class GenreDetailPage extends StatefulWidget {
   final MusicGenre genre;
 
   const GenreDetailPage({super.key, required this.genre});
 
   @override
+  State<GenreDetailPage> createState() => _GenreDetailPageState();
+}
+
+class _GenreDetailPageState extends State<GenreDetailPage> {
+  MusicGenre get genre => widget.genre;
+  List<Song> songs = [];
+  bool loading = false;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!getIt.isRegistered<MusicRepository>() || loading) return;
+    setState(() => loading = true);
+    try {
+      final result = await getIt<MusicRepository>().searchSongs(
+        '${genre.name} music',
+        limit: 12,
+        filter: 'songs',
+      );
+      if (mounted) {
+        setState(() => songs = result.fold((_) => [], (list) => list));
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
     return Scaffold(
       bottomNavigationBar: const PrismPersistentMiniPlayer(),
-      body: CustomScrollView(
-        physics: const BouncingScrollPhysics(),
-        slivers: [
-          SliverAppBar(
-            expandedHeight: 166,
-            pinned: true,
-            backgroundColor: isDark ? PrismColors.ink : PrismColors.paper,
-            flexibleSpace: FlexibleSpaceBar(
-              title: Text(
-                genre.name,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  color: theme.colorScheme.onSurface,
-                  fontFamily: 'serif',
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverAppBar(
+              pinned: true,
+              backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+              title: Text(genre.isMood ? 'Mood' : 'Genre'),
+            ),
+            SliverToBoxAdapter(
+              child: CollectionStage(
+                title: genre.name,
+                label: genre.isMood ? 'Mood' : 'Genre',
+                portrait: true,
+                subtitle: genre.description,
+                tint: genre.gradient.first,
+                songs: const [],
+                heroTag: 'genre_${genre.id}',
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Curated Playlists',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                    Text(
+                      '${genre.playlistCount} available',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
                 ),
               ),
-              background: Stack(
-                fit: StackFit.expand,
-                children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Color.alphaBlend(
-                            genre.gradient.first.withValues(alpha: 0.30),
-                            isDark ? PrismColors.ink : PrismColors.paper,
-                          ),
-                          isDark ? PrismColors.ink : PrismColors.paper,
-                        ],
-                      ),
-                    ),
-                  ),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Colors.transparent, theme.colorScheme.surface],
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: 24,
-                    bottom: 20,
-                    child: Icon(
-                      genre.icon,
-                      size: 96,
-                      color: genre.gradient.first.withValues(alpha: 0.20),
-                    ),
-                  ),
-                ],
-              ),
             ),
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    genre.description,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.queue_music_rounded,
-                        size: PrismIconSize.md,
-                        color: theme.colorScheme.primary,
-                      ),
-                      const SizedBox(width: PrismSpacing.sm),
-                      Text(
-                        'Curated Playlists',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      const Spacer(),
-                      Text(
-                        '${genre.playlistCount} available',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+            if (genre.playlists.isEmpty)
+              SliverToBoxAdapter(
+                child: PrismEmptyState(
+                  icon: Icons.queue_music_rounded,
+                  message: 'No playlists available',
+                  hint: 'No curated playlists found for ${genre.name}.',
+                  actionLabel: 'Go back',
+                  onAction: () => Navigator.maybePop(context),
+                ),
               ),
-            ),
-          ),
-          if (genre.playlists.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: PrismEmptyState(
-                icon: Icons.queue_music_rounded,
-                message: 'No playlists available',
-                hint: 'No curated playlists found for ${genre.name}.',
-                actionLabel: 'Go back',
-                onAction: () => Navigator.maybePop(context),
-              ),
-            )
-          else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
-              sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  childAspectRatio: 0.88,
-                  crossAxisSpacing: 14,
-                  mainAxisSpacing: 14,
-                ),
-                delegate: SliverChildBuilderDelegate((context, index) {
-                  final playlist = genre.playlists[index];
-                  return GestureDetector(
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              CuratedPlaylistPage(playlist: playlist),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverList.builder(
+                itemCount: genre.playlists.length,
+                itemBuilder: (_, i) {
+                  final item = genre.playlists[i];
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 6,
+                    ),
+                    leading: ClipRRect(
+                      borderRadius: BorderRadius.circular(PrismRadius.sm),
+                      child: SizedBox.square(
+                        dimension: 56,
+                        child: RecordLandscape(
+                          seed: item.id.hashCode,
+                          hue: item.gradient.first,
                         ),
-                      );
-                    },
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Color.alphaBlend(
-                          playlist.gradient.first.withValues(alpha: 0.14),
-                          theme.colorScheme.surfaceContainer,
-                        ),
-                        borderRadius: BorderRadius.circular(PrismRadius.lg),
-                        border: Border.all(color: context.prismSpec.hairline),
                       ),
-                      padding: const EdgeInsets.all(PrismSpacing.lg),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(PrismSpacing.sm),
-                            decoration: BoxDecoration(
-                              color: playlist.gradient.first.withValues(
-                                alpha: 0.16,
-                              ),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              playlist.icon,
-                              color: playlist.gradient.first,
-                              size: PrismIconSize.lg,
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            playlist.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall,
-                          ),
-                          const SizedBox(height: PrismSpacing.xs),
-                          Text(
-                            playlist.category,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                    ),
+                    title: Text(item.name),
+                    subtitle: Text(item.category),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => CuratedPlaylistPage(playlist: item),
                       ),
                     ),
                   );
-                }, childCount: genre.playlists.length),
+                },
               ),
             ),
-        ],
+            SliverToBoxAdapter(
+              child: ListTile(
+                title: Text(
+                  'Explore tracks',
+                  style: theme.textTheme.titleLarge,
+                ),
+                trailing: loading
+                    ? const CircularProgressIndicator()
+                    : songs.isEmpty
+                    ? IconButton(
+                        tooltip: 'Retry',
+                        icon: const Icon(Icons.refresh_rounded),
+                        onPressed: _load,
+                      )
+                    : IconButton.filled(
+                        tooltip: 'Play tracks',
+                        onPressed: () => playCollection(context, songs),
+                        icon: const Icon(Icons.play_arrow_rounded),
+                      ),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 30),
+              sliver: SliverList.builder(
+                itemCount: songs.length,
+                itemBuilder: (_, i) => CollectionTrack(songs: songs, index: i),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

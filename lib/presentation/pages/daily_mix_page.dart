@@ -1,94 +1,126 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
 import '../../core/services/daily_mix_service.dart';
-import '../blocs/player/player_bloc.dart';
-import '../blocs/player/player_event.dart';
-import '../blocs/player/player_state.dart';
-
+import '../../domain/entities/playlist.dart';
+import '../blocs/library/library.dart';
 import '../widgets/player/mini_player.dart';
-import '../widgets/prism/prism_collection_header.dart';
-import '../widgets/prism/prism_song_tile.dart';
+import '../widgets/prism/collection_stage.dart';
+import '../widgets/prism/prism_sheet.dart';
+import 'artist_page.dart';
 
-/// Dedicated page showing an on-device Daily Mix with tracklist and transport controls
-class DailyMixPage extends StatelessWidget {
+class DailyMixPage extends StatefulWidget {
   final DailyMix mix;
-
   const DailyMixPage({super.key, required this.mix});
+  @override
+  State<DailyMixPage> createState() => _DailyMixPageState();
+}
 
-  void _play(BuildContext context, int index) {
-    context.read<PlayerBloc>().add(
-      PlaySongEvent(
-        song: mix.songs[index],
-        queue: mix.songs,
-        queueIndex: index,
-      ),
+class _DailyMixPageState extends State<DailyMixPage> {
+  late DailyMix mix = widget.mix;
+  void _refresh() {
+    final library = context.read<LibraryBloc>().state;
+    final mixes = DailyMixService.instance.generateDailyMixes(
+      history: library.history,
+      likedSongs: library.likedSongs,
+      seedTracks: widget.mix.songs,
     );
-  }
-
-  void _playShuffled(BuildContext context) {
-    if (mix.songs.isEmpty) return;
-    final shuffled = [...mix.songs]..shuffle();
-    context.read<PlayerBloc>().add(
-      PlaySongEvent(song: shuffled.first, queue: shuffled, queueIndex: 0),
-    );
+    final next = mixes.where((m) => m.id == mix.id).firstOrNull;
+    if (next == null || next.songs.isEmpty) {
+      showPrismToast(context, 'Keep listening to refresh this mix');
+      return;
+    }
+    setState(() => mix = next);
   }
 
   @override
   Widget build(BuildContext context) {
+    final songs = mix.songs;
     return Scaffold(
       bottomNavigationBar: const PrismPersistentMiniPlayer(),
-      appBar: AppBar(
-        title: Text(mix.title),
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ),
       body: CustomScrollView(
-        physics: const BouncingScrollPhysics(),
         slivers: [
+          SliverAppBar(
+            pinned: true,
+            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+            title: const Text('Made for you'),
+            actions: [
+              IconButton(
+                tooltip: 'Refresh mix',
+                icon: const Icon(Icons.refresh_rounded),
+                onPressed: _refresh,
+              ),
+              IconButton(
+                tooltip: 'Save a copy',
+                icon: const Icon(Icons.bookmark_add_rounded),
+                onPressed: songs.isEmpty
+                    ? null
+                    : () {
+                        final now = DateTime.now();
+                        context.read<LibraryBloc>().add(
+                          SavePlaylistEvent(
+                            Playlist(
+                              id: 'mix_${now.microsecondsSinceEpoch}',
+                              name: mix.title,
+                              description: mix.subtitle,
+                              songs: List.of(songs),
+                              trackCount: songs.length,
+                              isUserCreated: true,
+                              createdAt: now,
+                            ),
+                          ),
+                        );
+                        showPrismToast(
+                          context,
+                          'Saving a copy of ${mix.title}',
+                        );
+                      },
+              ),
+            ],
+          ),
           SliverToBoxAdapter(
-            child: PrismCollectionHeader(
+            child: CollectionStage(
+              label: 'Mixed on this device',
               title: mix.title,
-              badge: 'Made for you',
               subtitle: mix.subtitle,
-              metadata: '${mix.songs.length} tracks · Mixed on this device',
-              artworkUrl: mix.artworkUrls.firstOrNull,
-              icon: Icons.auto_awesome_rounded,
-              iconColor: mix.primaryAccent,
-              onPlayAll: mix.songs.isEmpty ? null : () => _play(context, 0),
-              onShuffle: mix.songs.isEmpty
-                  ? null
-                  : () => _playShuffled(context),
+              songs: songs,
+              covers: mix.artworkUrls,
+              tint: mix.primaryAccent,
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Based on your listening, likes and discovery picks',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final a in mix.topArtists.toSet().take(4))
+                        ActionChip(
+                          label: Text(a),
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ArtistPage(artistName: a),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 32),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 28),
             sliver: SliverList.builder(
-              itemCount: mix.songs.length,
-              itemBuilder: (context, index) {
-                final song = mix.songs[index];
-                return BlocBuilder<PlayerBloc, PlayerState>(
-                  buildWhen: (prev, curr) =>
-                      (prev.currentSong?.id == song.id) !=
-                          (curr.currentSong?.id == song.id) ||
-                      (prev.isPlaying != curr.isPlaying &&
-                          curr.currentSong?.id == song.id),
-                  builder: (context, playerState) {
-                    return PrismSongTile(
-                      song: song,
-                      numbered: true,
-                      index: index,
-                      showOverflowAction: true,
-                      isPlaying: playerState.currentSong?.id == song.id,
-                      isPlayingPaused: !playerState.isPlaying,
-                      onTap: () => _play(context, index),
-                    );
-                  },
-                );
-              },
+              itemCount: songs.length,
+              itemBuilder: (_, i) => CollectionTrack(songs: songs, index: i),
             ),
           ),
         ],
