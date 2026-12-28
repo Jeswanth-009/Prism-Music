@@ -57,9 +57,9 @@ class PrismSongTile extends StatelessWidget {
         onLongPress: onLongPress ?? () => showPrismSongActions(context, song),
         borderRadius: BorderRadius.circular(PrismRadius.md),
         child: Padding(
-          padding: const EdgeInsets.symmetric(
+          padding: EdgeInsets.symmetric(
             horizontal: PrismSpacing.md,
-            vertical: PrismSpacing.sm,
+            vertical: numbered && artSize <= 40 ? 0 : PrismSpacing.xs,
           ),
           child: Row(
             children: [
@@ -93,7 +93,9 @@ class PrismSongTile extends StatelessWidget {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: spec.scrim,
-                            borderRadius: BorderRadius.circular(PrismRadius.sm - 2),
+                            borderRadius: BorderRadius.circular(
+                              PrismRadius.sm - 2,
+                            ),
                           ),
                           child: Center(
                             child: isPlayingPaused
@@ -136,7 +138,9 @@ class PrismSongTile extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: scheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(PrismRadius.xs - 2),
+                              borderRadius: BorderRadius.circular(
+                                PrismRadius.xs - 2,
+                              ),
                             ),
                             child: Text(
                               'E',
@@ -192,8 +196,10 @@ class PrismSongTile extends StatelessWidget {
                     ),
                     tooltip: 'More options for ${song.title}',
                     padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints(minWidth: 48, minHeight: 48),
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
                     visualDensity: VisualDensity.standard,
                     onPressed: () => showPrismSongActions(context, song),
                   ),

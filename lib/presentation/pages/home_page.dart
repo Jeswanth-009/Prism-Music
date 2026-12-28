@@ -13,7 +13,6 @@ import '../widgets/desktop/keyboard_shortcut_layer.dart';
 import '../widgets/library/import/p2p_playlist_import_sheet.dart';
 import '../widgets/player/mini_player.dart';
 import '../widgets/prism/prism_artwork.dart';
-import '../widgets/prism/prism_glass_surface.dart';
 import '../widgets/common/adaptive_layout.dart';
 import '../widgets/common/offline_banner.dart';
 import '../widgets/dialogs/prism_update_dialog.dart';
@@ -31,7 +30,6 @@ import 'charts_hub_page.dart';
 import 'home_tab.dart';
 import 'library_tab.dart';
 import 'search_page.dart';
-
 
 /// App shell: tabbed content with a floating navigation pill and the
 /// persistent mini player above it.
@@ -67,7 +65,6 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late int _currentIndex;
   late final Set<int> _visitedTabs;
-  final Map<int, Widget> _cachedTabWidgets = {};
   Timer? _updateCheckTimer;
   bool _isUpdateDialogShowing = false;
   bool _showDesktopQueue = true;
@@ -95,31 +92,30 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
 
     if (getIt.isRegistered<StreamLoaderService>()) {
-      _geoRestrictionSub = getIt<StreamLoaderService>()
-          .onGeoRestrictionDetected
+      _geoRestrictionSub = getIt<StreamLoaderService>().onGeoRestrictionDetected
           .listen((geoEx) {
-        if (!mounted) return;
-        showPrismToast(
-          context,
-          '${geoEx.provider} audio is geo-restricted in your region. Switched to alternative audio.',
-        );
-      });
+            if (!mounted) return;
+            showPrismToast(
+              context,
+              '${geoEx.provider} audio is geo-restricted in your region. Switched to alternative audio.',
+            );
+          });
     }
 
-    _offlineTransitionSub =
-        OfflineModeService.instance.onSwitchedToOffline.listen((_) {
-      if (!mounted) return;
-      if (_currentIndex == 0 || _currentIndex == 2) {
-        setState(() {
-          _currentIndex = 3;
-          _visitedTabs.add(3);
+    _offlineTransitionSub = OfflineModeService.instance.onSwitchedToOffline
+        .listen((_) {
+          if (!mounted) return;
+          if (_currentIndex == 0 || _currentIndex == 2) {
+            setState(() {
+              _currentIndex = 3;
+              _visitedTabs.add(3);
+            });
+            showPrismToast(
+              context,
+              'Offline mode active — switched to local library',
+            );
+          }
         });
-        showPrismToast(
-          context,
-          'Offline mode active — switched to local library',
-        );
-      }
-    });
 
     if (getIt.isRegistered<DeepLinkService>()) {
       final deepLinkService = getIt<DeepLinkService>();
@@ -146,7 +142,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             parsed.query != null &&
             parsed.query!.isNotEmpty) {
           _onTabSelect(1);
-          context.read<SearchBloc>().add(SearchQueryEvent(query: parsed.query!));
+          context.read<SearchBloc>().add(
+            SearchQueryEvent(query: parsed.query!),
+          );
         }
       });
     }
@@ -175,7 +173,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     if (_deepLinkSub != null) unawaited(_deepLinkSub!.cancel());
-    if (_offlineTransitionSub != null) unawaited(_offlineTransitionSub!.cancel());
+    if (_offlineTransitionSub != null)
+      unawaited(_offlineTransitionSub!.cancel());
     if (_geoRestrictionSub != null) unawaited(_geoRestrictionSub!.cancel());
     _updateCheckTimer?.cancel();
     super.dispose();
@@ -189,14 +188,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  void _checkUpdateOnLaunch({Duration delay = const Duration(milliseconds: 1500)}) {
+  void _checkUpdateOnLaunch({
+    Duration delay = const Duration(milliseconds: 1500),
+  }) {
     if (!mounted || !_shouldCheckUpdates || _isUpdateDialogShowing) return;
     _updateCheckTimer?.cancel();
     _updateCheckTimer = Timer(delay, () async {
       if (!mounted || _isUpdateDialogShowing) return;
 
       final info = await AppUpdateService.instance.checkForUpdate();
-      if (!mounted || info == null || !info.hasUpdate || _isUpdateDialogShowing) {
+      if (!mounted ||
+          info == null ||
+          !info.hasUpdate ||
+          _isUpdateDialogShowing) {
         return;
       }
 
@@ -213,6 +217,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _onTabSelect(int index) {
+    FocusManager.instance.primaryFocus?.unfocus();
     if (_currentIndex == index && _visitedTabs.contains(index)) return;
     setState(() {
       _currentIndex = index;
@@ -236,11 +241,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  scheme.primary.withValues(alpha: 0.04),
+                  Color.lerp(
+                    scheme.surface,
+                    scheme.primary,
+                    _currentIndex == 0 ? 0 : .085,
+                  )!,
                   scheme.surface,
                   scheme.surface,
                 ],
-                stops: const [0, 0.22, 1],
+                stops: const [0, 0.42, 1],
               ),
             ),
           ),
@@ -252,9 +261,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               _visitedTabs.contains(i)
                   ? TickerMode(
                       enabled: _currentIndex == i,
-                      child: _cachedTabWidgets.putIfAbsent(
-                        i,
-                        () => builders[i](context),
+                      child: KeyedSubtree(
+                        key: ValueKey(i),
+                        child: ExcludeFocus(
+                          excluding: _currentIndex != i,
+                          child: builders[i](context),
+                        ),
                       ),
                     )
                   : const SizedBox.shrink(),
@@ -313,9 +325,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 Expanded(
                   child: Column(
                     children: [
-                      OfflineBanner(
-                        onTap: () => _onTabSelect(3),
-                      ),
+                      OfflineBanner(onTap: () => _onTabSelect(3)),
                       Expanded(child: contentStack),
                       BlocBuilder<PlayerBloc, PlayerState>(
                         buildWhen: (prev, curr) =>
@@ -387,52 +397,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         },
         child: Column(
           children: [
-            SafeArea(
-              bottom: false,
-              child: OfflineBanner(
-                onTap: () => _onTabSelect(3),
-              ),
-            ),
-            Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  contentStack,
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: SafeArea(
-                      top: false,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          BlocBuilder<PlayerBloc, PlayerState>(
-                            buildWhen: (prev, curr) =>
-                                (prev.currentSong == null) !=
-                                (curr.currentSong == null),
-                            builder: (context, state) {
-                              if (state.currentSong == null) {
-                                return const SizedBox.shrink();
-                              }
-                              return const Padding(
-                                padding:
-                                    EdgeInsets.only(bottom: PrismSpacing.sm),
-                                child: MiniPlayer(),
-                              );
-                            },
-                          ),
-                          _PrismNavBar(
-                            currentIndex: _currentIndex,
-                            onSelect: _onTabSelect,
-                          ),
-                        ],
+            OfflineBanner(onTap: () => _onTabSelect(3)),
+            Expanded(child: contentStack),
+            if (MediaQuery.viewInsetsOf(context).bottom == 0)
+              SafeArea(
+                top: false,
+                child: ColoredBox(
+                  color: scheme.surface,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      BlocBuilder<PlayerBloc, PlayerState>(
+                        buildWhen: (prev, curr) =>
+                            (prev.currentSong == null) !=
+                            (curr.currentSong == null),
+                        builder: (context, state) {
+                          if (state.currentSong == null) {
+                            return const SizedBox.shrink();
+                          }
+                          return const Padding(
+                            padding: EdgeInsets.only(bottom: PrismSpacing.xs),
+                            child: MiniPlayer(),
+                          );
+                        },
                       ),
-                    ),
+                      _PrismNavBar(
+                        currentIndex: _currentIndex,
+                        onSelect: _onTabSelect,
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -448,7 +444,11 @@ class _PrismNavBar extends StatelessWidget {
 
   static const _items = [
     (icon: Icons.home_rounded, selected: Icons.home_rounded, label: 'Home'),
-    (icon: Icons.search_rounded, selected: Icons.search_rounded, label: 'Search'),
+    (
+      icon: Icons.search_rounded,
+      selected: Icons.search_rounded,
+      label: 'Search',
+    ),
     (
       icon: Icons.bar_chart_rounded,
       selected: Icons.leaderboard_rounded,
@@ -464,95 +464,93 @@ class _PrismNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final spec = context.prismSpec;
 
-    // Spatial Liquid-Glass floating dock: detached from the screen edge,
-    // centered within max 380dp so wide phones/foldables stay balanced.
+    // Keep the four tabs aligned with the playback dock.
     return Center(
       heightFactor: 1.0,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 380),
+        constraints: const BoxConstraints(maxWidth: 480),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
-            PrismSpacing.lg + 2,
+            PrismSpacing.md,
             0,
-            PrismSpacing.lg + 2,
+            PrismSpacing.md,
             PrismSpacing.sm,
           ),
-          child: PrismGlassSurface(
-            borderRadius: BorderRadius.circular(PrismRadius.pill),
-            padding: const EdgeInsets.symmetric(
-              horizontal: PrismSpacing.xs + 2,
-              vertical: PrismSpacing.xs,
-            ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: PrismSpacing.xxs),
             child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: List.generate(_items.length, (i) {
-          final item = _items[i];
-          final isSelected = i == currentIndex;
-          return Expanded(
-            child: Semantics(
-              button: true,
-              selected: isSelected,
-              label: '${item.label} tab',
-              child: Tooltip(
-                message: item.label,
-                child: FocusableActionDetector(
-                  actions: {
-                    ActivateIntent: CallbackAction<ActivateIntent>(
-                      onInvoke: (_) => onSelect(i),
-                    ),
-                  },
-                  child: InkWell(
-                    onTap: () {
-                      PrismHaptics.selection();
-                      onSelect(i);
-                    },
-                    borderRadius: BorderRadius.circular(PrismRadius.pill),
-                    child: AnimatedContainer(
-                      duration: PrismMotion.baseOf(context),
-                      curve: PrismMotion.curve,
-                      constraints: const BoxConstraints(minHeight: 48),
-                      decoration: BoxDecoration(
-                        color:
-                            isSelected ? spec.accentSoft : Colors.transparent,
-                        borderRadius: BorderRadius.circular(PrismRadius.pill),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            isSelected ? item.selected : item.icon,
-                            size: PrismIconSize.lg,
-                            color: isSelected
-                                ? scheme.primary
-                                : scheme.onSurfaceVariant,
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: List.generate(_items.length, (i) {
+                final item = _items[i];
+                final isSelected = i == currentIndex;
+                return Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: isSelected,
+                    label: '${item.label} tab',
+                    child: Tooltip(
+                      message: item.label,
+                      child: FocusableActionDetector(
+                        actions: {
+                          ActivateIntent: CallbackAction<ActivateIntent>(
+                            onInvoke: (_) => onSelect(i),
                           ),
-                          const SizedBox(height: PrismSpacing.xxs),
-                          Text(
-                            item.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: PrismText.overline(context)?.copyWith(
+                        },
+                        child: InkWell(
+                          onTap: () {
+                            PrismHaptics.selection();
+                            onSelect(i);
+                          },
+                          borderRadius: BorderRadius.circular(PrismRadius.pill),
+                          child: AnimatedContainer(
+                            duration: PrismMotion.baseOf(context),
+                            curve: PrismMotion.curve,
+                            constraints: const BoxConstraints(minHeight: 48),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? scheme.primary.withValues(alpha: .07)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(
+                                PrismRadius.md,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  isSelected ? item.selected : item.icon,
+                                  size: PrismIconSize.md,
                                   color: isSelected
                                       ? scheme.primary
                                       : scheme.onSurfaceVariant,
                                 ),
+                                const SizedBox(height: PrismSpacing.xxs),
+                                Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        color: isSelected
+                                            ? scheme.primary
+                                            : scheme.onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
+                );
+              }),
             ),
-          );
-        }),
+          ),
+        ),
       ),
-    ),
-    ),
-    ),
     );
   }
 }
@@ -628,12 +626,12 @@ class _DesktopQueuePanel extends StatelessWidget {
                       onTap: () {
                         PrismHaptics.selection();
                         context.read<PlayerBloc>().add(
-                              PlaySongEvent(
-                                song: song,
-                                queue: state.queue,
-                                queueIndex: i,
-                              ),
-                            );
+                          PlaySongEvent(
+                            song: song,
+                            queue: state.queue,
+                            queueIndex: i,
+                          ),
+                        );
                       },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
@@ -693,4 +691,3 @@ class _DesktopQueuePanel extends StatelessWidget {
     );
   }
 }
-

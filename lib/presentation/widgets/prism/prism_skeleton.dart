@@ -26,11 +26,15 @@ class PrismSkeleton extends StatelessWidget {
       height: height,
       decoration: BoxDecoration(
         color: spec.skeletonBase,
-        borderRadius: BorderRadius.circular(borderRadius ?? height / 2),
+        borderRadius: BorderRadius.circular(
+          borderRadius ?? (height / 2).clamp(0.0, PrismRadius.md),
+        ),
       ),
     );
 
-    if (controller == null || PrismMotion.isReducedMotion(context)) return block;
+    if (controller == null || PrismMotion.isReducedMotion(context)) {
+      return block;
+    }
 
     return AnimatedBuilder(
       animation: controller,
@@ -117,7 +121,9 @@ class PrismRailSkeleton extends StatelessWidget {
           physics: const NeverScrollableScrollPhysics(),
           children: List.generate(3, (i) {
             return Padding(
-              padding: EdgeInsets.only(right: i == 2 ? 0 : PrismSpacing.railGap),
+              padding: EdgeInsets.only(
+                right: i == 2 ? 0 : PrismSpacing.railGap,
+              ),
               child: SizedBox(
                 width: cardWidth,
                 child: Column(
@@ -158,8 +164,12 @@ class PrismListSkeleton extends StatelessWidget {
       child: Column(
         children: List.generate(count, (i) {
           return Padding(
-            padding: (padding ?? const EdgeInsets.symmetric(horizontal: PrismSpacing.gutter))
-                .add(const EdgeInsets.only(bottom: PrismSpacing.md)),
+            padding:
+                (padding ??
+                        const EdgeInsets.symmetric(
+                          horizontal: PrismSpacing.gutter,
+                        ))
+                    .add(const EdgeInsets.only(bottom: PrismSpacing.md)),
             child: Row(
               children: [
                 PrismSkeleton(

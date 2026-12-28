@@ -11,6 +11,7 @@ import '../../blocs/player/player.dart' hide DownloadSongEvent;
 import '../../theme/prism_theme.dart';
 import '../dialogs/media_share_modal.dart';
 import 'prism_sheet.dart';
+import 'prism_artwork.dart';
 
 /// Standard context menu for a song: play next, queue, playlists, like,
 /// download, share. Opened by long-pressing any [PrismSongTile] or via the
@@ -50,19 +51,11 @@ class _SongActionsSheet extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
                 child: Row(
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(PrismRadius.sm),
-                      child: SizedBox.square(
-                        dimension: 44,
-                        child: song.thumbnailUrl.isNotEmpty
-                            ? Image.network(
-                                song.thumbnailUrl,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
-                                    const SizedBox(),
-                              )
-                            : const SizedBox(),
-                      ),
+                    PrismArtwork(
+                      url: song.thumbnailUrl,
+                      width: 56,
+                      height: 56,
+                      borderRadius: PrismRadius.sm,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -71,24 +64,20 @@ class _SongActionsSheet extends StatelessWidget {
                         children: [
                           Text(
                             song.title,
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleSmall
+                            style: Theme.of(context).textTheme.titleSmall
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                           Text(
                             song.artist,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
+                            style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
                                 ),
                           ),
                         ],
@@ -119,9 +108,9 @@ class _SongActionsSheet extends StatelessWidget {
                       color: PrismColors.dataOrange,
                       onTap: () {
                         Navigator.pop(context);
-                        context
-                            .read<PlayerBloc>()
-                            .add(PlaySongEvent(song: song, queue: [song]));
+                        context.read<PlayerBloc>().add(
+                          PlaySongEvent(song: song, queue: [song]),
+                        );
                       },
                     ),
                     _buildTransportPill(
@@ -131,9 +120,9 @@ class _SongActionsSheet extends StatelessWidget {
                       color: PrismColors.dataAmber,
                       onTap: () {
                         Navigator.pop(context);
-                        context
-                            .read<PlayerBloc>()
-                            .add(PlaySongEvent(song: song, queue: [song]));
+                        context.read<PlayerBloc>().add(
+                          PlaySongEvent(song: song, queue: [song]),
+                        );
                       },
                     ),
                     _buildTransportPill(
@@ -144,8 +133,8 @@ class _SongActionsSheet extends StatelessWidget {
                       onTap: () {
                         Navigator.pop(context);
                         context.read<PlayerBloc>().add(
-                              AddToQueueEvent(song: song, playNext: true),
-                            );
+                          AddToQueueEvent(song: song, playNext: true),
+                        );
                         showPrismToast(context, 'Playing next');
                       },
                     ),
@@ -156,9 +145,9 @@ class _SongActionsSheet extends StatelessWidget {
                       color: PrismColors.dataViolet,
                       onTap: () {
                         Navigator.pop(context);
-                        context
-                            .read<PlayerBloc>()
-                            .add(AddToQueueEvent(song: song));
+                        context.read<PlayerBloc>().add(
+                          AddToQueueEvent(song: song),
+                        );
                         showPrismToast(context, 'Added to queue');
                       },
                     ),
@@ -173,9 +162,7 @@ class _SongActionsSheet extends StatelessWidget {
                 label: 'Start song radio',
                 onTap: () {
                   Navigator.pop(context);
-                  context
-                      .read<PlayerBloc>()
-                      .add(StartSongRadioEvent(song));
+                  context.read<PlayerBloc>().add(StartSongRadioEvent(song));
                   showPrismToast(context, 'Starting radio for "${song.title}"');
                 },
               ),
@@ -185,12 +172,12 @@ class _SongActionsSheet extends StatelessWidget {
                 onTap: () {
                   Navigator.pop(context);
                   context.read<LibraryBloc>().add(
-                        CreateSongRadioPlaylistEvent(
-                          song,
-                          onCreated: (name) =>
-                              showPrismToast(context, 'Created playlist "$name"'),
-                        ),
-                      );
+                    CreateSongRadioPlaylistEvent(
+                      song,
+                      onCreated: (name) =>
+                          showPrismToast(context, 'Created playlist "$name"'),
+                    ),
+                  );
                 },
               ),
               PrismSheetAction(
@@ -205,9 +192,7 @@ class _SongActionsSheet extends StatelessWidget {
                 icon: isLiked
                     ? Icons.favorite_rounded
                     : Icons.favorite_outline_rounded,
-                label: isLiked
-                    ? 'Remove from liked'
-                    : 'Add to liked songs',
+                label: isLiked ? 'Remove from liked' : 'Add to liked songs',
                 onTap: () {
                   Navigator.pop(context);
                   context.read<LibraryBloc>().add(ToggleLikeSongEvent(song));
@@ -300,9 +285,9 @@ class _PlaylistPickerSheet extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'Add to playlist',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
             ),
@@ -312,8 +297,8 @@ class _PlaylistPickerSheet extends StatelessWidget {
                 child: Text(
                   'You have no playlists yet — create one below.',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               )
             else
@@ -334,15 +319,12 @@ class _PlaylistPickerSheet extends StatelessWidget {
                       onTap: () {
                         Navigator.pop(context);
                         context.read<LibraryBloc>().add(
-                              AddToPlaylistEvent(
-                                playlistId: playlist.id,
-                                song: song,
-                              ),
-                            );
-                        showPrismToast(
-                          context,
-                          'Added to ${playlist.name}',
+                          AddToPlaylistEvent(
+                            playlistId: playlist.id,
+                            song: song,
+                          ),
                         );
+                        showPrismToast(context, 'Added to ${playlist.name}');
                       },
                     );
                   },
@@ -401,16 +383,18 @@ class _PlaylistPickerSheet extends StatelessWidget {
 
     // Create via the repository so we get the new playlist's id back and
     // can add the song in the same breath; then refresh the bloc.
-    final result = await getIt<LibraryRepository>()
-        .createPlaylist(name, description: null);
+    final result = await getIt<LibraryRepository>().createPlaylist(
+      name,
+      description: null,
+    );
     if (!context.mounted) return;
     result.fold(
       (failure) => showPrismToast(context, 'Could not create playlist'),
       (playlist) {
         context.read<LibraryBloc>().add(const LoadLibraryEvent());
         context.read<LibraryBloc>().add(
-              AddToPlaylistEvent(playlistId: playlist.id, song: song),
-            );
+          AddToPlaylistEvent(playlistId: playlist.id, song: song),
+        );
         Navigator.pop(context);
         showPrismToast(context, 'Added to $name');
       },

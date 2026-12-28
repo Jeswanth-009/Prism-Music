@@ -12,9 +12,9 @@ class PrismSectionHeader extends StatelessWidget {
     this.onAction,
     this.padding = const EdgeInsets.fromLTRB(
       PrismSpacing.gutter,
-      PrismSpacing.xxl,
+      PrismSpacing.sm,
       PrismSpacing.gutter,
-      PrismSpacing.sm + 2,
+      PrismSpacing.xs,
     ),
   });
 
@@ -42,7 +42,7 @@ class PrismSectionHeader extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleLarge?.copyWith(
+                  style: theme.textTheme.titleMedium?.copyWith(
                     letterSpacing: -0.35,
                   ),
                 ),
@@ -64,13 +64,15 @@ class PrismSectionHeader extends StatelessWidget {
             TextButton(
               style: TextButton.styleFrom(
                 visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: PrismSpacing.sm),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: PrismSpacing.sm,
+                ),
               ),
               onPressed: onAction,
               child: Text(
                 actionLabel!,
                 style: theme.textTheme.labelMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
+                  color: scheme.primary,
                 ),
               ),
             ),

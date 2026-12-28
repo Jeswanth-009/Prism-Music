@@ -18,13 +18,8 @@ abstract final class ShellInsets {
     bool isExpanded = false,
     bool hasMiniPlayer = true,
   }) {
-    final safeBottom = MediaQuery.paddingOf(context).bottom;
-    if (isExpanded) {
-      return safeBottom + (hasMiniPlayer ? desktopTransportHeight : 24.0);
-    }
-    return safeBottom +
-        compactDockHeight +
-        (hasMiniPlayer ? miniPlayerHeight + 16.0 : 16.0);
+    // The shell lays out its transport and navigation below the viewport.
+    return 24.0;
   }
 
   /// Bottom clearance for pushed detail routes with `PrismPersistentMiniPlayer`.

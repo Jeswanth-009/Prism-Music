@@ -7,12 +7,7 @@ import 'package:flutter/material.dart';
 import '../../theme/prism_theme.dart';
 
 /// Media type used to determine the semantic fallback icon and styling.
-enum ArtworkType {
-  song,
-  album,
-  artist,
-  playlist,
-}
+enum ArtworkType { song, album, artist, playlist }
 
 /// Artwork thumbnail with a quiet fallback. The only image widget pages
 /// should use directly.
@@ -157,7 +152,9 @@ class _ArtworkFallback extends StatelessWidget {
       child: Icon(
         _icon,
         size: PrismIconSize.lg,
-        color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: .5),
+        color: Theme.of(
+          context,
+        ).colorScheme.onSurfaceVariant.withValues(alpha: .5),
       ),
     );
   }
@@ -171,18 +168,38 @@ class PrismLogoMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        gradient: PrismColors.spectrum,
-        borderRadius: BorderRadius.circular(size * 0.32),
-      ),
-      child: Icon(
-        Icons.music_note_rounded,
-        color: Theme.of(context).colorScheme.surface,
-        size: size * 0.55,
-      ),
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _PrismMarkPainter(Theme.of(context).colorScheme.primary),
     );
   }
+}
+
+class _PrismMarkPainter extends CustomPainter {
+  const _PrismMarkPainter(this.accent);
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final top = Offset(size.width * .5, size.height * .06);
+    final left = Offset(size.width * .05, size.height * .90);
+    final right = Offset(size.width * .95, size.height * .90);
+    final center = Offset(size.width * .5, size.height * .62);
+    final faces = [
+      ([top, left, center], accent),
+      ([top, center, right], Color.lerp(accent, PrismColors.ink, .35)!),
+      ([left, right, center], Color.lerp(accent, PrismColors.paper, .24)!),
+    ];
+    for (final (points, color) in faces) {
+      final path = Path()..moveTo(points.first.dx, points.first.dy);
+      for (final point in points.skip(1)) {
+        path.lineTo(point.dx, point.dy);
+      }
+      canvas.drawPath(path..close(), Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PrismMarkPainter oldDelegate) =>
+      oldDelegate.accent != accent;
 }

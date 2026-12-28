@@ -43,16 +43,16 @@ class PrismMediaCard extends StatelessWidget {
                     )
                   : PrismArtwork(
                       url: url,
-                      borderRadius: PrismRadius.lg,
+                      borderRadius: PrismRadius.md,
                       fit: BoxFit.cover,
                     ),
             ),
-            const SizedBox(height: PrismSpacing.md),
+            const SizedBox(height: PrismSpacing.xs),
             Text(
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium,
+              style: theme.textTheme.titleSmall,
             ),
             const SizedBox(height: PrismSpacing.xxs),
             Text(

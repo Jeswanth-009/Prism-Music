@@ -74,121 +74,157 @@ class PrismCollectionHeader extends StatelessWidget {
     final isTablet = MediaQuery.sizeOf(context).width > 600;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      padding: const EdgeInsets.only(bottom: PrismSpacing.sm),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              scheme.surface,
+              scheme.primaryContainer.withValues(alpha: .52),
+              scheme.surface,
+            ],
+            stops: const [0, .4, 1],
+          ),
+          borderRadius: BorderRadius.circular(PrismRadius.lg),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: PrismSpacing.gutter,
+            vertical: PrismSpacing.md,
+          ),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildHeroMedia(context, scheme, spec),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _buildHeroMedia(context, scheme, spec),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (badge != null) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: spec.accentSoft,
+                              borderRadius: BorderRadius.circular(
+                                PrismRadius.xs,
+                              ),
+                              border: Border.all(color: spec.hairline),
+                            ),
+                            child: Text(
+                              badge!.toUpperCase(),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.8,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                        ],
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              (isTablet
+                                      ? theme.textTheme.headlineMedium
+                                      : theme.textTheme.titleLarge)
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.4,
+                                    fontFamily: 'serif',
+                                    height: 1.2,
+                                  ),
+                        ),
+                        if (subtitle != null && subtitle!.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            subtitle!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                        if (metadata != null && metadata!.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            metadata!,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: scheme.onSurfaceVariant.withValues(
+                                alpha: 0.8,
+                              ),
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (headerBadge != null) ...[
+                const SizedBox(height: 14),
+                headerBadge!,
+              ],
+              if (onPlayAll != null ||
+                  onShuffle != null ||
+                  (actions != null && actions!.isNotEmpty)) ...[
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (badge != null) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2.5,
+                    if (onPlayAll != null)
+                      FilledButton.icon(
+                        onPressed: onPlayAll,
+                        icon: Icon(
+                          isPlayActive
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 20,
                         ),
-                        decoration: BoxDecoration(
-                          color: spec.accentSoft,
-                          borderRadius: BorderRadius.circular(PrismRadius.xs),
-                          border: Border.all(color: spec.hairline),
-                        ),
-                        child: Text(
-                          badge!.toUpperCase(),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: scheme.primary,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
-                            fontSize: 10,
+                        label: Text(isPlayActive ? 'Pause' : 'Play all'),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 10,
                           ),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                    ],
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: (isTablet
-                              ? theme.textTheme.headlineMedium
-                              : theme.textTheme.titleLarge)
-                          ?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
-                        height: 1.2,
-                      ),
-                    ),
-                    if (subtitle != null && subtitle!.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: scheme.onSurfaceVariant,
+                    if (onShuffle != null)
+                      IconButton.filledTonal(
+                        onPressed: onShuffle,
+                        tooltip: 'Shuffle collection',
+                        icon: const Icon(Icons.shuffle_rounded, size: 20),
+                        style: IconButton.styleFrom(
+                          backgroundColor: scheme.surfaceContainerHigh,
                         ),
                       ),
-                    ],
-                    if (metadata != null && metadata!.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        metadata!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
+                    if (actions != null) ...actions!,
                   ],
                 ),
-              ),
+              ],
             ],
           ),
-          if (headerBadge != null) ...[
-            const SizedBox(height: 14),
-            headerBadge!,
-          ],
-          if (onPlayAll != null || onShuffle != null || (actions != null && actions!.isNotEmpty)) ...[
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (onPlayAll != null)
-                  FilledButton.icon(
-                    onPressed: onPlayAll,
-                    icon: Icon(
-                      isPlayActive ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                      size: 20,
-                    ),
-                    label: Text(isPlayActive ? 'Pause' : 'Play all'),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                    ),
-                  ),
-                if (onShuffle != null)
-                  IconButton.filledTonal(
-                    onPressed: onShuffle,
-                    tooltip: 'Shuffle collection',
-                    icon: const Icon(Icons.shuffle_rounded, size: 20),
-                    style: IconButton.styleFrom(
-                      backgroundColor: scheme.surfaceContainerHigh,
-                    ),
-                  ),
-                if (actions != null) ...actions!,
-              ],
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -202,7 +238,7 @@ class PrismCollectionHeader extends StatelessWidget {
       return customMedia!;
     }
 
-    const double size = 80;
+    final size = (MediaQuery.sizeOf(context).width * .29).clamp(80.0, 132.0);
 
     if (artworkUrl != null && artworkUrl!.isNotEmpty) {
       return Container(
