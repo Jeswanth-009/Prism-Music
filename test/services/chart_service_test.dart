@@ -141,6 +141,14 @@ void main() {
       expect(result.songs[1].recommendationReason, contains('● NEW'));
     });
 
+    test('Spotify Viral Hits has a separate playlist and movement history', () {
+      final charts = ChartService.getAvailableCharts('US', 'United States');
+      final viral = charts.singleWhere((c) => c.id == 'spotify_viral_hits');
+      expect(viral.playlistId, '37i9dQZF1DX2L0iB23Enbq');
+      expect(viral.playlistId, isNot(charts.singleWhere((c) => c.id == 'spotify_top50_global').playlistId));
+      expect(viral.name, 'Spotify Viral Hits');
+    });
+
     test('parses Kworb WW extracting Pts (not Days) and decoding entities',
         () {
       final chart = ChartService.getAvailableCharts('US', 'United States')
@@ -154,6 +162,10 @@ void main() {
 
       final result = ChartService.parseKworbWorldwideHtml(html, chart);
       expect(result.songs, hasLength(2));
+      final moved = ChartService.parseKworbWorldwideHtml(
+        html.replaceFirst('<td>1</td>', '<td>7</td>'), chart);
+      expect(moved.songs.first.id, result.songs.first.id);
+      expect(result.songs.first.duration, Duration.zero);
       expect(result.songs[0].recommendationReason, contains('13934 pts'));
       expect(result.songs[0].recommendationReason, isNot(contains('872 pts')));
       expect(result.songs[1].artist, 'Justice & SZA');

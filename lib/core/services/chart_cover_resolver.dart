@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 
@@ -23,9 +24,10 @@ class ChartCoverResolver {
   /// Synchronous peek: only returns what is already known without network —
   /// a previously resolved cover, or artwork from a cached chart fetch.
   static String? peek(ChartDefinition chart) {
-    final known = _memory[chart.id];
+    final known =
+        ChartService.instance.peekCachedTopArtwork(chart) ?? _memory[chart.id];
     if (known != null) return known;
-    return ChartService.instance.peekCachedTopArtwork(chart);
+    return null;
   }
 
   /// Resolves a cover for [chart], deferring network work by [deferred] so
@@ -49,7 +51,7 @@ class ChartCoverResolver {
         _memory[chart.id] = null;
         return null;
       } finally {
-        _inFlight.remove(chart.id);
+        unawaited(_inFlight.remove(chart.id));
       }
     });
   }
@@ -58,25 +60,26 @@ class ChartCoverResolver {
     // Spotify: the playlist cover, via the public oEmbed endpoint.
     final playlistId = chart.playlistId;
     if (chart.source == ChartSource.spotify && playlistId != null) {
-      final oembed = await _spotifyOEmbedCover(playlistId);
+      String? oembed;
+      try {
+        oembed = await _spotifyOEmbedCover(playlistId);
+      } catch (_) {
+        /* Try the ranked track below. */
+      }
       if (oembed != null) return oembed;
     }
     // Everyone else: the current #1 track's artwork, prefetched through
     // the certified chart fetch.
     final songs = await ChartService.instance.getChartSongs(chart);
     if (songs.isEmpty) return null;
-    return songs.first.thumbnails.max ??
-        songs.first.thumbnails.high ??
-        songs.first.thumbnailUrl;
+    return ChartService.instance.resolveArtwork(chart, songs.first);
   }
 
   static Future<String?> _spotifyOEmbedCover(String playlistId) async {
     final dio = getIt.isRegistered<Dio>() ? getIt<Dio>() : Dio();
     final response = await dio.get<Map<String, dynamic>>(
       'https://open.spotify.com/oembed',
-      queryParameters: {
-        'url': 'https://open.spotify.com/playlist/$playlistId',
-      },
+      queryParameters: {'url': 'https://open.spotify.com/playlist/$playlistId'},
       options: Options(
         responseType: ResponseType.json,
         sendTimeout: const Duration(seconds: 4),

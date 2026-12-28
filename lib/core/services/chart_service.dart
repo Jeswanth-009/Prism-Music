@@ -12,6 +12,7 @@ import '../../domain/entities/entities.dart';
 import '../../domain/entities/song.dart';
 import '../../domain/repositories/music_repository.dart';
 import '../di/injection.dart';
+import 'chart_metadata.dart';
 
 /// Exception thrown when a chart's live upstream feeds and mirrors are all
 /// unavailable and no cached official data exists.
@@ -26,13 +27,7 @@ class ChartFetchException implements Exception {
 }
 
 /// Sync state for the charts subsystem.
-enum ChartSyncState {
-  idle,
-  syncing,
-  live,
-  cached,
-  degraded,
-}
+enum ChartSyncState { idle, syncing, live, cached, degraded }
 
 /// Live status snapshot exposed to UI headers and status pills.
 class ChartSyncStatus {
@@ -103,6 +98,10 @@ class DiscoveredYouTubeChart {
 /// STRICT GUARANTEE: Never falls back to unranked search queries. Every song
 /// returned carries its verified official rank and source attribution.
 class ChartService {
+  // Chart positions can change daily. Never key audio caches by rank.
+  static String _metadataId(String artist, String title) =>
+      'chart_${base64Url.encode(utf8.encode(jsonEncode([artist, title])))}';
+
   static final ChartService _instance = ChartService._internal();
   static ChartService get instance => _instance;
 
@@ -162,8 +161,9 @@ class ChartService {
   final Map<String, List<DiscoveredYouTubeChart>> _discoveredYtCharts = {};
   final Set<String> _failedChartIds = {};
 
-  final ValueNotifier<ChartSyncStatus> syncStatus =
-      ValueNotifier(const ChartSyncStatus());
+  final ValueNotifier<ChartSyncStatus> syncStatus = ValueNotifier(
+    const ChartSyncStatus(),
+  );
   final StreamController<String> _updatesController =
       StreamController<String>.broadcast();
   Stream<String> get updates => _updatesController.stream;
@@ -201,7 +201,9 @@ class ChartService {
       _hydrateFromBox();
       _initialized = true;
     } catch (e) {
-      debugPrint('ChartService: Hive cache unavailable ($e), using memory only');
+      debugPrint(
+        'ChartService: Hive cache unavailable ($e), using memory only',
+      );
       _initialized = false;
     }
   }
@@ -217,6 +219,22 @@ class ChartService {
         final map = jsonDecode(raw) as Map<String, dynamic>;
         final cached = _CachedChart.fromJson(map);
         if (cached != null && cached.songs.isNotEmpty) {
+          // Discard legacy rank IDs and incomplete global playlist rows.
+          if (key == 'apple_top100_global' &&
+              cached.songs.any(
+                (s) => s.artist == 'Unknown Artist' || !s.id.startsWith('am_'),
+              )) {
+            continue;
+          }
+          if (cached.songs.any(
+            (s) =>
+                RegExp(
+                  r'^(kworb_ww_|kworb_sp_|billboard_|spotify_chart_|yt_).*\d$',
+                ).hasMatch(s.id) &&
+                s.youtubeId == null,
+          )) {
+            continue;
+          }
           _chartCache[key.toString()] = cached;
           if (newest == null || cached.fetchedAt.isAfter(newest)) {
             newest = cached.fetchedAt;
@@ -285,11 +303,7 @@ class ChartService {
     // carry real live playlist IDs for this country.
     await _discoverYouTubeChartsForRegion(code.toUpperCase());
 
-    final charts = getAvailableCharts(
-      code,
-      name,
-      preferredLanguages: langs,
-    );
+    final charts = getAvailableCharts(code, name, preferredLanguages: langs);
 
     // Pick flagship charts (1 per provider + regional Apple/Spotify/YT Trending).
     final toSync = <ChartDefinition>[];
@@ -350,8 +364,9 @@ class ChartService {
         .where((l) => l.isNotEmpty)
         .toSet();
 
-    final trendingDiscovered =
-        discovered.where((d) => d.isTrending).firstOrNull;
+    final trendingDiscovered = discovered
+        .where((d) => d.isTrending)
+        .firstOrNull;
     final top100Discovered = discovered.where((d) => d.isTop100).firstOrNull;
 
     final charts = <ChartDefinition>[
@@ -360,7 +375,8 @@ class ChartService {
         id: 'apple_top50_$region',
         name: 'Apple Music Top 100 ($countryName)',
         source: ChartSource.appleMusic,
-        description: 'Live 100 most played songs in $countryName on Apple Music',
+        description:
+            'Live 100 most played songs in $countryName on Apple Music',
         iconType: ChartIconType.top,
         region: region,
         provenance: 'Apple Marketing Tools Official Top 100 Feed',
@@ -393,15 +409,19 @@ class ChartService {
             'Top 20 trending music videos in $countryName right now on YouTube',
         iconType: ChartIconType.trending,
         region: region,
-        playlistId: trendingDiscovered?.playlistId ??
-            (region == 'IN' ? 'OLAK5uy_lSTp1DIuzZBUyee3kDsXwPgP25WdfwB40' : null),
+        playlistId:
+            trendingDiscovered?.playlistId ??
+            (region == 'IN'
+                ? 'OLAK5uy_lSTp1DIuzZBUyee3kDsXwPgP25WdfwB40'
+                : null),
         provenance: 'Official YouTube Charts Trending Feed',
       ),
       const ChartDefinition(
         id: 'billboard_hot100',
         name: 'Billboard Hot 100',
         source: ChartSource.billboard,
-        description: 'The week\'s top songs across streaming, radio & sales (US)',
+        description:
+            'The week\'s top songs across streaming, radio & sales (US)',
         iconType: ChartIconType.chart,
         region: 'US',
         isWeekly: true,
@@ -431,21 +451,24 @@ class ChartService {
         id: 'apple_top100_global',
         name: 'Apple Music Top 100 Global',
         source: ChartSource.appleMusic,
-        description: 'Official 100 most streamed songs worldwide on Apple Music',
+        description:
+            'Official 100 most streamed songs worldwide on Apple Music',
         iconType: ChartIconType.global,
         region: 'GLOBAL',
         playlistId: 'pl.d25f5d1181894928af76c85c967f8f31',
         provenance: 'Apple Music Official Global Top 100',
       ),
+      // The previous Viral 50 endpoint returns 404. Keep playlist history
+      // separate from both the retired chart and the Top 50 daily mirror.
       const ChartDefinition(
-        id: 'spotify_viral50_global',
-        name: 'Spotify Viral 50 Global',
+        id: 'spotify_viral_hits',
+        name: 'Spotify Viral Hits',
         source: ChartSource.spotify,
-        description: 'Most viral tracks climbing streams globally right now',
+        description: 'Spotify’s curated playlist. Changes show playlist order.',
         iconType: ChartIconType.viral,
         region: 'GLOBAL',
-        playlistId: '37i9dQZEVXbLiRSasKsNU9',
-        provenance: 'Spotify Official Viral 50 Global',
+        playlistId: '37i9dQZF1DX2L0iB23Enbq',
+        provenance: 'Viral Hits by Spotify',
       ),
       const ChartDefinition(
         id: 'yt_top_100_global',
@@ -460,7 +483,8 @@ class ChartService {
     ];
 
     // Country-specific YouTube Top 100 (discovered or India fallback).
-    final regionalTop100Id = top100Discovered?.playlistId ??
+    final regionalTop100Id =
+        top100Discovered?.playlistId ??
         (region == 'IN' ? 'PL4fGSI1pDJn40WjZ6utkIuj2rNg-7iGsq' : null);
     if (regionalTop100Id != null) {
       charts.add(
@@ -555,9 +579,45 @@ class ChartService {
   String? peekCachedTopArtwork(ChartDefinition chart) {
     final cached = _chartCache[chart.id];
     if (cached == null || cached.songs.isEmpty) return null;
-    return cached.songs.first.thumbnails.max ??
-        cached.songs.first.thumbnails.high ??
-        cached.songs.first.thumbnailUrl;
+    return chartCover(cached.songs.first);
+  }
+
+  final _covers = ChartArtworkRequests();
+
+  Future<String?> resolveArtwork(
+    ChartDefinition chart,
+    Song song, {
+    String? rejected,
+  }) async {
+    final direct = chartCover(song);
+    if (direct != null && direct != rejected) return direct;
+    if (!getIt.isRegistered<MusicRepository>()) return null;
+    final key = chartTrackKey(song);
+    final url = await _covers.resolve(
+      getIt<MusicRepository>(),
+      song,
+      rejected: rejected,
+      dio: _dio,
+    );
+    if (url == null) return null;
+    final current = _chartCache[chart.id];
+    if (current == null) return url;
+    final index = current.songs.indexWhere((s) => chartTrackKey(s) == key);
+    if (index < 0) return url;
+    final existing = chartCover(current.songs[index]);
+    if (existing != null && existing != rejected) return existing;
+    final songs = List<Song>.of(current.songs);
+    songs[index] = songs[index].copyWith(thumbnails: Thumbnails.fromUrl(url));
+    final updated = _CachedChart(
+      songs: songs,
+      fetchedAt: current.fetchedAt,
+      chartDate: current.chartDate,
+      sourceLabel: current.sourceLabel,
+    );
+    _chartCache[chart.id] = updated;
+    _persistCacheEntry(chart.id, updated);
+    if (!_updatesController.isClosed) _updatesController.add(chart.id);
+    return url;
   }
 
   /// Synchronous peek of full cached chart metadata for Hub/Home previews.
@@ -592,7 +652,11 @@ class ChartService {
   }) async {
     await init();
     final cached = _chartCache[chart.id];
-    final isExpired = cached == null || cached.isExpired(chart.isWeekly);
+    final isExpired =
+        cached == null ||
+        cached.isExpired(chart.isWeekly) ||
+        (chart.source == ChartSource.billboard &&
+            cached.songs.every((s) => chartMovement(s) == null));
 
     if (!forceRefresh && cached != null && !isExpired) {
       return ChartResult(
@@ -606,7 +670,12 @@ class ChartService {
 
     // Stale-while-revalidate: serve stale cache right away and refresh quietly.
     if (!forceRefresh && cached != null && isExpired) {
-      unawaited(_refreshAndCache(chart).catchError((_) => cached.toResult()));
+      unawaited(
+        getChartResult(
+          chart,
+          forceRefresh: true,
+        ).catchError((_) => cached.toResult()),
+      );
       return cached.toResult(isStale: true);
     }
 
@@ -625,7 +694,7 @@ class ChartService {
           'Could not load live ${chart.name} data. Check your connection and retry.',
         );
       } finally {
-        _inFlight.remove(chart.id);
+        unawaited(_inFlight.remove(chart.id));
       }
     });
   }
@@ -647,8 +716,16 @@ class ChartService {
     }
 
     _failedChartIds.remove(chart.id);
+    final prior = _chartCache[chart.id];
     final entry = _CachedChart(
-      songs: result.songs,
+      songs: compareChart(
+        result.songs,
+        prior?.songs ?? const [],
+        newEdition:
+            prior?.chartDate != null &&
+            result.chartDate != null &&
+            result.chartDate != prior?.chartDate,
+      ),
       fetchedAt: result.fetchedAt,
       chartDate: result.chartDate,
       sourceLabel: result.sourceLabel,
@@ -658,7 +735,7 @@ class ChartService {
     if (!_updatesController.isClosed) {
       _updatesController.add(chart.id);
     }
-    return result;
+    return entry.toResult();
   }
 
   void _persistCacheEntry(String chartId, _CachedChart entry) {
@@ -716,12 +793,14 @@ class ChartService {
   static List<DiscoveredYouTubeChart> parseYouTubeChartsBrowseJson(
     Map<String, dynamic> data,
   ) {
-    final tabs = data['contents']?['singleColumnBrowseResultsRenderer']
-        ?['tabs'] as List?;
+    final tabs =
+        data['contents']?['singleColumnBrowseResultsRenderer']?['tabs']
+            as List?;
     if (tabs == null || tabs.isEmpty) return const [];
 
-    final sections = tabs[0]?['tabRenderer']?['content']?['sectionListRenderer']
-        ?['contents'] as List?;
+    final sections =
+        tabs[0]?['tabRenderer']?['content']?['sectionListRenderer']?['contents']
+            as List?;
     if (sections == null) return const [];
 
     final discovered = <DiscoveredYouTubeChart>[];
@@ -802,7 +881,8 @@ class ChartService {
         chart.id.startsWith('youtube_trending_')) {
       await _discoverYouTubeChartsForRegion(region);
       final discovered = _discoveredYtCharts[region] ?? const [];
-      playlistId = discovered.where((d) => d.isTrending).firstOrNull?.playlistId ??
+      playlistId =
+          discovered.where((d) => d.isTrending).firstOrNull?.playlistId ??
           discovered.firstOrNull?.playlistId;
     }
 
@@ -912,10 +992,12 @@ class ChartService {
     final candidateSectionLists = <List?>[
       twoCol?['secondaryContents']?['sectionListRenderer']?['contents']
           as List?,
-      (twoCol?['tabs'] as List?)?.firstOrNull?['tabRenderer']?['content']
-          ?['sectionListRenderer']?['contents'] as List?,
-      (singleCol?['tabs'] as List?)?.firstOrNull?['tabRenderer']?['content']
-          ?['sectionListRenderer']?['contents'] as List?,
+      (twoCol?['tabs'] as List?)
+              ?.firstOrNull?['tabRenderer']?['content']?['sectionListRenderer']?['contents']
+          as List?,
+      (singleCol?['tabs'] as List?)
+              ?.firstOrNull?['tabRenderer']?['content']?['sectionListRenderer']?['contents']
+          as List?,
     ];
 
     List? items;
@@ -925,8 +1007,10 @@ class ChartService {
         if (c is Map &&
             (c.containsKey('musicPlaylistShelfRenderer') ||
                 c.containsKey('musicShelfRenderer'))) {
-          items = (c['musicPlaylistShelfRenderer']?['contents'] ??
-              c['musicShelfRenderer']?['contents']) as List?;
+          items =
+              (c['musicPlaylistShelfRenderer']?['contents'] ??
+                      c['musicShelfRenderer']?['contents'])
+                  as List?;
           if (items != null && items.isNotEmpty) break;
         }
       }
@@ -942,42 +1026,47 @@ class ChartService {
       final flex = item['musicResponsiveListItemRenderer'] as Map?;
       if (flex == null) continue;
 
-      final videoId = flex['playlistItemData']?['videoId']?.toString() ??
+      final videoId =
+          flex['playlistItemData']?['videoId']?.toString() ??
           flex['navigationEndpoint']?['watchEndpoint']?['videoId']
               ?.toString() ??
           '';
       final flexCols = flex['flexColumns'] as List?;
       if (flexCols == null || flexCols.isEmpty) continue;
 
-      final titleRuns = flexCols[0]?['musicResponsiveListItemFlexColumnRenderer']
-          ?['text']?['runs'] as List?;
-      final title =
-          titleRuns?.isNotEmpty == true ? titleRuns![0]['text']?.toString() ?? '' : '';
+      final titleRuns =
+          flexCols[0]?['musicResponsiveListItemFlexColumnRenderer']?['text']?['runs']
+              as List?;
+      final title = titleRuns?.isNotEmpty == true
+          ? titleRuns![0]['text']?.toString() ?? ''
+          : '';
 
       String artist = '';
       if (flexCols.length > 1) {
         final artistRuns =
-            flexCols[1]?['musicResponsiveListItemFlexColumnRenderer']?['text']
-                ?['runs'] as List?;
+            flexCols[1]?['musicResponsiveListItemFlexColumnRenderer']?['text']?['runs']
+                as List?;
         artist = artistRuns?.isNotEmpty == true
             ? artistRuns![0]['text']?.toString() ?? ''
             : '';
       }
 
-      final thumbList = flex['thumbnail']?['musicThumbnailRenderer']
-          ?['thumbnail']?['thumbnails'] as List?;
-      final thumbUrl =
-          thumbList?.isNotEmpty == true ? thumbList!.last['url']?.toString() : null;
+      final thumbList =
+          flex['thumbnail']?['musicThumbnailRenderer']?['thumbnail']?['thumbnails']
+              as List?;
+      final thumbUrl = thumbList?.isNotEmpty == true
+          ? thumbList!.last['url']?.toString()
+          : null;
 
       if (title.isNotEmpty) {
         final rank = songs.length + 1;
         songs.add(
           Song(
-            id: videoId.isNotEmpty ? videoId : 'yt_${cleanId}_$rank',
+            id: videoId.isNotEmpty ? videoId : _metadataId(artist, title),
             title: title,
             artist: artist.isNotEmpty ? artist : 'Unknown Artist',
             youtubeId: videoId.isNotEmpty ? videoId : null,
-            duration: const Duration(minutes: 3, seconds: 30),
+            duration: Duration.zero,
             thumbnails: thumbUrl != null
                 ? Thumbnails.fromUrl(thumbUrl)
                 : Thumbnails.empty(),
@@ -1005,7 +1094,9 @@ class ChartService {
         final details = await ds.getPlaylistDetails(
           'https://music.apple.com/$urlRegion/playlist/${chart.playlistId}',
         );
-        if (details != null && details.tracks.isNotEmpty) {
+        if (details != null &&
+            details.tracks.isNotEmpty &&
+            details.tracks.any((s) => s.artist != 'Unknown Artist')) {
           return ChartResult(
             songs: [
               for (var i = 0; i < details.tracks.length; i++)
@@ -1018,6 +1109,13 @@ class ChartService {
           );
         }
       }
+    }
+
+    if (region == 'global') {
+      throw ChartFetchException(
+        chart.id,
+        'Global Apple Music playlist unavailable',
+      );
     }
 
     // 2. Primary Country Feed: Apple Marketing Tools RSS v2 (updated hourly)
@@ -1129,7 +1227,8 @@ class ChartService {
     final songs = <Song>[];
     for (final entry in entries) {
       if (entry is! Map) continue;
-      final title = (entry['im:name'] as Map?)?['label']?.toString().trim() ?? '';
+      final title =
+          (entry['im:name'] as Map?)?['label']?.toString().trim() ?? '';
       final artist =
           (entry['im:artist'] as Map?)?['label']?.toString().trim() ?? '';
       final images = entry['im:image'] as List?;
@@ -1179,6 +1278,46 @@ class ChartService {
   // 3. Spotify (Embed + Public Charts API + Kworb Daily Country Mirror)
   // ═══════════════════════════════════════════════════════════════════════════
 
+  final _mirrorChecks = <String, DateTime>{};
+
+  /// A daily mirror can contribute movement only for the same track at the
+  /// same position. Never mix Viral, weekly or another region's ranks into it.
+  Future<void> enrichSpotifyRanks(ChartDefinition chart) async {
+    if (!chart.id.startsWith('spotify_top50_')) return;
+    final original = _chartCache[chart.id];
+    if (original == null || _mirrorChecks[chart.id] == original.fetchedAt) {
+      return;
+    }
+    _mirrorChecks[chart.id] = original.fetchedAt;
+    final code = (chart.region ?? 'global').toLowerCase();
+    final slug = code == 'uk' ? 'gb' : code;
+    try {
+      final response = await _dio.get<String>(
+        'https://kworb.net/spotify/country/${slug}_daily.html',
+        options: Options(
+          responseType: ResponseType.plain,
+          receiveTimeout: const Duration(seconds: 10),
+        ),
+      );
+      final mirror = parseKworbSpotifyDailyHtml(response.data ?? '', chart);
+      final current = _chartCache[chart.id];
+      if (current == null || current.fetchedAt != original.fetchedAt) return;
+      final songs = applyDailyMovement(current.songs, mirror.songs);
+      if (listEquals(songs, current.songs)) return;
+      final entry = _CachedChart(
+        songs: songs,
+        fetchedAt: current.fetchedAt,
+        chartDate: current.chartDate,
+        sourceLabel: current.sourceLabel,
+      );
+      _chartCache[chart.id] = entry;
+      _persistCacheEntry(chart.id, entry);
+      _updatesController.add(chart.id);
+    } catch (_) {
+      _mirrorChecks.remove(chart.id);
+    }
+  }
+
   Future<ChartResult> _fetchSpotifyChart(ChartDefinition chart) async {
     final region = (chart.region ?? 'GLOBAL').toLowerCase();
     final playlistId =
@@ -1189,7 +1328,9 @@ class ChartService {
       try {
         final spotify = getIt<SpotifyDataSource>();
         final details = await spotify.getPlaylistDetails(playlistId);
-        if (details != null && details.tracks.isNotEmpty) {
+        if (details != null &&
+            details.tracks.isNotEmpty &&
+            details.tracks.any((s) => s.artist != 'Unknown Artist')) {
           return ChartResult(
             songs: [
               for (var i = 0; i < details.tracks.length; i++)
@@ -1226,12 +1367,13 @@ class ChartService {
     }
 
     // 3. Live Daily Ranked Mirror: Kworb Spotify Country/Global Daily
+    if (chart.id == 'spotify_viral_hits') {
+      throw ChartFetchException(chart.id, 'Spotify Viral Hits unavailable');
+    }
     final kworbSlug = region == 'global'
         ? 'global_daily'
         : '${region == 'uk' ? 'gb' : region}_daily';
-    final kworbUrl = chart.id == 'spotify_viral50_global'
-        ? 'https://kworb.net/spotify/country/global_daily.html'
-        : 'https://kworb.net/spotify/country/$kworbSlug.html';
+    final kworbUrl = 'https://kworb.net/spotify/country/$kworbSlug.html';
 
     try {
       final res = await _dio.get<String>(
@@ -1289,29 +1431,31 @@ class ChartService {
       if (meta == null) continue;
 
       final title = meta['trackName']?.toString().trim() ?? '';
-      final artistsList = (meta['artists'] as List?)
+      final artistsList =
+          (meta['artists'] as List?)
               ?.map((a) => (a is Map ? a['name']?.toString() : null) ?? '')
               .where((n) => n.isNotEmpty)
               .toList() ??
           const <String>[];
       if (title.isEmpty) continue;
 
-      final rank = (entryData?['currentRank'] as num?)?.toInt() ??
-          (songs.length + 1);
+      final rank =
+          (entryData?['currentRank'] as num?)?.toInt() ?? (songs.length + 1);
       final prev = (entryData?['previousRank'] as num?)?.toInt();
       final delta = _formatRankDelta(rank, prev);
       final imageUrl = meta['displayImageUri']?.toString();
       final uri = meta['trackUri']?.toString() ?? '';
-      final spotifyId =
-          uri.startsWith('spotify:track:') ? uri.split(':').last : null;
+      final spotifyId = uri.startsWith('spotify:track:')
+          ? uri.split(':').last
+          : null;
 
       songs.add(
         Song(
-          id: uri.isNotEmpty ? uri : 'spotify_chart_$rank',
+          id: uri.isNotEmpty ? uri : _metadataId(artistsList.join(', '), title),
           title: title,
           artist: artistsList.isNotEmpty ? artistsList.first : 'Unknown Artist',
           artists: artistsList,
-          duration: const Duration(minutes: 3, seconds: 20),
+          duration: Duration.zero,
           thumbnails: imageUrl != null && imageUrl.isNotEmpty
               ? Thumbnails.fromUrl(imageUrl)
               : Thumbnails.empty(),
@@ -1356,17 +1500,27 @@ class ChartService {
       if (sepIdx <= 0) continue;
 
       final artist = artistTitle.substring(0, sepIdx).trim();
-      final title = artistTitle.substring(sepIdx + 3).trim();
+      final title = artistTitle
+          .substring(sepIdx + 3)
+          .split(' (w/')
+          .first
+          .trim();
+      final spotifyId = RegExp(
+        r'/track/([A-Za-z0-9]{22})\.html',
+      ).firstMatch(cells[2])?.group(1);
       final streams = _stripHtml(cells[6]).trim();
 
       if (title.isEmpty || artist.isEmpty) continue;
       songs.add(
         Song(
-          id: 'kworb_sp_${chart.region ?? 'global'}_$rank',
+          id: spotifyId == null
+              ? _metadataId(artist, title)
+              : 'spotify:track:$spotifyId',
           title: title,
           artist: artist,
-          duration: const Duration(minutes: 3, seconds: 20),
+          duration: Duration.zero,
           thumbnails: Thumbnails.empty(),
+          spotifyId: spotifyId,
           source: MusicSource.spotify,
           recommendationReason:
               '#$rank $movement · $streams streams (Spotify Daily)',
@@ -1410,23 +1564,7 @@ class ChartService {
       );
     }
 
-    // Billboard Hot 100: JSON feed primary, billboard.com HTML mirror
-    try {
-      final res = await _dio.get(
-        'https://raw.githubusercontent.com/mhollingshead/billboard-hot-100/main/recent.json',
-        options: Options(receiveTimeout: const Duration(seconds: 8)),
-      );
-      if (res.statusCode == 200 && res.data is Map) {
-        final parsed = parseBillboardHot100Json(
-          Map<String, dynamic>.from(res.data as Map),
-          chart,
-        );
-        if (parsed.songs.isNotEmpty) return parsed;
-      }
-    } catch (e) {
-      debugPrint('ChartService: Billboard Hot 100 JSON failed: $e');
-    }
-
+    // HTML includes track art and last week positions. JSON is a ranked fallback.
     try {
       final res = await _dio.get<String>(
         'https://www.billboard.com/charts/hot-100/',
@@ -1442,6 +1580,25 @@ class ChartService {
       }
     } catch (e) {
       debugPrint('ChartService: Billboard Hot 100 HTML failed: $e');
+    }
+
+    try {
+      final res = await _dio.get(
+        'https://raw.githubusercontent.com/mhollingshead/billboard-hot-100/main/recent.json',
+        options: Options(receiveTimeout: const Duration(seconds: 8)),
+      );
+      final data = res.data is String
+          ? jsonDecode(res.data as String)
+          : res.data;
+      if (res.statusCode == 200 && data is Map) {
+        final parsed = parseBillboardHot100Json(
+          Map<String, dynamic>.from(data),
+          chart,
+        );
+        if (parsed.songs.isNotEmpty) return parsed;
+      }
+    } catch (e) {
+      debugPrint('ChartService: Billboard Hot 100 JSON failed: $e');
     }
 
     throw ChartFetchException(
@@ -1476,15 +1633,20 @@ class ChartService {
       final lw = int.tryParse(item['last_week']?.toString() ?? '');
       final peak = item['peak_position']?.toString() ?? '$rank';
       final weeks = item['weeks_on_chart']?.toString() ?? '1';
-      final delta = _formatRankDelta(rank, lw);
+      final delta = lw == null && item['weeks_on_chart'] != null
+          ? (weeks == '1' ? '● NEW' : 'RE')
+          : _formatRankDelta(rank, lw);
 
       songs.add(
         Song(
-          id: 'billboard_${chart.id}_$rank',
+          id: _metadataId(artist, title),
           title: title,
           artist: artist,
-          duration: const Duration(minutes: 3, seconds: 30),
-          thumbnails: Thumbnails.empty(),
+          duration: Duration.zero,
+          thumbnails: Thumbnails.fromUrl(
+            (item['image'] ?? item['artwork'] ?? item['image_url'] ?? '')
+                .toString(),
+          ),
           source: MusicSource.unknown,
           recommendationReason:
               '#$rank $delta · Peak $peak · $weeks wks (Billboard Hot 100)',
@@ -1530,18 +1692,40 @@ class ChartService {
       final title = _stripHtml(titleMatch.group(1) ?? '').trim();
       final artist = _stripHtml(artistMatch.group(1) ?? '').trim();
       final rankMatch = rankRegex.firstMatch(chunk);
-      final rank = int.tryParse(rankMatch?.group(1) ?? '') ?? (songs.length + 1);
+      final rank =
+          int.tryParse(rankMatch?.group(1) ?? '') ?? (songs.length + 1);
 
+      final text = _stripHtml(
+        chunk.replaceAll(RegExp(r'<[^>]+>'), ' '),
+      ).replaceAll(RegExp(r'\s+'), ' ');
+      final last = RegExp(r'\bLW\s+(\d+)\b').firstMatch(text);
+      final movement = last == null
+          ? (RegExp(r'\bRE-ENTRY\b').hasMatch(text)
+                ? 'RE'
+                : RegExp(r'\bNEW\b').hasMatch(text)
+                ? '● NEW'
+                : '')
+          : _formatRankDelta(rank, int.tryParse(last.group(1)!));
+      final image = RegExp(r'(?:data-lazy-src|data-src|src)="(https://[^"]+)"')
+          .allMatches(chunk)
+          .map((m) => m.group(1)!)
+          .where(
+            (url) =>
+                !url.contains('fallback.gif') && !url.contains('placeholder'),
+          )
+          .firstOrNull;
       if (title.isEmpty || artist.isEmpty) continue;
       songs.add(
         Song(
-          id: 'billboard_${chart.id}_$rank',
+          id: _metadataId(artist, title),
           title: title,
           artist: artist,
-          duration: const Duration(minutes: 3, seconds: 30),
-          thumbnails: Thumbnails.empty(),
+          duration: Duration.zero,
+          thumbnails: image == null
+              ? Thumbnails.empty()
+              : Thumbnails.fromUrl(image.replaceAll('&amp;', '&')),
           source: MusicSource.unknown,
-          recommendationReason: '#$rank · ${chart.name}',
+          recommendationReason: '#$rank $movement · ${chart.name}',
         ),
       );
       if (songs.length >= 200) break;
@@ -1616,10 +1800,10 @@ class ChartService {
       if (title.isEmpty || artist.isEmpty) continue;
       songs.add(
         Song(
-          id: 'kworb_ww_$rank',
+          id: _metadataId(artist, title),
           title: title,
           artist: artist,
-          duration: const Duration(minutes: 3, seconds: 20),
+          duration: Duration.zero,
           thumbnails: Thumbnails.empty(),
           source: MusicSource.unknown,
           recommendationReason:
@@ -1641,18 +1825,22 @@ class ChartService {
   // ═══════════════════════════════════════════════════════════════════════════
 
   static String _formatRankDelta(int rank, int? previousRank) {
-    if (previousRank == null || previousRank <= 0) return '● NEW';
+    if (previousRank == null) return '';
+    if (previousRank <= 0) return '● NEW';
     if (rank < previousRank) return '▲ ${previousRank - rank}';
     if (rank > previousRank) return '▼ ${rank - previousRank}';
     return '→';
   }
 
   static String _normalizeMovement(String raw) {
-    if (raw.isEmpty || raw == '=') return '→';
-    if (raw.toUpperCase() == 'NEW' || raw.toUpperCase() == 'RE') {
+    if (raw.isEmpty) return '';
+    if (raw.toUpperCase() == 'RE') return 'RE';
+    if (raw == '=') return '→';
+    if (raw.toUpperCase() == 'NEW') {
       return '● NEW';
     }
     if (raw.startsWith('+')) return '▲ ${raw.substring(1)}';
+    if (raw == '-') return '';
     if (raw.startsWith('-')) return '▼ ${raw.substring(1)}';
     return raw;
   }
@@ -1662,6 +1850,8 @@ class ChartService {
         .replaceAll(RegExp(r'<[^>]+>'), '')
         .replaceAll('&amp;', '&')
         .replaceAll('&quot;', '"')
+        .replaceAll('&#039;', "'")
+        .replaceAll('&#8217;', "'")
         .replaceAll('&#39;', "'")
         .replaceAll('&apos;', "'")
         .replaceAll('&lt;', '<')
@@ -1683,6 +1873,7 @@ class ChartService {
   void resetForTesting({bool skipDiskCache = true}) {
     _chartCache.clear();
     _inFlight.clear();
+    _mirrorChecks.clear();
     _discoveredYtCharts.clear();
     _failedChartIds.clear();
     _overrideDio = null;
@@ -1724,11 +1915,11 @@ class _CachedChart {
   }
 
   Map<String, dynamic> toJson() => {
-        'fetchedAt': fetchedAt.toIso8601String(),
-        if (chartDate != null) 'chartDate': chartDate,
-        if (sourceLabel != null) 'sourceLabel': sourceLabel,
-        'songs': songs.map(_songToJson).toList(),
-      };
+    'fetchedAt': fetchedAt.toIso8601String(),
+    if (chartDate != null) 'chartDate': chartDate,
+    if (sourceLabel != null) 'sourceLabel': sourceLabel,
+    'songs': songs.map(_songToJson).toList(),
+  };
 
   static _CachedChart? fromJson(Map<String, dynamic> map) {
     final fetchedAt = DateTime.tryParse(map['fetchedAt']?.toString() ?? '');
@@ -1747,23 +1938,24 @@ class _CachedChart {
   }
 
   static Map<String, dynamic> _songToJson(Song s) => {
-        'id': s.id,
-        'title': s.title,
-        'artist': s.artist,
-        'artists': s.artists,
-        'durationMs': s.duration.inMilliseconds,
-        'source': s.source.name,
-        if (s.youtubeId != null) 'youtubeId': s.youtubeId,
-        if (s.spotifyId != null) 'spotifyId': s.spotifyId,
-        if (s.originalPlatformId != null)
-          'originalPlatformId': s.originalPlatformId,
-        if (s.recommendationReason != null)
-          'recommendationReason': s.recommendationReason,
-        'thumbLow': s.thumbnails.low,
-        'thumbMedium': s.thumbnails.medium,
-        'thumbHigh': s.thumbnails.high,
-        'thumbMax': s.thumbnails.max,
-      };
+    'id': s.id,
+    'title': s.title,
+    'artist': s.artist,
+    'artists': s.artists,
+    'isExplicit': s.isExplicit,
+    'durationMs': s.duration.inMilliseconds,
+    'source': s.source.name,
+    if (s.youtubeId != null) 'youtubeId': s.youtubeId,
+    if (s.spotifyId != null) 'spotifyId': s.spotifyId,
+    if (s.originalPlatformId != null)
+      'originalPlatformId': s.originalPlatformId,
+    if (s.recommendationReason != null)
+      'recommendationReason': s.recommendationReason,
+    'thumbLow': s.thumbnails.low,
+    'thumbMedium': s.thumbnails.medium,
+    'thumbHigh': s.thumbnails.high,
+    'thumbMax': s.thumbnails.max,
+  };
 
   static Song _songFromJson(Map<String, dynamic> m) {
     final sourceName = m['source']?.toString() ?? '';
@@ -1775,11 +1967,17 @@ class _CachedChart {
       id: m['id']?.toString() ?? '',
       title: m['title']?.toString() ?? '',
       artist: m['artist']?.toString() ?? '',
-      artists: (m['artists'] as List?)?.map((e) => e.toString()).toList() ??
+      isExplicit: m['isExplicit'] == true,
+      artists:
+          (m['artists'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
       duration: Duration(
         // Older Apple RSS entries stored a synthetic 3:30 runtime.
-        milliseconds: source == MusicSource.appleMusic && m['durationMs'] == 210000
+        milliseconds:
+            (source == MusicSource.youtubeMusic ||
+                    (source == MusicSource.appleMusic &&
+                        m['id'].toString().startsWith('apple_'))) &&
+                m['durationMs'] == 210000
             ? 0
             : (m['durationMs'] as num?)?.toInt() ?? 0,
       ),
@@ -1828,20 +2026,7 @@ class ChartDefinition {
 }
 
 /// Chart sources
-enum ChartSource {
-  spotify,
-  youtube,
-  billboard,
-  appleMusic,
-  kworb,
-}
+enum ChartSource { spotify, youtube, billboard, appleMusic, kworb }
 
 /// Chart icon types for styling
-enum ChartIconType {
-  global,
-  viral,
-  trending,
-  top,
-  chart,
-  newRelease,
-}
+enum ChartIconType { global, viral, trending, top, chart, newRelease }
